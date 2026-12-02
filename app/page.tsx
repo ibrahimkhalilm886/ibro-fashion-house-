@@ -5,6 +5,7 @@ import {
   DEFAULT_PRODUCTS,
   DEFAULT_SETTINGS,
   OrderItem,
+  OrderRecord,
   ProductItem,
   StoreSettings,
 } from "@/lib/defaultData";
@@ -17,6 +18,7 @@ interface CustomerProfile {
   phone: string;
   password_text: string;
   avatar_url?: string;
+  default_address?: string;
 }
 
 interface ProductReview {
@@ -93,17 +95,26 @@ export default function Home() {
     is_active: true,
   });
 
+  // Enhanced Customer Profile States
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileTab, setProfileTab] = useState<"details" | "orders">("details");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authIdentifier, setAuthIdentifier] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPhone, setRegPhone] = useState("");
+  const [regAddress, setRegAddress] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editAddress, setEditAddress] = useState("");
+  const [editPassword, setEditPassword] = useState("");
   const [editAvatarUrl, setEditAvatarUrl] = useState("");
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [customerOrders, setCustomerOrders] = useState<OrderRecord[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -131,6 +142,18 @@ export default function Home() {
   } | null>(null);
   const [orderError, setOrderError] = useState("");
 
+  const syncProfileForm = (user: CustomerProfile) => {
+    setCurrentUser(user);
+    setEditName(user.full_name || "");
+    setEditPhone(user.phone || "");
+    setEditAddress(user.default_address || "");
+    setEditPassword(user.password_text || "");
+    setEditAvatarUrl(user.avatar_url || "");
+    setCustomerName((prev) => prev || user.full_name || "");
+    setPhone((prev) => prev || user.phone || "");
+    setAddress((prev) => prev || user.default_address || "");
+  };
+
   useEffect(() => {
     async function loadStoreData() {
       try {
@@ -153,11 +176,7 @@ export default function Home() {
         const localSession = localStorage.getItem("ibro_active_customer");
         if (localSession) {
           const parsedUser: CustomerProfile = JSON.parse(localSession);
-          setCurrentUser(parsedUser);
-          setEditName(parsedUser.full_name || "");
-          setEditAvatarUrl(parsedUser.avatar_url || "");
-          setCustomerName((prev) => prev || parsedUser.full_name || "");
-          setPhone((prev) => prev || parsedUser.phone || "");
+          syncProfileForm(parsedUser);
         }
 
         const [sRes, pRes] = await Promise.all([
@@ -237,6 +256,55 @@ export default function Home() {
     }
     loadStoreData();
   }, []);
+
+  useEffect(() => {
+    async function loadCustomerOrders() {
+      if (!currentUser) {
+        setCustomerOrders([]);
+        return;
+      }
+      setLoadingOrders(true);
+      try {
+        const localOrders: OrderRecord[] = JSON.parse(
+          localStorage.getItem("ibro_store_orders") || "[]"
+        );
+        const matchedLocal = localOrders.filter(
+          (o: any) =>
+            o.phone === currentUser.phone ||
+            (o.customer_email &&
+              o.customer_email.toLowerCase() ===
+                currentUser.email.toLowerCase()) ||
+            (o.customer_id && o.customer_id === currentUser.id)
+        );
+        setCustomerOrders(matchedLocal);
+
+        const res = await fetch(`/api/orders?t=${Date.now()}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.orders)) {
+            const matchedRemote = data.orders.filter(
+              (o: any) =>
+                o.phone === currentUser.phone ||
+                (o.customer_email &&
+                  o.customer_email.toLowerCase() ===
+                    currentUser.email.toLowerCase()) ||
+                (o.customer_id && o.customer_id === currentUser.id)
+            );
+            if (matchedRemote.length > 0) {
+              setCustomerOrders(matchedRemote);
+            }
+          }
+        }
+      } catch {
+        // Keep local orders
+      } finally {
+        setLoadingOrders(false);
+      }
+    }
+    loadCustomerOrders();
+  }, [currentUser, orderSuccess]);
 
   useEffect(() => {
     const sAny = settings as any;
@@ -429,28 +497,51 @@ export default function Home() {
       return;
     }
 
+    if (regPassword.length < 4) {
+      setAuthError("পাসওয়ার্ড অন্তত ৪ অক্ষরের হতে হবে।");
+      return;
+    }
+
+    const cleanEmail = regEmail.trim().toLowerCase();
+    const cleanPhone = regPhone.trim();
+    const existing: CustomerProfile[] = JSON.parse(
+      localStorage.getItem("ibro_customers") || "[]"
+    );
+    const duplicate = existing.find(
+      (c) =>
+        c.email.toLowerCase() === cleanEmail || c.phone === cleanPhone
+    );
+    if (duplicate) {
+      setAuthError(
+        "এই ইমেইল বা ফোন নাম্বার দিয়ে আগেই প্রোফাইল তৈরি করা আছে। অনুগ্রহ করে Login করুন।"
+      );
+      return;
+    }
+
     const newProfile: CustomerProfile = {
       id:
         typeof crypto !== "undefined" && crypto.randomUUID
           ? crypto.randomUUID()
           : `cust-${Date.now()}`,
       full_name: regName.trim(),
-      email: regEmail.trim().toLowerCase(),
-      phone: regPhone.trim(),
+      email: cleanEmail,
+      phone: cleanPhone,
       password_text: regPassword,
       avatar_url: "",
+      default_address: regAddress.trim(),
     };
 
     await saveCustomerToStore(newProfile);
-    setCurrentUser(newProfile);
-    setEditName(newProfile.full_name);
-    setEditAvatarUrl("");
+    syncProfileForm(newProfile);
     setCustomerName(newProfile.full_name);
     setPhone(newProfile.phone);
-    setAuthMessage("প্রোফাইল সফলভাবে তৈরি হয়েছে!");
+    if (newProfile.default_address) setAddress(newProfile.default_address);
+    setProfileTab("details");
+    setAuthMessage("প্রোফাইল সফলভাবে তৈরি হয়েছে! এখন আপনি সহজেই অর্ডার ও রিভিউ দিতে পারবেন।");
     setRegName("");
     setRegEmail("");
     setRegPhone("");
+    setRegAddress("");
     setRegPassword("");
   };
 
@@ -488,12 +579,12 @@ export default function Home() {
       return;
     }
 
-    setCurrentUser(matched);
-    setEditName(matched.full_name);
-    setEditAvatarUrl(matched.avatar_url || "");
+    syncProfileForm(matched);
     setCustomerName(matched.full_name);
     setPhone(matched.phone);
+    if (matched.default_address) setAddress(matched.default_address);
     localStorage.setItem("ibro_active_customer", JSON.stringify(matched));
+    setProfileTab("details");
     setAuthMessage("লগইন সফল হয়েছে!");
     setAuthIdentifier("");
     setAuthPassword("");
@@ -504,6 +595,7 @@ export default function Home() {
     if (!file || !currentUser) return;
     setAuthError("");
     setAuthMessage("");
+    setUploadingAvatar(true);
 
     const reader = new FileReader();
     reader.onload = async () => {
@@ -529,6 +621,7 @@ export default function Home() {
       setCurrentUser(updated);
       setEditAvatarUrl(finalUrl);
       await saveCustomerToStore(updated);
+      setUploadingAvatar(false);
       setAuthMessage("প্রোফাইল পিকচার আপডেট হয়েছে!");
     };
     reader.readAsDataURL(file);
@@ -540,20 +633,32 @@ export default function Home() {
     setAuthError("");
     setAuthMessage("");
 
+    if (!editName.trim() || !editPhone.trim()) {
+      setAuthError("নাম এবং ফোন নাম্বার ফাঁকা রাখা যাবে না।");
+      return;
+    }
+
     const updated: CustomerProfile = {
       ...currentUser,
-      full_name: editName.trim() || currentUser.full_name,
+      full_name: editName.trim(),
+      phone: editPhone.trim(),
+      default_address: editAddress.trim(),
+      password_text: editPassword.trim() || currentUser.password_text,
       avatar_url: editAvatarUrl || currentUser.avatar_url,
     };
 
     await saveCustomerToStore(updated);
-    setCurrentUser(updated);
+    syncProfileForm(updated);
     setCustomerName(updated.full_name);
-    setAuthMessage("প্রোফাইলের তথ্য সেভ হয়েছে!");
+    setPhone(updated.phone);
+    if (updated.default_address) setAddress(updated.default_address);
+    setAuthMessage("প্রোফাইলের তথ্য সফলভাবে সেভ হয়েছে!");
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
+    setCustomerOrders([]);
+    setProfileTab("details");
     localStorage.removeItem("ibro_active_customer");
     setAuthMessage("লগআউট সম্পন্ন হয়েছে।");
   };
@@ -795,12 +900,31 @@ export default function Home() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="hidden sm:flex items-center bg-white border border-[#E5D8CE] rounded-full px-3 py-1">
+              <input
+                type="text"
+                placeholder="Search..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-28 md:w-36 text-xs bg-transparent focus:outline-none text-[#26211F]"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="text-[11px] text-[#7E7068] hover:text-[#26211F] ml-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setShowSearchBar((prev) => !prev)}
               aria-label="Search"
-              className="p-2 rounded-full hover:bg-[#F3EAE4] text-[#3A322E] transition cursor-pointer"
+              className="sm:hidden p-2 rounded-full hover:bg-[#F3EAE4] text-[#3A322E] transition cursor-pointer"
             >
               🔍
             </button>
@@ -810,6 +934,7 @@ export default function Home() {
               onClick={() => {
                 setAuthError("");
                 setAuthMessage("");
+                setProfileTab("details");
                 setProfileModalOpen(true);
               }}
               className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[#E5D8CE] bg-white hover:bg-[#F7EFEA] text-xs font-medium text-[#26211F] transition cursor-pointer"
@@ -823,7 +948,7 @@ export default function Home() {
               ) : (
                 <span>👤</span>
               )}
-              <span className="max-w-[90px] truncate">
+              <span className="max-w-[95px] truncate">
                 {currentUser ? currentUser.full_name : "Account"}
               </span>
             </button>
@@ -1240,103 +1365,233 @@ export default function Home() {
         💬 WhatsApp Support
       </a>
 
+      {/* Refined Customer Profile & Account Modal */}
       {profileModalOpen && (
         <div
           className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
           onClick={() => setProfileModalOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#EFE6DF]"
+            className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#EFE6DF] max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3">
-              <h2 className="font-serif text-xl text-[#26211F]">
-                {currentUser ? "Customer Profile" : "Customer Account"}
-              </h2>
+            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3.5">
+              <div>
+                <h2 className="font-serif text-xl text-[#26211F]">
+                  {currentUser ? "My Account & Profile" : "Customer Account"}
+                </h2>
+                <p className="text-[11px] text-[#8C7D74]">
+                  {currentUser
+                    ? "প্রোফাইল তথ্য, ঠিকানা এবং আপনার অর্ডারসমূহ পরিচালনা করুন"
+                    : "লগইন বা নতুন প্রোফাইল তৈরি করে দ্রুত অর্ডার ও রিভিউ দিন"}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setProfileModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#F5EFEA] text-sm cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#F5EFEA] hover:bg-[#EAE0D9] text-sm cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
             {currentUser ? (
-              <form onSubmit={handleProfileSave} className="mt-4 space-y-4">
-                <div className="flex items-center gap-4">
+              <div className="mt-4">
+                <div className="flex items-center gap-3.5 bg-[#FAF6F3] p-3.5 rounded-2xl border border-[#EFE6DF] mb-4">
                   <img
                     src={
                       editAvatarUrl ||
                       currentUser.avatar_url ||
                       "https://ui-avatars.com/api/?name=" +
-                        encodeURIComponent(currentUser.full_name)
+                        encodeURIComponent(currentUser.full_name) +
+                        "&background=F5EAE7&color=26211F"
                     }
                     alt={currentUser.full_name}
-                    className="w-16 h-16 rounded-full object-cover border border-[#E5D8CE]"
+                    className="w-14 h-14 rounded-full object-cover border border-[#E5D8CE] shrink-0"
                   />
-                  <div>
-                    <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                      প্রোফাইল পিকচার পরিবর্তন করুন
-                    </label>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleAvatarUpload}
-                      className="text-xs text-[#6E6058]"
-                    />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-serif text-base font-medium text-[#26211F] truncate">
+                      {currentUser.full_name}
+                    </div>
+                    <div className="text-xs text-[#6E6058] truncate">
+                      {currentUser.email}
+                    </div>
+                    <div className="text-[11px] text-[#8C7D74]">
+                      {currentUser.phone} · Saved Items: {wishlist.length}
+                    </div>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                    প্রোফাইলের নাম (Change Name)
-                  </label>
-                  <input
-                    type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                  />
-                </div>
-
-                <div className="bg-[#FAF6F3] p-3 rounded-xl text-xs text-[#594E48] space-y-1">
-                  <div>
-                    <strong>Email:</strong> {currentUser.email}
-                  </div>
-                  <div>
-                    <strong>Phone:</strong> {currentUser.phone}
-                  </div>
-                </div>
-
-                {authMessage && (
-                  <p className="text-xs text-emerald-700 font-medium">
-                    {authMessage}
-                  </p>
-                )}
-                {authError && (
-                  <p className="text-xs text-red-600 font-medium">{authError}</p>
-                )}
-
-                <div className="flex items-center justify-between gap-2 pt-2">
+                <div className="flex gap-2 mb-4 bg-[#F7F2EE] p-1 rounded-full">
                   <button
-                    type="submit"
-                    className="flex-1 py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                    type="button"
+                    onClick={() => setProfileTab("details")}
+                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+                      profileTab === "details"
+                        ? "bg-white text-[#26211F] shadow-sm"
+                        : "text-[#6E6058] hover:text-[#26211F]"
+                    }`}
                   >
-                    Save Profile
+                    Profile Settings
                   </button>
                   <button
                     type="button"
-                    onClick={handleLogout}
-                    className="px-4 py-2.5 rounded-full border border-[#DFD1C7] text-xs text-[#594E48] hover:bg-[#FAF6F3] cursor-pointer"
+                    onClick={() => setProfileTab("orders")}
+                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+                      profileTab === "orders"
+                        ? "bg-white text-[#26211F] shadow-sm"
+                        : "text-[#6E6058] hover:text-[#26211F]"
+                    }`}
                   >
-                    Logout
+                    My Orders ({customerOrders.length})
                   </button>
                 </div>
-              </form>
+
+                {profileTab === "details" ? (
+                  <form onSubmit={handleProfileSave} className="space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FAF6F3] p-3 rounded-xl border border-[#EFE6DF]">
+                      <div>
+                        <span className="block text-xs font-semibold text-[#26211F]">
+                          প্রোফাইল ছবি পরিবর্তন করুন
+                        </span>
+                        <span className="text-[11px] text-[#8C7D74]">
+                          {uploadingAvatar
+                            ? "ছবি আপলোড হচ্ছে..."
+                            : "JPG, PNG বা WebP ফাইল সিলেক্ট করুন"}
+                        </span>
+                      </div>
+                      <label className="px-3.5 py-1.5 rounded-full bg-white border border-[#DFD1C7] hover:bg-[#F5EAE7] text-xs font-medium cursor-pointer">
+                        Choose Photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleAvatarUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                          পূর্ণ নাম *
+                        </label>
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                          মোবাইল নম্বর *
+                        </label>
+                        <input
+                          type="tel"
+                          value={editPhone}
+                          onChange={(e) => setEditPhone(e.target.value)}
+                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                        ডিফল্ট ডেলিভারি ঠিকানা
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="বাসা/হোল্ডিং, রোড, এলাকা, জেলা"
+                        value={editAddress}
+                        onChange={(e) => setEditAddress(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                        পাসওয়ার্ড পরিবর্তন (ঐচ্ছিক)
+                      </label>
+                      <input
+                        type="text"
+                        value={editPassword}
+                        onChange={(e) => setEditPassword(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
+                      />
+                    </div>
+
+                    {authMessage && (
+                      <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl font-medium">
+                        {authMessage}
+                      </p>
+                    )}
+                    {authError && (
+                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl font-medium">
+                        {authError}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2.5 pt-1">
+                      <button
+                        type="submit"
+                        className="flex-1 py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition cursor-pointer"
+                      >
+                        Save Changes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="px-4 py-2.5 rounded-full border border-[#DFD1C7] text-xs font-medium text-[#594E48] hover:bg-[#FAF6F3] transition cursor-pointer"
+                      >
+                        Logout
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                    {loadingOrders ? (
+                      <p className="text-xs text-[#8C7D74] text-center py-6">
+                        অর্ডার লোড হচ্ছে...
+                      </p>
+                    ) : customerOrders.length === 0 ? (
+                      <div className="text-center py-8 bg-[#FAF6F3] rounded-2xl border border-[#EFE6DF] px-4">
+                        <p className="text-xs text-[#6E6058]">
+                          আপনার এই প্রোফাইল দিয়ে এখনো কোনো অর্ডার করা হয়নি।
+                        </p>
+                      </div>
+                    ) : (
+                      customerOrders.map((ord) => (
+                        <div
+                          key={ord.id || ord.order_number}
+                          className="p-3.5 rounded-2xl bg-[#FAF6F3] border border-[#EFE6DF] text-xs space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-[#26211F]">
+                              #{ord.order_number}
+                            </strong>
+                            <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E5D8CE] font-semibold text-[#9E6B6B]">
+                              {ord.order_status}
+                            </span>
+                          </div>
+                          <div className="text-[#594E48]">
+                            Total: <strong>৳{Number(ord.total)}</strong> · Advance:{" "}
+                            <strong>৳{Number(ord.advance_amount)}</strong> (
+                            {ord.payment_method})
+                          </div>
+                          <div className="text-[11px] text-[#8C7D74]">
+                            TrxID: {ord.transaction_id} · Address:{" "}
+                            {ord.delivery_address}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="mt-4">
-                <div className="flex gap-2 mb-4">
+                <div className="flex gap-2 mb-4 bg-[#F7F2EE] p-1 rounded-full">
                   <button
                     type="button"
                     onClick={() => {
@@ -1344,10 +1599,10 @@ export default function Home() {
                       setAuthError("");
                       setAuthMessage("");
                     }}
-                    className={`flex-1 py-2 rounded-full text-xs font-semibold cursor-pointer ${
+                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
                       authMode === "login"
                         ? "bg-[#9E6B6B] text-white"
-                        : "bg-[#F5EFEA] text-[#4B413C]"
+                        : "text-[#4B413C] hover:text-[#26211F]"
                     }`}
                   >
                     Login
@@ -1359,10 +1614,10 @@ export default function Home() {
                       setAuthError("");
                       setAuthMessage("");
                     }}
-                    className={`flex-1 py-2 rounded-full text-xs font-semibold cursor-pointer ${
+                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
                       authMode === "register"
                         ? "bg-[#9E6B6B] text-white"
-                        : "bg-[#F5EFEA] text-[#4B413C]"
+                        : "text-[#4B413C] hover:text-[#26211F]"
                     }`}
                   >
                     Create Profile
@@ -1370,9 +1625,9 @@ export default function Home() {
                 </div>
 
                 {authMode === "login" ? (
-                  <form onSubmit={handleCustomerLogin} className="space-y-3">
+                  <form onSubmit={handleCustomerLogin} className="space-y-3.5">
                     <div>
-                      <label className="block text-xs font-medium mb-1">
+                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
                         Email বা Phone Number
                       </label>
                       <input
@@ -1381,11 +1636,11 @@ export default function Home() {
                         placeholder="email@example.com অথবা 01XXXXXXXXX"
                         value={authIdentifier}
                         onChange={(e) => setAuthIdentifier(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium mb-1">
+                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
                         Password
                       </label>
                       <input
@@ -1394,39 +1649,58 @@ export default function Home() {
                         placeholder="••••••••"
                         value={authPassword}
                         onChange={(e) => setAuthPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
                       />
                     </div>
                     {authError && (
-                      <p className="text-xs text-red-600">{authError}</p>
+                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl">
+                        {authError}
+                      </p>
                     )}
                     {authMessage && (
-                      <p className="text-xs text-emerald-700">{authMessage}</p>
+                      <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+                        {authMessage}
+                      </p>
                     )}
                     <button
                       type="submit"
-                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition cursor-pointer"
                     >
                       Login to Profile
                     </button>
                   </form>
                 ) : (
                   <form onSubmit={handleCustomerRegister} className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-medium mb-1">
-                        পূর্ণ নাম *
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        placeholder="আপনার নাম"
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                          পূর্ণ নাম *
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          placeholder="আপনার নাম"
+                          value={regName}
+                          onChange={(e) => setRegName(e.target.value)}
+                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                          Phone Number *
+                        </label>
+                        <input
+                          required
+                          type="tel"
+                          placeholder="01XXXXXXXXX"
+                          value={regPhone}
+                          onChange={(e) => setRegPhone(e.target.value)}
+                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
+                        />
+                      </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium mb-1">
+                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
                         Email *
                       </label>
                       <input
@@ -1435,24 +1709,23 @@ export default function Home() {
                         placeholder="name@example.com"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium mb-1">
-                        Phone Number *
+                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                        ডেলিভারি ঠিকানা (ঐচ্ছিক)
                       </label>
                       <input
-                        required
-                        type="tel"
-                        placeholder="01XXXXXXXXX"
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                        type="text"
+                        placeholder="বাসা/রোড/এলাকা"
+                        value={regAddress}
+                        onChange={(e) => setRegAddress(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium mb-1">
+                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
                         Password *
                       </label>
                       <input
@@ -1461,18 +1734,22 @@ export default function Home() {
                         placeholder="পাসওয়ার্ড দিন"
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
                       />
                     </div>
                     {authError && (
-                      <p className="text-xs text-red-600">{authError}</p>
+                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl">
+                        {authError}
+                      </p>
                     )}
                     {authMessage && (
-                      <p className="text-xs text-emerald-700">{authMessage}</p>
+                      <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+                        {authMessage}
+                      </p>
                     )}
                     <button
                       type="submit"
-                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition cursor-pointer"
                     >
                       Create Customer Profile
                     </button>
