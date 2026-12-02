@@ -8,6 +8,7 @@ import {
   ProductItem,
   StoreSettings,
 } from "@/lib/defaultData";
+import { getSupabaseClient } from "@/lib/supabase";
 
 interface CustomerProfile {
   id: string;
@@ -82,7 +83,7 @@ export default function Home() {
     id: "discount_banner",
     media_type: "image",
     media_url:
-      "[https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200](https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200)",
+      "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200",
     subtitle: "SPECIAL OFFER",
     title: "Up to 50% Off",
     description:
@@ -92,7 +93,7 @@ export default function Home() {
     is_active: true,
   });
 
-  const [currentUser, setCurrentUser] = useState<CustomerProfile null |>(null);
+  const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authIdentifier, setAuthIdentifier] = useState("");
@@ -108,7 +109,7 @@ export default function Home() {
 
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [reviewModalProduct, setReviewModalProduct] =
-    useState<ProductItem null |>(null);
+    useState<ProductItem | null>(null);
   const [ratingInput, setRatingInput] = useState<number>(5);
   const [commentInput, setCommentInput] = useState<string>("");
   const [reviewMessage, setReviewMessage] = useState<string>("");
@@ -129,18 +130,6 @@ export default function Home() {
     advance: number;
   } | null>(null);
   const [orderError, setOrderError] = useState("");
-
-  const getSupabase = async () => {
-    try {
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      if (!url || !key) return null;
-      const { createClient } = await import("@supabase/supabase-js");
-      return createClient(url, key);
-    } catch {
-      return null;
-    }
-  };
 
   useEffect(() => {
     async function loadStoreData() {
@@ -207,7 +196,7 @@ export default function Home() {
           }
         }
 
-        const supabase = await getSupabase();
+        const supabase = getSupabaseClient();
         if (supabase) {
           const { data: bannerRows } = await supabase
             .from("site_banners")
@@ -288,9 +277,9 @@ export default function Home() {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty("--primary", settings.primaryColor || "#9E6B6B");
-    root.style.setProperty("--accent-bg", settings.accentBgColor || "#F5ECEA");
-    root.style.setProperty("--page-bg", settings.pageBgColor || "#FCF9F7");
+    root.style.setProperty("--primary", settings.primaryColor || "#203746");
+    root.style.setProperty("--accent-bg", settings.accentBgColor || "#dcebf0");
+    root.style.setProperty("--page-bg", settings.pageBgColor || "#fbfcfa");
 
     if (settings.fontFamily === "Hind Siliguri + Playfair Display") {
       root.style.setProperty("--font-body", "'Hind Siliguri', sans-serif");
@@ -409,7 +398,7 @@ export default function Home() {
     localStorage.setItem("ibro_customers", JSON.stringify(existing));
     localStorage.setItem("ibro_active_customer", JSON.stringify(profile));
 
-    const supabase = await getSupabase();
+    const supabase = getSupabaseClient();
     if (supabase) {
       await supabase.from("customer_profiles").upsert(
         {
@@ -482,7 +471,7 @@ export default function Home() {
     );
 
     if (!matched) {
-      const supabase = await getSupabase();
+      const supabase = getSupabaseClient();
       if (supabase) {
         const { data } = await supabase
           .from("customer_profiles")
@@ -521,19 +510,19 @@ export default function Home() {
       const base64Url = String(reader.result || "");
       let finalUrl = base64Url;
 
-      const supabase = await getSupabase();
-      if (supabase) {
-        const ext = file.name.split(".").pop() || "jpg";
-        const filePath = `${currentUser.id}-${Date.now()}.${ext}`;
-        const { error } = await supabase.storage
-          .from("avatars")
-          .upload(filePath, file, { upsert: true });
-        if (!error) {
-          const { data: pub } = supabase.storage
-            .from("avatars")
-            .getPublicUrl(filePath);
-          if (pub?.publicUrl) finalUrl = pub.publicUrl;
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          body: formData,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.url) finalUrl = data.url;
         }
+      } catch {
+        // Fallback to base64Url
       }
 
       const updated: CustomerProfile = { ...currentUser, avatar_url: finalUrl };
@@ -603,7 +592,7 @@ export default function Home() {
       JSON.stringify(updatedReviews)
     );
 
-    const supabase = await getSupabase();
+    const supabase = getSupabaseClient();
     if (supabase) {
       await supabase.from("product_reviews").insert({
         id: newReview.id,
@@ -721,11 +710,18 @@ export default function Home() {
     White: "#F4F4F4",
     Navy: "#1D3557",
     Blue: "#3B6E8C",
+    "Sky Blue": "#69A7C9",
     Red: "#B84A4A",
     Pink: "#D49A9A",
     Beige: "#D8C7B8",
     Brown: "#6E4F3A",
     Green: "#3A6B5C",
+    Sage: "#8FA89B",
+    Olive: "#6B705C",
+    Cream: "#F3ECE0",
+    Charcoal: "#36454F",
+    Sand: "#C2B280",
+    Khaki: "#C3B091",
     Grey: "#8E9299",
   };
 
@@ -735,7 +731,7 @@ export default function Home() {
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <span>✦ Reliable delivery across Bangladesh</span>
           <span>✦ Verified Advance Payment Protection</span>
-          <span>✦ Customer care & 24/7 support</span>
+          <span>✦ Customer care &amp; 24/7 support</span>
         </div>
       </div>
 
@@ -1011,7 +1007,7 @@ export default function Home() {
                     <img
                       src={
                         p.image_urls?.[0] ||
-                        "[https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700](https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700)"
+                        "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700"
                       }
                       alt={p.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
@@ -1208,11 +1204,11 @@ export default function Home() {
             </div>
             <div>
               <strong className="block text-[#26211F]">Easy Exchange</strong>
-              <span>Size & fit assistance</span>
+              <span>Size &amp; fit assistance</span>
             </div>
             <div>
               <strong className="block text-[#26211F]">24/7 Support</strong>
-              <span>Direct WhatsApp & phone</span>
+              <span>Direct WhatsApp &amp; phone</span>
             </div>
           </div>
 
@@ -1235,7 +1231,7 @@ export default function Home() {
 
       <a
         className="whatsapp-float fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB958] text-white text-xs font-semibold shadow-lg transition"
-        href={`[https://wa.me/$](https://wa.me/$){cleanWhatsapp}?text=${encodeURIComponent(
+        href={`https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(
           `আসসালামু আলাইকুম ${settings.siteName} ${settings.siteSubName}, আমি একটি অর্ডার সম্পর্কে জানতে চাই।`
         )}`}
         target="_blank"
@@ -1273,7 +1269,7 @@ export default function Home() {
                     src={
                       editAvatarUrl ||
                       currentUser.avatar_url ||
-                      "[https://ui-avatars.com/api/?name=](https://ui-avatars.com/api/?name=)" +
+                      "https://ui-avatars.com/api/?name=" +
                         encodeURIComponent(currentUser.full_name)
                     }
                     alt={currentUser.full_name}
@@ -1503,7 +1499,7 @@ export default function Home() {
                   {reviewModalProduct.name}
                 </h3>
                 <p className="text-xs text-[#8C7D74]">
-                  Customer Ratings & Reviews
+                  Customer Ratings &amp; Reviews
                 </p>
               </div>
               <button
@@ -1561,7 +1557,7 @@ export default function Home() {
                 type="submit"
                 className="px-5 py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
               >
-                Submit Rating & Comment
+                Submit Rating &amp; Comment
               </button>
             </form>
 
@@ -1618,7 +1614,7 @@ export default function Home() {
                 }}
               >
                 <h2 style={{ margin: 0, fontSize: 20 }}>
-                  Shopping Bag & Checkout
+                  Shopping Bag &amp; Checkout
                 </h2>
                 <button
                   onClick={() => setCheckoutOpen(false)}
