@@ -95,7 +95,7 @@ export default function Home() {
     is_active: true,
   });
 
-  // Enhanced Customer Profile States
+  // Customer Profile & Account States
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileTab, setProfileTab] = useState<"details" | "orders">("details");
@@ -118,6 +118,7 @@ export default function Home() {
   const [authMessage, setAuthMessage] = useState("");
   const [authError, setAuthError] = useState("");
 
+  // Product Reviews States
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [reviewModalProduct, setReviewModalProduct] =
     useState<ProductItem | null>(null);
@@ -125,6 +126,7 @@ export default function Home() {
   const [commentInput, setCommentInput] = useState<string>("");
   const [reviewMessage, setReviewMessage] = useState<string>("");
 
+  // Checkout States
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -508,8 +510,7 @@ export default function Home() {
       localStorage.getItem("ibro_customers") || "[]"
     );
     const duplicate = existing.find(
-      (c) =>
-        c.email.toLowerCase() === cleanEmail || c.phone === cleanPhone
+      (c) => c.email.toLowerCase() === cleanEmail || c.phone === cleanPhone
     );
     if (duplicate) {
       setAuthError(
@@ -537,7 +538,9 @@ export default function Home() {
     setPhone(newProfile.phone);
     if (newProfile.default_address) setAddress(newProfile.default_address);
     setProfileTab("details");
-    setAuthMessage("প্রোফাইল সফলভাবে তৈরি হয়েছে! এখন আপনি সহজেই অর্ডার ও রিভিউ দিতে পারবেন।");
+    setAuthMessage(
+      "প্রোফাইল সফলভাবে তৈরি হয়েছে! এখন আপনি সহজেই অর্ডার ও রিভিউ দিতে পারবেন।"
+    );
     setRegName("");
     setRegEmail("");
     setRegPhone("");
@@ -847,7 +850,17 @@ export default function Home() {
               <img
                 src={settings.logoUrl}
                 alt={settings.siteName}
-                className="h-9 w-9 rounded-full object-cover border border-[#E5D8CE]"
+                style={{
+                  width: "36px",
+                  height: "36px",
+                  minWidth: "36px",
+                  minHeight: "36px",
+                  maxWidth: "36px",
+                  maxHeight: "36px",
+                  objectFit: "cover",
+                  borderRadius: "9999px",
+                  border: "1px solid #E5D8CE",
+                }}
               />
             ) : (
               <span className="h-8 w-8 rounded-full bg-[#F3E5E3] text-[#9E6B6B] flex items-center justify-center font-serif text-base">
@@ -943,7 +956,16 @@ export default function Home() {
                 <img
                   src={currentUser.avatar_url}
                   alt={currentUser.full_name}
-                  className="w-6 h-6 rounded-full object-cover"
+                  style={{
+                    width: "24px",
+                    height: "24px",
+                    minWidth: "24px",
+                    minHeight: "24px",
+                    maxWidth: "24px",
+                    maxHeight: "24px",
+                    objectFit: "cover",
+                    borderRadius: "9999px",
+                  }}
                 />
               ) : (
                 <span>👤</span>
@@ -1365,7 +1387,7 @@ export default function Home() {
         💬 WhatsApp Support
       </a>
 
-      {/* Refined Customer Profile & Account Modal */}
+      {/* Customer Profile & Account Modal */}
       {profileModalOpen && (
         <div
           className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
@@ -1407,7 +1429,17 @@ export default function Home() {
                         "&background=F5EAE7&color=26211F"
                     }
                     alt={currentUser.full_name}
-                    className="w-14 h-14 rounded-full object-cover border border-[#E5D8CE] shrink-0"
+                    style={{
+                      width: "56px",
+                      height: "56px",
+                      minWidth: "56px",
+                      minHeight: "56px",
+                      maxWidth: "56px",
+                      maxHeight: "56px",
+                      objectFit: "cover",
+                      borderRadius: "9999px",
+                      border: "1px solid #E5D8CE",
+                    }}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="font-serif text-base font-medium text-[#26211F] truncate">
@@ -1761,6 +1793,7 @@ export default function Home() {
         </div>
       )}
 
+      {/* Product Reviews Modal */}
       {reviewModalProduct && (
         <div
           className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
@@ -1871,6 +1904,7 @@ export default function Home() {
         </div>
       )}
 
+      {/* Bag & Checkout Drawer */}
       {checkoutOpen && (
         <div
           className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex justify-end"
