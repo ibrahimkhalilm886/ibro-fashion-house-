@@ -9,26 +9,47 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
-    if (!supabase) {
-      return NextResponse.json({ error: "Supabase Storage not configured" }, { status: 503 });
-    }
-
-    const ext = file.name.split(".").pop() || "jpg";
-    const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const isVideo = file.type.startsWith("video/");
+    const ext =
+      file.name.split(".").pop()?.toLowerCase() || (isVideo ? "mp4" : "jpg");
+    const folder = isVideo ? "videos" : "images";
+    const fileName = `${folder}/${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}.${ext}`;
 
-    const { error } = await supabase.storage
-      .from("store-media")
-      .upload(fileName, arrayBuffer, { contentType: file.type, upsert: true });
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { error } = await supabase.storage
+        .from("store-media")
+        .upload(fileName, arrayBuffer, {
+          contentType: file.type || (isVideo ? "video/mp4" : "image/jpeg"),
+          upsert: true,
+        });
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      if (!error) {
+        const { data } = supabase.storage
+          .from("store-media")
+          .getPublicUrl(fileName);
+        if (data?.publicUrl) {
+          return NextResponse.json({ url: data.publicUrl, mediaType: isVideo ? "video" : "image" });
+        }
+      }
     }
 
-    const { data } = supabase.storage.from("store-media").getPublicUrl(fileName);
-    return NextResponse.json({ url: data.publicUrl });
+    // Fallback when Supabase Storage is unavailable
+    const mime = file.type || (isVideo ? "video/mp4" : "image/jpeg");
+    const base64 = buffer.toString("base64");
+    return NextResponse.json({
+      url: `data:${mime};base64,${base64}`,
+      mediaType: isVideo ? "video" : "image",
+      fallback: true,
+    });
   } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Upload failed" }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Upload failed" },
+      { status: 500 }
+    );
   }
 }
