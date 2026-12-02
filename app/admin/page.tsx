@@ -54,6 +54,11 @@ export default function AdminPage() {
 
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [pendingDeleteOrderId, setPendingDeleteOrderId] = useState<string | null>(
+    null
+  );
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [customers, setCustomers] = useState<CustomerProfileItem[]>([]);
   const [reviews, setReviews] = useState<ProductReviewItem[]>([]);
@@ -78,11 +83,15 @@ export default function AdminPage() {
 
   // Banner Media State (Image + Video support for Hero & Discount Banner)
   const [heroMediaType, setHeroMediaType] = useState<"image" | "video">("image");
-  const [heroMediaUrl, setHeroMediaUrl] = useState(DEFAULT_SETTINGS.heroBannerUrl);
+  const [heroMediaUrl, setHeroMediaUrl] = useState(
+    DEFAULT_SETTINGS.heroBannerUrl
+  );
   const [showHeroBanner, setShowHeroBanner] = useState(true);
 
   const [showDiscountBanner, setShowDiscountBanner] = useState(true);
-  const [discountMediaType, setDiscountMediaType] = useState<"image" | "video">("image");
+  const [discountMediaType, setDiscountMediaType] = useState<"image" | "video">(
+    "image"
+  );
   const [discountMediaUrl, setDiscountMediaUrl] = useState(
     "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200"
   );
@@ -93,6 +102,19 @@ export default function AdminPage() {
   );
 
   const [runningBackup, setRunningBackup] = useState(false);
+
+  // Apply clean, refined typography across Admin Dashboard
+  useEffect(() => {
+    const linkId = "ibro-admin-fonts";
+    if (!document.getElementById(linkId)) {
+      const link = document.createElement("link");
+      link.id = linkId;
+      link.rel = "stylesheet";
+      link.href =
+        "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400&display=swap";
+      document.head.appendChild(link);
+    }
+  }, []);
 
   useEffect(() => {
     const savedSession = sessionStorage.getItem("ibro_admin_auth");
@@ -144,7 +166,9 @@ export default function AdminPage() {
         /\.(mp4|webm|ogg)(\?|$)/i.test(anyS.discountBannerUrl);
       setDiscountMediaType(isDiscVid ? "video" : "image");
     }
-    if (anyS.discountBannerSubtitle) setDiscountSubtitle(anyS.discountBannerSubtitle);
+    if (anyS.discountBannerSubtitle) {
+      setDiscountSubtitle(anyS.discountBannerSubtitle);
+    }
     if (anyS.discountBannerTitle) setDiscountTitle(anyS.discountBannerTitle);
     if (anyS.discountBannerDescription) {
       setDiscountDescription(anyS.discountBannerDescription);
@@ -177,9 +201,9 @@ export default function AdminPage() {
 
     try {
       const [pRes, oRes, sRes] = await Promise.all([
-        fetch(`/api/products?all=1&t=${Date.now()}`, { cache: "no-store" }).catch(
-          () => null
-        ),
+        fetch(`/api/products?all=1&t=${Date.now()}`, {
+          cache: "no-store",
+        }).catch(() => null),
         fetch(`/api/orders?t=${Date.now()}`, { cache: "no-store" }).catch(
           () => null
         ),
@@ -193,12 +217,18 @@ export default function AdminPage() {
         setDbConnected(Boolean(d.configured));
         if (d.configured && Array.isArray(d.products)) {
           setProducts(d.products);
-          localStorage.setItem("ibro_store_products", JSON.stringify(d.products));
+          localStorage.setItem(
+            "ibro_store_products",
+            JSON.stringify(d.products)
+          );
         }
       }
       if (oRes && oRes.ok) {
         const d = await oRes.json();
-        if (Array.isArray(d.orders)) setOrders(d.orders);
+        if (Array.isArray(d.orders)) {
+          setOrders(d.orders);
+          localStorage.setItem("ibro_store_orders", JSON.stringify(d.orders));
+        }
       }
       if (sRes && sRes.ok) {
         const d = await sRes.json();
@@ -239,7 +269,10 @@ export default function AdminPage() {
             created_at: r.created_at,
           }));
           setReviews(mappedRev);
-          localStorage.setItem("ibro_product_reviews", JSON.stringify(mappedRev));
+          localStorage.setItem(
+            "ibro_product_reviews",
+            JSON.stringify(mappedRev)
+          );
         }
       }
     } catch {
@@ -535,6 +568,52 @@ export default function AdminPage() {
     setStatusMsg("✅ অর্ডার ও পেমেন্ট স্ট্যাটাস আপডেট হয়েছে!");
   };
 
+  // Delete -> Confirm / Submit Delete flow for completed/unneeded orders
+  const handleConfirmDeleteOrder = async (order: OrderRecord) => {
+    const key = order.id || order.order_number;
+    setDeletingOrderId(key);
+    setStatusMsg("");
+
+    try {
+      const params = new URLSearchParams();
+      if (order.id) params.set("id", String(order.id));
+      if (order.order_number) {
+        params.set("order_number", String(order.order_number));
+      }
+
+      const res = await fetch(`/api/orders?${params.toString()}`, {
+        method: "DELETE",
+        cache: "no-store",
+      }).catch(() => null);
+
+      const updatedOrders = orders.filter(
+        (item) =>
+          !(
+            (order.id && item.id === order.id) ||
+            (order.order_number && item.order_number === order.order_number)
+          )
+      );
+      setOrders(updatedOrders);
+      localStorage.setItem("ibro_store_orders", JSON.stringify(updatedOrders));
+      setPendingDeleteOrderId(null);
+
+      if (res && !res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setStatusMsg(
+          `⚠️ লোকাল লিস্ট থেকে ডিলিট হয়েছে, তবে সার্ভার রেসপন্স: ${
+            errData.error || "Check API"
+          }`
+        );
+      } else {
+        setStatusMsg(
+          `🗑️ অর্ডার (${order.order_number}) কনফার্মেশনের পর স্থায়ীভাবে ডিলিট করা হয়েছে।`
+        );
+      }
+    } finally {
+      setDeletingOrderId(null);
+    }
+  };
+
   const handleDeleteReview = async (reviewId: string) => {
     if (!confirm("আপনি কি এই রিভিউটি মুছে ফেলতে চান?")) return;
     const nextReviews = reviews.filter((r) => r.id !== reviewId);
@@ -613,14 +692,23 @@ export default function AdminPage() {
       const res = await fetch("/api/backup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ products, orders, settings, customers, reviews }),
+        body: JSON.stringify({
+          products,
+          orders,
+          settings,
+          customers,
+          reviews,
+        }),
       });
       const data = await res.json();
       if (data.uploadedToDrive) {
         const now = new Date().toISOString();
         const nextSettings = { ...settings, lastBackupAt: now };
         setSettings(nextSettings);
-        localStorage.setItem("ibro_store_settings", JSON.stringify(nextSettings));
+        localStorage.setItem(
+          "ibro_store_settings",
+          JSON.stringify(nextSettings)
+        );
         setStatusMsg(
           `✅ Google Drive-এ ফুল ব্যাকআপ সম্পন্ন হয়েছে! File: ${data.fileName}`
         );
@@ -667,9 +755,20 @@ export default function AdminPage() {
     return String(r.rating) === reviewFilterRating;
   });
 
+  const adminFontStyle: React.CSSProperties = {
+    fontFamily: "'Hind Siliguri', 'DM Sans', sans-serif",
+  };
+
+  const adminHeadingStyle: React.CSSProperties = {
+    fontFamily: "'Playfair Display', 'Hind Siliguri', serif",
+  };
+
   if (!isAuthenticated) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-[#F4F7F5] p-5">
+      <main
+        style={adminFontStyle}
+        className="min-h-screen flex items-center justify-center bg-[#F4F7F5] p-5 leading-relaxed"
+      >
         <div className="w-full max-w-md bg-white p-8 rounded-3xl shadow-sm border border-[#E5ECE8]">
           <Link
             href="/"
@@ -680,7 +779,10 @@ export default function AdminPage() {
           <p className="mt-6 text-[11px] uppercase tracking-[0.22em] text-[#7A8E96] font-semibold">
             RESTRICTED AREA
           </p>
-          <h1 className="mt-1 font-serif text-3xl text-[#203746]">
+          <h1
+            style={adminHeadingStyle}
+            className="mt-1 text-3xl text-[#203746]"
+          >
             Admin Login
           </h1>
           <p className="mt-2 text-xs text-[#5E727B] leading-relaxed">
@@ -735,7 +837,10 @@ export default function AdminPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#F6F8F7] text-[#203746]">
+    <main
+      style={adminFontStyle}
+      className="min-h-screen bg-[#F6F8F7] text-[#203746] leading-relaxed"
+    >
       <div className="max-w-6xl mx-auto px-4 md:px-6 pt-7 pb-24">
         {/* Top Header Card */}
         <div className="bg-white rounded-3xl border border-[#E6ECE9] p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
@@ -746,7 +851,10 @@ export default function AdminPage() {
             >
               ← View Live Website
             </Link>
-            <h1 className="mt-1 font-serif text-2xl md:text-4xl text-[#203746]">
+            <h1
+              style={adminHeadingStyle}
+              className="mt-1 text-2xl md:text-4xl text-[#203746]"
+            >
               {settings.siteName} Admin Dashboard
             </h1>
           </div>
@@ -806,7 +914,10 @@ export default function AdminPage() {
           {[
             { id: "products", label: `📦 Products (${products.length})` },
             { id: "orders", label: `🛍️ Orders (${orders.length})` },
-            { id: "customers", label: `👥 Customer Profiles (${customers.length})` },
+            {
+              id: "customers",
+              label: `👥 Customer Profiles (${customers.length})`,
+            },
             { id: "reviews", label: `⭐ Ratings & Reviews (${reviews.length})` },
             { id: "payments", label: "💳 Advance & Mobile Banking" },
             { id: "editor", label: "🎨 Website & Media Editor" },
@@ -852,7 +963,10 @@ export default function AdminPage() {
               onSubmit={handleSaveProduct}
               className="lg:col-span-5 bg-white p-6 rounded-3xl border border-[#E6ECE9] space-y-3.5"
             >
-              <h2 className="font-serif text-xl text-[#203746]">
+              <h2
+                style={adminHeadingStyle}
+                className="text-xl text-[#203746]"
+              >
                 {editingProductId
                   ? "✏️ প্রোডাক্ট এডিট করুন"
                   : "➕ নতুন প্রোডাক্ট যোগ করুন"}
@@ -1067,7 +1181,10 @@ export default function AdminPage() {
             </form>
 
             <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-[#E6ECE9]">
-              <h2 className="font-serif text-xl text-[#203746] mb-4">
+              <h2
+                style={adminHeadingStyle}
+                className="text-xl text-[#203746] mb-4"
+              >
                 সকল প্রোডাক্ট ({products.length})
               </h2>
               <div className="space-y-3">
@@ -1146,119 +1263,165 @@ export default function AdminPage() {
         {/* TAB 2: ORDER MANAGEMENT */}
         {activeTab === "orders" && (
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
-            <h2 className="font-serif text-2xl text-[#203746] mb-4">
+            <h2
+              style={adminHeadingStyle}
+              className="text-2xl text-[#203746] mb-4"
+            >
               Order Management &amp; Advance Payment Verification
             </h2>
             {orders.length === 0 ? (
               <p className="text-sm text-[#72858D] py-8 text-center">
-                এখনো কোনো অর্ডার আসেনি। স্টোর থেকে একটি টেস্ট অর্ডার করলে
-                এখানে কাস্টমারের নাম, ঠিকানা, Transaction ID ও অর্ডার কন্ট্রোল
-                দেখা যাবে।
+                এখনো কোনো অর্ডার নেই। নতুন অর্ডার এলে এখানে দেখাবে অথবা প্রয়োজন
+                শেষ হলে ডিলিট করার পর তালিকা খালি থাকবে।
               </p>
             ) : (
               <div className="space-y-4">
-                {orders.map((order) => (
-                  <div
-                    key={order.id}
-                    className="border border-[#E2E9E5] rounded-2xl p-4 md:p-5 bg-[#FAFDFB]"
-                  >
-                    <div className="flex flex-wrap justify-between gap-4 border-b border-[#E8EFEA] pb-3.5">
-                      <div>
-                        <strong className="text-base text-[#203746]">
-                          {order.order_number}
-                        </strong>
-                        <span className="ml-2.5 text-xs text-[#72858D]">
-                          {new Date(order.created_at).toLocaleString()}
+                {orders.map((order) => {
+                  const orderKey = order.id || order.order_number;
+                  const isConfirmingDelete = pendingDeleteOrderId === orderKey;
+                  const isDeletingNow = deletingOrderId === orderKey;
+
+                  return (
+                    <div
+                      key={orderKey}
+                      className="border border-[#E2E9E5] rounded-2xl p-4 md:p-5 bg-[#FAFDFB]"
+                    >
+                      <div className="flex flex-wrap justify-between gap-4 border-b border-[#E8EFEA] pb-3.5">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <strong className="text-base text-[#203746]">
+                              {order.order_number}
+                            </strong>
+                            <span className="text-xs text-[#72858D]">
+                              {new Date(order.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="text-xs mt-1.5">
+                            👤 <strong>{order.customer_name}</strong> · 📞{" "}
+                            <strong>{order.phone}</strong>
+                          </div>
+                          <div className="text-xs text-[#556972] mt-1">
+                            📍 {order.delivery_address}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-start sm:items-end gap-2">
+                          {isConfirmingDelete ? (
+                            <div className="flex flex-wrap items-center gap-2 bg-red-50 border border-red-200 px-3 py-2 rounded-xl text-xs">
+                              <span className="text-red-800 font-semibold">
+                                এই অর্ডারটি ডিলিট করবেন?
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isDeletingNow}
+                                onClick={() => handleConfirmDeleteOrder(order)}
+                                className="px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer"
+                              >
+                                {isDeletingNow
+                                  ? "Deleting..."
+                                  : "Submit Delete"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeletingNow}
+                                onClick={() => setPendingDeleteOrderId(null)}
+                                className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 font-medium cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteOrderId(orderKey)}
+                              className="px-3.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold transition cursor-pointer"
+                            >
+                              🗑️ Delete
+                            </button>
+                          )}
+
+                          <div className="bg-white border border-[#E2E9E5] p-3.5 rounded-xl min-w-[260px] text-xs">
+                            <div className="font-bold text-[#203746]">
+                              💳 {order.payment_method} Advance: ৳
+                              {order.advance_amount} / Total: ৳{order.total}
+                            </div>
+                            <div className="mt-1">
+                              Sender: <strong>{order.sender_number}</strong>
+                            </div>
+                            <div className="mt-0.5 text-pink-700">
+                              TrxID: <strong>{order.transaction_id}</strong>
+                            </div>
+                            <div className="mt-2 flex items-center gap-2">
+                              <span>Payment Verify:</span>
+                              <select
+                                value={order.payment_status}
+                                onChange={(e) =>
+                                  handleUpdateOrder(order.id, {
+                                    payment_status: e.target
+                                      .value as OrderRecord["payment_status"],
+                                  })
+                                }
+                                className="px-2 py-1 rounded-lg border border-[#D8E2DE] bg-white text-xs"
+                              >
+                                <option value="pending_verification">
+                                  Pending Verification
+                                </option>
+                                <option value="verified">✅ Verified</option>
+                                <option value="rejected">❌ Rejected</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="my-3 text-xs">
+                        <strong className="text-[#203746]">Ordered Items:</strong>
+                        <ul className="mt-1.5 space-y-1 pl-4 list-disc text-[#465A62]">
+                          {(order.items || []).map((it, i) => (
+                            <li key={i}>
+                              {it.name} ({it.sku}) — Size: {it.size}, Color:{" "}
+                              {it.color} × {it.quantity} = ৳
+                              {it.price * it.quantity}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                        <span className="text-xs font-semibold mr-1">
+                          Order Progress:
                         </span>
-                        <div className="text-xs mt-1.5">
-                          👤 <strong>{order.customer_name}</strong> · 📞{" "}
-                          <strong>{order.phone}</strong>
-                        </div>
-                        <div className="text-xs text-[#556972] mt-1">
-                          📍 {order.delivery_address}
-                        </div>
-                      </div>
-
-                      <div className="bg-white border border-[#E2E9E5] p-3.5 rounded-xl min-w-[260px] text-xs">
-                        <div className="font-bold text-[#203746]">
-                          💳 {order.payment_method} Advance: ৳
-                          {order.advance_amount} / Total: ৳{order.total}
-                        </div>
-                        <div className="mt-1">
-                          Sender: <strong>{order.sender_number}</strong>
-                        </div>
-                        <div className="mt-0.5 text-pink-700">
-                          TrxID: <strong>{order.transaction_id}</strong>
-                        </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <span>Payment Verify:</span>
-                          <select
-                            value={order.payment_status}
-                            onChange={(e) =>
-                              handleUpdateOrder(order.id, {
-                                payment_status: e.target
-                                  .value as OrderRecord["payment_status"],
-                              })
+                        {(
+                          [
+                            "Pending",
+                            "Confirmed",
+                            "Processing",
+                            "Shipped",
+                            "Delivered",
+                            "Cancelled",
+                          ] as const
+                        ).map((st) => (
+                          <button
+                            type="button"
+                            key={st}
+                            onClick={() =>
+                              handleUpdateOrder(order.id, { order_status: st })
                             }
-                            className="px-2 py-1 rounded-lg border border-[#D8E2DE] bg-white text-xs"
+                            className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
+                              order.order_status === st
+                                ? st === "Cancelled"
+                                  ? "bg-red-600 text-white"
+                                  : "bg-[#203746] text-white"
+                                : "bg-[#EEF2F0] text-[#203746] hover:bg-[#E1E8E4]"
+                            }`}
                           >
-                            <option value="pending_verification">
-                              Pending Verification
-                            </option>
-                            <option value="verified">✅ Verified</option>
-                            <option value="rejected">❌ Rejected</option>
-                          </select>
-                        </div>
+                            {st}
+                          </button>
+                        ))}
                       </div>
                     </div>
-
-                    <div className="my-3 text-xs">
-                      <strong className="text-[#203746]">Ordered Items:</strong>
-                      <ul className="mt-1.5 space-y-1 pl-4 list-disc text-[#465A62]">
-                        {(order.items || []).map((it, i) => (
-                          <li key={i}>
-                            {it.name} ({it.sku}) — Size: {it.size}, Color:{" "}
-                            {it.color} × {it.quantity} = ৳
-                            {it.price * it.quantity}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2">
-                      <span className="text-xs font-semibold mr-1">
-                        Order Progress:
-                      </span>
-                      {(
-                        [
-                          "Pending",
-                          "Confirmed",
-                          "Processing",
-                          "Shipped",
-                          "Delivered",
-                          "Cancelled",
-                        ] as const
-                      ).map((st) => (
-                        <button
-                          type="button"
-                          key={st}
-                          onClick={() =>
-                            handleUpdateOrder(order.id, { order_status: st })
-                          }
-                          className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
-                            order.order_status === st
-                              ? st === "Cancelled"
-                                ? "bg-red-600 text-white"
-                                : "bg-[#203746] text-white"
-                              : "bg-[#EEF2F0] text-[#203746] hover:bg-[#E1E8E4]"
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1269,7 +1432,10 @@ export default function AdminPage() {
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
               <div>
-                <h2 className="font-serif text-2xl text-[#203746]">
+                <h2
+                  style={adminHeadingStyle}
+                  className="text-2xl text-[#203746]"
+                >
                   Customer Profiles ({filteredCustomers.length})
                 </h2>
                 <p className="text-xs text-[#6A7E87] mt-0.5">
@@ -1330,7 +1496,10 @@ export default function AdminPage() {
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
               <div>
-                <h2 className="font-serif text-2xl text-[#203746]">
+                <h2
+                  style={adminHeadingStyle}
+                  className="text-2xl text-[#203746]"
+                >
                   Ratings &amp; Reviews ({filteredReviews.length})
                 </h2>
                 <p className="text-xs text-[#6A7E87] mt-0.5">
@@ -1411,7 +1580,10 @@ export default function AdminPage() {
             onSubmit={handleSaveSettings}
             className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-4"
           >
-            <h2 className="font-serif text-2xl text-[#203746]">
+            <h2
+              style={adminHeadingStyle}
+              className="text-2xl text-[#203746]"
+            >
               Advance Payment, Mobile Banking &amp; WhatsApp Settings
             </h2>
             <p className="text-xs text-[#6A7E87]">
@@ -1558,7 +1730,10 @@ export default function AdminPage() {
             onSubmit={handleSaveSettings}
             className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-4xl space-y-5"
           >
-            <h2 className="font-serif text-2xl text-[#203746]">
+            <h2
+              style={adminHeadingStyle}
+              className="text-2xl text-[#203746]"
+            >
               Website Editor, Banner Photo/Video &amp; Live Theme
             </h2>
 
@@ -1817,11 +1992,11 @@ export default function AdminPage() {
                   }
                   className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
                 >
-                  <option value="DM Sans + Playfair Display">
-                    DM Sans + Playfair Display (Default)
-                  </option>
                   <option value="Hind Siliguri + Playfair Display">
-                    Hind Siliguri + Playfair Display (Bangla Friendly)
+                    Hind Siliguri + Playfair Display (Bangla &amp; Editorial)
+                  </option>
+                  <option value="DM Sans + Playfair Display">
+                    DM Sans + Playfair Display (Modern Clean)
                   </option>
                   <option value="Inter + Cormorant Garamond">
                     Inter + Cormorant Garamond (Luxury Editorial)
@@ -1938,7 +2113,10 @@ export default function AdminPage() {
         {/* TAB 7: GOOGLE DRIVE OAUTH CONNECTION & DAILY FULL BACKUP */}
         {activeTab === "backup" && (
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-5">
-            <h2 className="font-serif text-2xl text-[#203746]">
+            <h2
+              style={adminHeadingStyle}
+              className="text-2xl text-[#203746]"
+            >
               Google Drive OAuth Connection &amp; Daily Full Backup
             </h2>
             <p className="text-xs text-[#6A7E87] leading-relaxed">
