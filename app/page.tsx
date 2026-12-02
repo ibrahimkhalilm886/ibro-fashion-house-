@@ -107,9 +107,8 @@ export default function Home() {
   const [authError, setAuthError] = useState("");
 
   const [reviews, setReviews] = useState<ProductReview[]>([]);
-  const [reviewModalProduct, setReviewModalProduct] = useState<ProductItem null |>(
-    null
-  );
+  const [reviewModalProduct, setReviewModalProduct] =
+    useState<ProductItem null |>(null);
   const [ratingInput, setRatingInput] = useState<number>(5);
   const [commentInput, setCommentInput] = useState<string>("");
   const [reviewMessage, setReviewMessage] = useState<string>("");
