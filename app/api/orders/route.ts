@@ -259,3 +259,59 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const id = req.nextUrl.searchParams.get("id");
+    const orderNumber = req.nextUrl.searchParams.get("order_number");
+
+    if (!id && !orderNumber) {
+      return NextResponse.json(
+        { error: "Order id or order_number is required" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      if (id) {
+        const { error } = await supabase.from("orders").delete().eq("id", id);
+        if (error && orderNumber) {
+          const fallbackRes = await supabase
+            .from("orders")
+            .delete()
+            .eq("order_number", orderNumber);
+          if (fallbackRes.error) {
+            return NextResponse.json(
+              { error: fallbackRes.error.message },
+              { status: 500, headers: NO_STORE_HEADERS }
+            );
+          }
+        } else if (error) {
+          return NextResponse.json(
+            { error: error.message },
+            { status: 500, headers: NO_STORE_HEADERS }
+          );
+        }
+      } else if (orderNumber) {
+        const { error } = await supabase
+          .from("orders")
+          .delete()
+          .eq("order_number", orderNumber);
+        if (error) {
+          return NextResponse.json(
+            { error: error.message },
+            { status: 500, headers: NO_STORE_HEADERS }
+          );
+        }
+      }
+    }
+
+    return NextResponse.json({ deleted: true }, { headers: NO_STORE_HEADERS });
+  } catch (err: unknown) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Delete failed" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+}
