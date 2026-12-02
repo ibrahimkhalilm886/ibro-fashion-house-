@@ -5,30 +5,23 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
+
 export async function GET(req: NextRequest) {
   const showAll = req.nextUrl.searchParams.get("all") === "1";
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return NextResponse.json(
       { products: null, configured: false },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      { headers: NO_STORE_HEADERS }
     );
   }
 
-  // Check if products table has ever been initialized
   const { count } = await supabase
     .from("products")
     .select("*", { count: "exact", head: true });
 
-  // Only auto-seed if table is completely empty AND store_settings hasn't marked seeded
   if (count === 0) {
-    const { data: settingsRow } = await supabase
-      .from("store_settings")
-      .select("tagline")
-      .eq("id", 1)
-      .single();
-
-    // Auto-seed starter items once if never seeded before
     const { data: seededFlag } = await supabase
       .from("backup_logs")
       .select("id")
@@ -60,22 +53,27 @@ export async function GET(req: NextRequest) {
         status: "completed",
       });
     }
-    void settingsRow;
   }
 
-  let query = supabase.from("products").select("*").order("created_at", { ascending: false });
+  let query = supabase
+    .from("products")
+    .select("*")
+    .order("created_at", { ascending: false });
   if (!showAll) {
     query = query.eq("active", true);
   }
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: error.message },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 
   return NextResponse.json(
     { products: data ?? [], configured: true },
-    { headers: { "Cache-Control": "no-store, max-age=0" } }
+    { headers: NO_STORE_HEADERS }
   );
 }
 
@@ -85,35 +83,55 @@ export async function POST(req: NextRequest) {
     const supabase = getSupabaseAdmin();
     if (!supabase) {
       return NextResponse.json(
-        { error: "Supabase database is not connected. Add SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables." },
-        { status: 503 }
+        {
+          error:
+            "Supabase database is not connected. Add SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables.",
+        },
+        { status: 503, headers: NO_STORE_HEADERS }
       );
+    }
+
+    const insertPayload: Record<string, unknown> = {
+      sku: body.sku,
+      name: body.name,
+      slug: body.slug,
+      description: body.description ?? "",
+      category: body.category ?? "General",
+      gender: body.gender ?? "All",
+      price: Number(body.price ?? 0),
+      compare_at_price: body.compare_at_price ? Number(body.compare_at_price) : null,
+      image_urls: Array.isArray(body.image_urls) ? body.image_urls : [],
+      sizes: Array.isArray(body.sizes) ? body.sizes : [],
+      colors: Array.isArray(body.colors) ? body.colors : [],
+      stock: Number(body.stock ?? 0),
+      active: body.active !== false,
+    };
+
+    if (body.id) {
+      insertPayload.id = body.id;
     }
 
     const { data, error } = await supabase
       .from("products")
-      .insert({
-        sku: body.sku,
-        name: body.name,
-        slug: body.slug,
-        description: body.description,
-        category: body.category,
-        gender: body.gender,
-        price: body.price,
-        compare_at_price: body.compare_at_price ?? null,
-        image_urls: body.image_urls,
-        sizes: body.sizes,
-        colors: body.colors,
-        stock: body.stock,
-        active: body.active,
-      })
+      .insert(insertPayload)
       .select()
       .single();
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ product: data }, { status: 201 });
+    if (error) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 500, headers: NO_STORE_HEADERS }
+      );
+    }
+    return NextResponse.json(
+      { product: data },
+      { status: 201, headers: NO_STORE_HEADERS }
+    );
   } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Error" }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Error" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
 
@@ -124,23 +142,23 @@ export async function PUT(req: NextRequest) {
     if (!supabase) {
       return NextResponse.json(
         { error: "Supabase database is not connected." },
-        { status: 503 }
+        { status: 503, headers: NO_STORE_HEADERS }
       );
     }
 
     const updatePayload = {
       sku: body.sku,
       name: body.name,
-      description: body.description,
-      category: body.category,
-      gender: body.gender,
-      price: body.price,
-      compare_at_price: body.compare_at_price ?? null,
-      image_urls: body.image_urls,
-      sizes: body.sizes,
-      colors: body.colors,
-      stock: body.stock,
-      active: body.active,
+      description: body.description ?? "",
+      category: body.category ?? "General",
+      gender: body.gender ?? "All",
+      price: Number(body.price ?? 0),
+      compare_at_price: body.compare_at_price ? Number(body.compare_at_price) : null,
+      image_urls: Array.isArray(body.image_urls) ? body.image_urls : [],
+      sizes: Array.isArray(body.sizes) ? body.sizes : [],
+      colors: Array.isArray(body.colors) ? body.colors : [],
+      stock: Number(body.stock ?? 0),
+      active: body.active !== false,
       updated_at: new Date().toISOString(),
     };
 
@@ -160,10 +178,21 @@ export async function PUT(req: NextRequest) {
         .maybeSingle();
     }
 
-    if (res.error) return NextResponse.json({ error: res.error.message }, { status: 500 });
-    return NextResponse.json({ product: res.data ?? body });
+    if (res.error) {
+      return NextResponse.json(
+        { error: res.error.message },
+        { status: 500, headers: NO_STORE_HEADERS }
+      );
+    }
+    return NextResponse.json(
+      { product: res.data ?? body },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Error" }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Error" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
 
@@ -175,7 +204,7 @@ export async function DELETE(req: NextRequest) {
   if (!supabase) {
     return NextResponse.json(
       { error: "Supabase database is not connected." },
-      { status: 503 }
+      { status: 503, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -186,8 +215,5 @@ export async function DELETE(req: NextRequest) {
     await supabase.from("products").delete().eq("sku", sku);
   }
 
-  return NextResponse.json(
-    { deleted: true },
-    { headers: { "Cache-Control": "no-store, max-age=0" } }
-  );
+  return NextResponse.json({ deleted: true }, { headers: NO_STORE_HEADERS });
 }
