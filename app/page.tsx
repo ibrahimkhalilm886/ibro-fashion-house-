@@ -64,7 +64,6 @@ export default function Home() {
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
-  // Dynamic Banners (Hero + Discount Banner)
   const [heroBanner, setHeroBanner] = useState<BannerConfig>({
     id: "hero_banner",
     media_type: "image",
@@ -83,7 +82,7 @@ export default function Home() {
     id: "discount_banner",
     media_type: "image",
     media_url:
-      "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200",
+      "[https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200](https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200)",
     subtitle: "SPECIAL OFFER",
     title: "Up to 50% Off",
     description:
@@ -93,8 +92,7 @@ export default function Home() {
     is_active: true,
   });
 
-  // Customer Profile & Auth State
-  const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
+  const [currentUser, setCurrentUser] = useState<CustomerProfile null |>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authIdentifier, setAuthIdentifier] = useState("");
@@ -108,16 +106,14 @@ export default function Home() {
   const [authMessage, setAuthMessage] = useState("");
   const [authError, setAuthError] = useState("");
 
-  // Reviews & Rating Modal State
   const [reviews, setReviews] = useState<ProductReview[]>([]);
-  const [reviewModalProduct, setReviewModalProduct] = useState<ProductItem | null>(
+  const [reviewModalProduct, setReviewModalProduct] = useState<ProductItem null |>(
     null
   );
   const [ratingInput, setRatingInput] = useState<number>(5);
   const [commentInput, setCommentInput] = useState<string>("");
   const [reviewMessage, setReviewMessage] = useState<string>("");
 
-  // Checkout Form State (No COD — Advance Payment Required)
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -135,7 +131,6 @@ export default function Home() {
   } | null>(null);
   const [orderError, setOrderError] = useState("");
 
-  // Optional Supabase client helper if env keys exist
   const getSupabase = async () => {
     try {
       const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -213,7 +208,6 @@ export default function Home() {
           }
         }
 
-        // Sync banners from settings or Supabase site_banners if available
         const supabase = await getSupabase();
         if (supabase) {
           const { data: bannerRows } = await supabase
@@ -256,7 +250,6 @@ export default function Home() {
     loadStoreData();
   }, []);
 
-  // Sync dynamic banners when settings change (from Admin Website Editor)
   useEffect(() => {
     const sAny = settings as any;
     const isHeroVideo =
@@ -268,14 +261,18 @@ export default function Home() {
       media_type: isHeroVideo ? "video" : "image",
       media_url: settings.heroBannerUrl || prev.media_url,
       subtitle: settings.heroBadge || prev.subtitle,
-      title: `${settings.heroTitleLine1 || ""} ${
-        settings.heroTitleItalic || ""
-      }`.trim() || prev.title,
+      title:
+        `${settings.heroTitleLine1 || ""} ${
+          settings.heroTitleItalic || ""
+        }`.trim() || prev.title,
       description: settings.heroDescription || prev.description,
       is_active: sAny.showHeroBanner !== false,
     }));
 
-    if (sAny.discountBannerUrl || typeof sAny.showDiscountBanner === "boolean") {
+    if (
+      sAny.discountBannerUrl ||
+      typeof sAny.showDiscountBanner === "boolean"
+    ) {
       setDiscountBanner((prev) => ({
         ...prev,
         media_url: sAny.discountBannerUrl || prev.media_url,
@@ -290,7 +287,6 @@ export default function Home() {
     }
   }, [settings]);
 
-  // Apply dynamic Website Editor colors & fonts + Lumière warm palette defaults
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--primary", settings.primaryColor || "#9E6B6B");
@@ -343,7 +339,10 @@ export default function Home() {
     return (productId: string) => {
       const pReviews = reviews.filter((r) => r.product_id === productId);
       if (pReviews.length === 0) return { avg: 4.9, count: 0, list: [] };
-      const sum = pReviews.reduce((acc, item) => acc + Number(item.rating || 5), 0);
+      const sum = pReviews.reduce(
+        (acc, item) => acc + Number(item.rating || 5),
+        0
+      );
       return {
         avg: Number((sum / pReviews.length).toFixed(1)),
         count: pReviews.length,
@@ -393,7 +392,6 @@ export default function Home() {
     });
   };
 
-  // Customer Register / Login / Profile Update
   const saveCustomerToStore = async (profile: CustomerProfile) => {
     const existing: CustomerProfile[] = JSON.parse(
       localStorage.getItem("ibro_customers") || "[]"
@@ -572,7 +570,6 @@ export default function Home() {
     setAuthMessage("লগআউট সম্পন্ন হয়েছে।");
   };
 
-  // Submit Rating & Comment (linked to customer email & phone)
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewModalProduct) return;
@@ -735,7 +732,6 @@ export default function Home() {
 
   return (
     <main className="min-h-screen bg-[#FCF9F7] text-[#26211F]">
-      {/* Top Announcement Strip (3rd Image Style) */}
       <div className="w-full bg-[#F6EFEA] border-b border-[#ECE2DA] py-2 px-4 text-[11px] md:text-xs text-[#5B504A]">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <span>✦ Reliable delivery across Bangladesh</span>
@@ -744,7 +740,6 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Header */}
       <header className="sticky top-0 z-30 bg-[#FCF9F7]/95 backdrop-blur border-b border-[#EFE6DF]">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
           <a className="logo flex items-center gap-2.5 shrink-0" href="#">
@@ -815,7 +810,6 @@ export default function Home() {
               🔍
             </button>
 
-            {/* Customer Profile Trigger */}
             <button
               type="button"
               onClick={() => {
@@ -849,7 +843,6 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Expandable Search Bar */}
         {showSearchBar && (
           <div className="border-t border-[#EFE6DF] bg-[#FCF9F7] px-4 md:px-8 py-3">
             <div className="max-w-3xl mx-auto flex items-center gap-2">
@@ -874,7 +867,6 @@ export default function Home() {
         )}
       </header>
 
-      {/* Dynamic Hero Banner (Supports Both Image & Animated Video) */}
       {heroBanner.is_active && (
         <section className="hero relative w-full min-h-[460px] md:min-h-[580px] flex items-center overflow-hidden bg-[#EFE6DF]">
           {heroBanner.media_type === "video" ? (
@@ -895,7 +887,6 @@ export default function Home() {
             />
           )}
 
-          {/* Soft Readability Gradient */}
           <div className="absolute inset-0 bg-gradient-to-r from-[#FCF9F7]/95 via-[#FCF9F7]/75 to-transparent" />
 
           <div className="relative z-10 max-w-7xl mx-auto w-full px-6 md:px-10 py-14">
@@ -925,7 +916,6 @@ export default function Home() {
         </section>
       )}
 
-      {/* Trust Strip (Preserved) */}
       {settings.showTrustBar && (
         <section className="trust border-y border-[#EFE6DF] bg-[#F8F3EF] py-3.5 px-4 text-xs text-[#594E48]">
           <div className="max-w-7xl mx-auto flex flex-wrap justify-around gap-4 text-center">
@@ -936,7 +926,6 @@ export default function Home() {
         </section>
       )}
 
-      {/* Category Circles Row (3rd Image Style) */}
       <section className="max-w-7xl mx-auto px-4 md:px-8 pt-12 pb-4">
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
           {DEFAULT_CATEGORIES.map((cat) => (
@@ -952,9 +941,7 @@ export default function Home() {
               className="group flex flex-col items-center gap-2 cursor-pointer"
             >
               <div className="w-16 h-16 md:w-20 md:h-20 rounded-full bg-[#F5EAE7] group-hover:bg-[#EAD8D3] border border-[#EBDAD5] flex items-center justify-center text-[#7E5757] transition">
-                <span className="text-lg font-serif">
-                  {cat.name.slice(0, 1)}
-                </span>
+                <span className="text-lg font-serif">{cat.name.slice(0, 1)}</span>
               </div>
               <span className="text-xs md:text-sm font-medium text-[#2E2724] group-hover:text-[#9E6B6B]">
                 {cat.name}
@@ -965,7 +952,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Shop / Best Sellers Grid (3rd Image Card Style + All Original Logic) */}
       <section id="shop" className="shop max-w-7xl mx-auto px-4 md:px-8 py-12">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
           <div>
@@ -1022,12 +1008,11 @@ export default function Home() {
                 className="group bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between transition hover:shadow-md"
               >
                 <div>
-                  {/* Image + Discount Badge + Wishlist Heart */}
                   <div className="relative aspect-[3/4] bg-[#F7F2EE] overflow-hidden">
                     <img
                       src={
                         p.image_urls?.[0] ||
-                        "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700"
+                        "[https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700](https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700)"
                       }
                       alt={p.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
@@ -1047,7 +1032,6 @@ export default function Home() {
                     </button>
                   </div>
 
-                  {/* Card Body */}
                   <div className="p-4">
                     <small className="block text-[11px] text-[#8C7D74]">
                       {p.gender} · {p.category} ·{" "}
@@ -1057,7 +1041,6 @@ export default function Home() {
                       {p.name}
                     </h3>
 
-                    {/* Price Row */}
                     <div className="mt-1.5 flex items-center gap-2">
                       <b className="text-sm font-bold text-[#26211F]">
                         ৳{Number(p.price).toLocaleString("en-BD")}
@@ -1069,7 +1052,6 @@ export default function Home() {
                       ) : null}
                     </div>
 
-                    {/* Star Rating & Reviews Trigger */}
                     <button
                       type="button"
                       onClick={() => {
@@ -1083,11 +1065,14 @@ export default function Home() {
                         {"☆".repeat(5 - Math.round(stats.avg))}
                       </span>
                       <span>
-                        ({stats.count > 0 ? `${stats.avg} · ${stats.count}` : "Rate & Review"})
+                        (
+                        {stats.count > 0
+                          ? `${stats.avg} · ${stats.count}`
+                          : "Rate & Review"}
+                        )
                       </span>
                     </button>
 
-                    {/* Color Swatch Dots */}
                     {p.colors && p.colors.length > 0 && (
                       <div className="mt-2.5 flex items-center gap-1.5">
                         {p.colors.map((clr) => (
@@ -1114,7 +1099,6 @@ export default function Home() {
                       </div>
                     )}
 
-                    {/* Size & Variant Pills (Preserved) */}
                     <div className="variant-pills mt-3 flex flex-wrap gap-1.5">
                       {(p.sizes || []).map((sz) => (
                         <button
@@ -1159,7 +1143,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Dynamic Special Offer / Discount Banner (Editable & Removable from Admin) */}
       {discountBanner.is_active && (
         <section
           id="special-offer"
@@ -1194,7 +1177,6 @@ export default function Home() {
         </section>
       )}
 
-      {/* Story Section (Preserved) */}
       {settings.showStorySection && (
         <section className="story bg-[#F5F0EC] border-t border-[#EAE0D8] py-14 px-6 text-center">
           <div className="max-w-2xl mx-auto">
@@ -1212,7 +1194,6 @@ export default function Home() {
         </section>
       )}
 
-      {/* Footer + Bottom Features Strip */}
       <footer className="bg-[#FCF9F7] border-t border-[#EFE6DF] pt-10 pb-8 px-4 md:px-8">
         <div className="max-w-7xl mx-auto">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-8 border-b border-[#EFE6DF] text-xs text-[#594E48]">
@@ -1253,10 +1234,9 @@ export default function Home() {
         </div>
       </footer>
 
-      {/* WhatsApp Direct Contact Floating Button */}
       <a
         className="whatsapp-float fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB958] text-white text-xs font-semibold shadow-lg transition"
-        href={`https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(
+        href={`[https://wa.me/$](https://wa.me/$){cleanWhatsapp}?text=${encodeURIComponent(
           `আসসালামু আলাইকুম ${settings.siteName} ${settings.siteSubName}, আমি একটি অর্ডার সম্পর্কে জানতে চাই।`
         )}`}
         target="_blank"
@@ -1265,7 +1245,6 @@ export default function Home() {
         💬 WhatsApp Support
       </a>
 
-      {/* Customer Profile / Login / Register Modal */}
       {profileModalOpen && (
         <div
           className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
@@ -1295,7 +1274,7 @@ export default function Home() {
                     src={
                       editAvatarUrl ||
                       currentUser.avatar_url ||
-                      "https://ui-avatars.com/api/?name=" +
+                      "[https://ui-avatars.com/api/?name=](https://ui-avatars.com/api/?name=)" +
                         encodeURIComponent(currentUser.full_name)
                     }
                     alt={currentUser.full_name}
@@ -1510,7 +1489,6 @@ export default function Home() {
         </div>
       )}
 
-      {/* Product Rating & Review Modal (Linked to Customer ID / Email / Phone) */}
       {reviewModalProduct && (
         <div
           className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
@@ -1588,7 +1566,6 @@ export default function Home() {
               </button>
             </form>
 
-            {/* Reviews List showing Customer Name, Email & Phone */}
             <div className="mt-5 border-t border-[#EFE6DF] pt-4 space-y-3">
               {getProductRatingStats(reviewModalProduct.id).list.length === 0 ? (
                 <p className="text-xs text-[#8C7D74]">
@@ -1622,7 +1599,6 @@ export default function Home() {
         </div>
       )}
 
-      {/* Advance Payment Checkout Drawer (Preserved) */}
       {checkoutOpen && (
         <div
           className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex justify-end"
@@ -1706,7 +1682,6 @@ export default function Home() {
                 </p>
               ) : (
                 <form onSubmit={handleOrderSubmit} style={{ marginTop: 16 }}>
-                  {/* Cart Items List */}
                   <div
                     style={{
                       maxHeight: 180,
@@ -1774,7 +1749,6 @@ export default function Home() {
                     ))}
                   </div>
 
-                  {/* Customer Info */}
                   <div className="form-field mb-3">
                     <label className="block text-xs font-medium mb-1">
                       কাস্টমারের নাম *
@@ -1832,7 +1806,6 @@ export default function Home() {
                     />
                   </div>
 
-                  {/* Advance Payment Box (No Cash on Delivery) */}
                   <div
                     className="advance-box"
                     style={{
@@ -1929,7 +1902,6 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Totals */}
                   <div
                     style={{
                       fontSize: 13,
@@ -2001,4 +1973,3 @@ export default function Home() {
     </main>
   );
 }
-```[cite: 3, 5]
