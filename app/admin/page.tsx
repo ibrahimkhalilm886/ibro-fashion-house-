@@ -41,6 +41,12 @@ interface ProductReviewItem {
   created_at: string;
 }
 
+// Formats account numbers starting from 0 -> 00000, 00001, ... 00123
+function formatZeroPaddedAccountId(index: number): string {
+  const safeIndex = Math.max(0, Number(index) || 0);
+  return String(safeIndex).padStart(5, "0");
+}
+
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [adminEmailInput, setAdminEmailInput] = useState("");
@@ -740,13 +746,21 @@ export default function AdminPage() {
     return found ? `${found.name} (${found.sku})` : prodId;
   };
 
-  const filteredCustomers = customers.filter((c) => {
+  // Attach zero-padded account IDs starting from 0 (00000, 00001, ... 00123)
+  const indexedCustomers = customers.map((cust, idx) => ({
+    ...cust,
+    accountId: formatZeroPaddedAccountId(idx),
+  }));
+
+  const filteredCustomers = indexedCustomers.filter((c) => {
     const q = customerSearch.trim().toLowerCase();
     if (!q) return true;
     return (
       c.full_name?.toLowerCase().includes(q) ||
       c.email?.toLowerCase().includes(q) ||
-      c.phone?.toLowerCase().includes(q)
+      c.phone?.toLowerCase().includes(q) ||
+      c.accountId?.toLowerCase().includes(q) ||
+      c.id?.toLowerCase().includes(q)
     );
   });
 
@@ -963,10 +977,7 @@ export default function AdminPage() {
               onSubmit={handleSaveProduct}
               className="lg:col-span-5 bg-white p-6 rounded-3xl border border-[#E6ECE9] space-y-3.5"
             >
-              <h2
-                style={adminHeadingStyle}
-                className="text-xl text-[#203746]"
-              >
+              <h2 style={adminHeadingStyle} className="text-xl text-[#203746]">
                 {editingProductId
                   ? "✏️ প্রোডাক্ট এডিট করুন"
                   : "➕ নতুন প্রোডাক্ট যোগ করুন"}
@@ -1429,60 +1440,136 @@ export default function AdminPage() {
 
         {/* TAB 3: DEDICATED CUSTOMER PROFILES CATEGORY */}
         {activeTab === "customers" && (
-          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div
+            style={{
+              boxShadow:
+                "0 14px 34px -10px rgba(32, 55, 70, 0.12), 0 4px 12px -2px rgba(32, 55, 70, 0.06)",
+            }}
+            className="bg-white p-6 md:p-7 rounded-3xl border border-[#DCE6E2]"
+          >
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#EAF0ED]">
               <div>
                 <h2
                   style={adminHeadingStyle}
-                  className="text-2xl text-[#203746]"
+                  className="text-2xl md:text-3xl text-[#203746] font-semibold"
                 >
                   Customer Profiles ({filteredCustomers.length})
                 </h2>
-                <p className="text-xs text-[#6A7E87] mt-0.5">
-                  কাস্টমারদের তৈরি প্রোফাইল, যোগাযোগের তথ্য এবং প্রোফাইল ছবি
-                  এখানে দেখা যাচ্ছে।
+                <p className="text-xs md:text-sm text-[#5A6F78] mt-1">
+                  কাস্টমারদের তৈরি প্রোফাইল, যোগাযোগের তথ্য, অ্যাকাউন্ট আইডি
+                  (00000 থেকে শুরু) এবং প্রোফাইল ছবি এখানে সুন্দরভাবে সাজানো
+                  আছে।
                 </p>
               </div>
-              <input
-                type="text"
-                placeholder="নাম, ইমেইল বা ফোন দিয়ে খুঁজুন..."
-                value={customerSearch}
-                onChange={(e) => setCustomerSearch(e.target.value)}
-                className="px-4 py-2 rounded-full border border-[#D8E2DE] text-xs w-64 focus:outline-none focus:border-[#203746]"
-              />
+
+              {/* 3D Highlighted Search Bar */}
+              <div
+                style={{
+                  boxShadow:
+                    "0 6px 16px -4px rgba(32, 55, 70, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9)",
+                }}
+                className="relative flex items-center bg-[#F9FBFA] border-2 border-[#203746]/25 focus-within:border-[#203746] focus-within:bg-white rounded-2xl px-3.5 py-2.5 w-full md:w-80 transition-all"
+              >
+                <span className="text-sm mr-2.5 select-none">🔎</span>
+                <input
+                  type="text"
+                  placeholder="নাম, ইমেইল, ফোন বা Account ID খুঁজুন..."
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  className="w-full bg-transparent text-xs md:text-sm font-medium text-[#203746] placeholder:text-[#788C94] focus:outline-none"
+                />
+                {customerSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomerSearch("")}
+                    aria-label="Clear search"
+                    className="ml-2 w-6 h-6 rounded-full bg-[#E6ECE9] hover:bg-[#D5DFDA] text-[#203746] text-xs font-bold flex items-center justify-center cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
             </div>
 
             {filteredCustomers.length === 0 ? (
-              <p className="text-sm text-[#72858D] py-8 text-center">
-                কোনো কাস্টমার প্রোফাইল পাওয়া যায়নি।
-              </p>
+              <div className="py-12 text-center bg-[#F9FBFA] rounded-2xl border border-dashed border-[#D6E0DC] mt-5">
+                <p className="text-sm font-medium text-[#6A7E87]">
+                  কোনো কাস্টমার প্রোফাইল পাওয়া যায়নি।
+                </p>
+              </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="mt-5 space-y-3.5">
                 {filteredCustomers.map((cust) => (
                   <div
                     key={cust.id}
-                    className="p-4 rounded-2xl border border-[#E6ECE9] bg-[#FAFDFB] flex items-start gap-3.5"
+                    style={{
+                      boxShadow:
+                        "0 8px 20px -6px rgba(32, 55, 70, 0.10), 0 2px 6px -1px rgba(32, 55, 70, 0.05)",
+                    }}
+                    className="group w-full rounded-2xl border border-[#DCE6E2] hover:border-[#203746]/40 bg-gradient-to-r from-white via-[#FCFDFC] to-[#F4F8F7] px-4 md:px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all hover:-translate-y-0.5"
                   >
-                    <img
-                      src={
-                        cust.avatar_url ||
-                        "https://ui-avatars.com/api/?name=" +
-                          encodeURIComponent(cust.full_name || "Customer")
-                      }
-                      alt={cust.full_name}
-                      className="w-12 h-12 rounded-full object-cover border border-[#DCE4DF] shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 text-xs space-y-1">
-                      <div className="font-bold text-sm text-[#203746] truncate">
-                        {cust.full_name}
+                    {/* Left: Small Logo-sized Avatar + Name, Email, Phone */}
+                    <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <img
+                          src={
+                            cust.avatar_url ||
+                            "https://ui-avatars.com/api/?name=" +
+                              encodeURIComponent(cust.full_name || "Customer") +
+                              "&background=203746&color=ffffff"
+                          }
+                          alt={cust.full_name}
+                          style={{
+                            width: "42px",
+                            height: "42px",
+                            minWidth: "42px",
+                            minHeight: "42px",
+                            maxWidth: "42px",
+                            maxHeight: "42px",
+                            objectFit: "cover",
+                            borderRadius: "9999px",
+                            border: "2px solid #203746",
+                            boxShadow: "0 4px 10px rgba(32, 55, 70, 0.18)",
+                          }}
+                        />
                       </div>
-                      <div className="text-[#4F636B] truncate">
-                        ✉️ {cust.email}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base md:text-lg font-bold text-[#182B37] truncate">
+                            {cust.full_name || "Unnamed Customer"}
+                          </h3>
+                          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            Active Profile
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs md:text-sm text-[#3A4F59]">
+                          <span className="inline-flex items-center gap-1.5 font-medium">
+                            <span>✉️</span>
+                            <span className="break-all">{cust.email || "—"}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#203746]">
+                            <span>📞</span>
+                            <span>{cust.phone || "—"}</span>
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-[#4F636B]">📞 {cust.phone}</div>
-                      <div className="text-[10px] text-[#85979F] truncate">
-                        ID: {cust.id}
-                      </div>
+                    </div>
+
+                    {/* Right: Zero-Padded Account ID Badge (00000 -> 00123) */}
+                    <div
+                      style={{
+                        boxShadow: "inset 0 1px 2px rgba(32, 55, 70, 0.08)",
+                      }}
+                      className="lg:text-right bg-white border border-[#DCE6E2] rounded-xl px-4 py-2.5 shrink-0"
+                    >
+                      <span className="block text-[10px] uppercase tracking-wider font-bold text-[#6E828B]">
+                        Account ID
+                      </span>
+                      <span className="block mt-0.5 font-mono text-sm font-bold tracking-widest text-[#203746] select-all">
+                        {cust.accountId}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -1580,10 +1667,7 @@ export default function AdminPage() {
             onSubmit={handleSaveSettings}
             className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-4"
           >
-            <h2
-              style={adminHeadingStyle}
-              className="text-2xl text-[#203746]"
-            >
+            <h2 style={adminHeadingStyle} className="text-2xl text-[#203746]">
               Advance Payment, Mobile Banking &amp; WhatsApp Settings
             </h2>
             <p className="text-xs text-[#6A7E87]">
@@ -1730,10 +1814,7 @@ export default function AdminPage() {
             onSubmit={handleSaveSettings}
             className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-4xl space-y-5"
           >
-            <h2
-              style={adminHeadingStyle}
-              className="text-2xl text-[#203746]"
-            >
+            <h2 style={adminHeadingStyle} className="text-2xl text-[#203746]">
               Website Editor, Banner Photo/Video &amp; Live Theme
             </h2>
 
@@ -2113,10 +2194,7 @@ export default function AdminPage() {
         {/* TAB 7: GOOGLE DRIVE OAUTH CONNECTION & DAILY FULL BACKUP */}
         {activeTab === "backup" && (
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-5">
-            <h2
-              style={adminHeadingStyle}
-              className="text-2xl text-[#203746]"
-            >
+            <h2 style={adminHeadingStyle} className="text-2xl text-[#203746]">
               Google Drive OAuth Connection &amp; Daily Full Backup
             </h2>
             <p className="text-xs text-[#6A7E87] leading-relaxed">
