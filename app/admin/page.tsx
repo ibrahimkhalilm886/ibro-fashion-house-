@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   DEFAULT_PRODUCTS,
@@ -10,25 +11,54 @@ import {
 } from "@/lib/defaultData";
 import { getSupabaseClient } from "@/lib/supabase";
 
-type AdminTab = "products" | "orders" | "payments" | "editor" | "backup";
+type AdminTab =
+  | "products"
+  | "orders"
+  | "customers"
+  | "reviews"
+  | "payments"
+  | "editor"
+  | "backup";
+
+interface CustomerProfileItem {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  avatar_url?: string;
+  created_at?: string;
+}
+
+interface ProductReviewItem {
+  id: string;
+  product_id: string;
+  customer_id: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
 
 export default function AdminPage() {
-  // 1. Admin Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [adminEmailInput, setAdminEmailInput] = useState("");
   const [adminPasswordInput, setAdminPasswordInput] = useState("");
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Dashboard Tabs
   const [activeTab, setActiveTab] = useState<AdminTab>("products");
   const [statusMsg, setStatusMsg] = useState("");
   const [dbConnected, setDbConnected] = useState<boolean | null>(null);
 
-  // Data States
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+  const [customers, setCustomers] = useState<CustomerProfileItem[]>([]);
+  const [reviews, setReviews] = useState<ProductReviewItem[]>([]);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [reviewFilterRating, setReviewFilterRating] = useState<string>("All");
 
   // Product Form State (Add / Edit)
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
@@ -46,7 +76,22 @@ export default function AdminPage() {
   const [pActive, setPActive] = useState(true);
   const [uploadingImg, setUploadingImg] = useState(false);
 
-  // Backup State
+  // Banner Media State (Image + Video support for Hero & Discount Banner)
+  const [heroMediaType, setHeroMediaType] = useState<"image" | "video">("image");
+  const [heroMediaUrl, setHeroMediaUrl] = useState(DEFAULT_SETTINGS.heroBannerUrl);
+  const [showHeroBanner, setShowHeroBanner] = useState(true);
+
+  const [showDiscountBanner, setShowDiscountBanner] = useState(true);
+  const [discountMediaType, setDiscountMediaType] = useState<"image" | "video">("image");
+  const [discountMediaUrl, setDiscountMediaUrl] = useState(
+    "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200"
+  );
+  const [discountSubtitle, setDiscountSubtitle] = useState("SPECIAL OFFER");
+  const [discountTitle, setDiscountTitle] = useState("Up to 50% Off");
+  const [discountDescription, setDiscountDescription] = useState(
+    "Refresh your wardrobe with our exclusive seasonal sale across curated essentials."
+  );
+
   const [runningBackup, setRunningBackup] = useState(false);
 
   useEffect(() => {
@@ -55,7 +100,6 @@ export default function AdminPage() {
       setIsAuthenticated(true);
     }
 
-    // Load query params for Google Drive OAuth callback notification
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("drive_connected") === "1") {
@@ -70,6 +114,43 @@ export default function AdminPage() {
     loadAdminData();
   }, [isAuthenticated]);
 
+  const syncBannerStateFromSettings = (s: StoreSettings) => {
+    const anyS = s as StoreSettings & {
+      heroMediaType?: "image" | "video";
+      showHeroBanner?: boolean;
+      showDiscountBanner?: boolean;
+      discountMediaType?: "image" | "video";
+      discountBannerUrl?: string;
+      discountBannerSubtitle?: string;
+      discountBannerTitle?: string;
+      discountBannerDescription?: string;
+    };
+
+    const detectedHeroVideo =
+      anyS.heroMediaType === "video" ||
+      /\.(mp4|webm|ogg)(\?|$)/i.test(s.heroBannerUrl || "");
+
+    setHeroMediaType(detectedHeroVideo ? "video" : "image");
+    setHeroMediaUrl(s.heroBannerUrl || DEFAULT_SETTINGS.heroBannerUrl);
+    setShowHeroBanner(anyS.showHeroBanner !== false);
+
+    if (typeof anyS.showDiscountBanner === "boolean") {
+      setShowDiscountBanner(anyS.showDiscountBanner);
+    }
+    if (anyS.discountBannerUrl) {
+      setDiscountMediaUrl(anyS.discountBannerUrl);
+      const isDiscVid =
+        anyS.discountMediaType === "video" ||
+        /\.(mp4|webm|ogg)(\?|$)/i.test(anyS.discountBannerUrl);
+      setDiscountMediaType(isDiscVid ? "video" : "image");
+    }
+    if (anyS.discountBannerSubtitle) setDiscountSubtitle(anyS.discountBannerSubtitle);
+    if (anyS.discountBannerTitle) setDiscountTitle(anyS.discountBannerTitle);
+    if (anyS.discountBannerDescription) {
+      setDiscountDescription(anyS.discountBannerDescription);
+    }
+  };
+
   const loadAdminData = async () => {
     const localP = localStorage.getItem("ibro_store_products");
     if (localP) setProducts(JSON.parse(localP));
@@ -78,14 +159,35 @@ export default function AdminPage() {
     if (localO) setOrders(JSON.parse(localO));
 
     const localS = localStorage.getItem("ibro_store_settings");
-    if (localS) setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(localS) });
+    if (localS) {
+      const mergedLocal = { ...DEFAULT_SETTINGS, ...JSON.parse(localS) };
+      setSettings(mergedLocal);
+      syncBannerStateFromSettings(mergedLocal);
+    }
+
+    const localCustomers = localStorage.getItem("ibro_customers");
+    if (localCustomers) {
+      setCustomers(JSON.parse(localCustomers));
+    }
+
+    const localReviews = localStorage.getItem("ibro_product_reviews");
+    if (localReviews) {
+      setReviews(JSON.parse(localReviews));
+    }
 
     try {
       const [pRes, oRes, sRes] = await Promise.all([
-        fetch(`/api/products?all=1&t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
-        fetch(`/api/orders?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
-        fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
+        fetch(`/api/products?all=1&t=${Date.now()}`, { cache: "no-store" }).catch(
+          () => null
+        ),
+        fetch(`/api/orders?t=${Date.now()}`, { cache: "no-store" }).catch(
+          () => null
+        ),
+        fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" }).catch(
+          () => null
+        ),
       ]);
+
       if (pRes && pRes.ok) {
         const d = await pRes.json();
         setDbConnected(Boolean(d.configured));
@@ -100,14 +202,51 @@ export default function AdminPage() {
       }
       if (sRes && sRes.ok) {
         const d = await sRes.json();
-        if (d.settings) setSettings((prev) => ({ ...prev, ...d.settings }));
+        if (d.settings) {
+          const merged = { ...DEFAULT_SETTINGS, ...d.settings };
+          setSettings(merged);
+          syncBannerStateFromSettings(merged);
+        }
+      }
+
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const { data: custRows } = await supabase
+          .from("customer_profiles")
+          .select("id, full_name, email, phone, avatar_url, created_at")
+          .order("created_at", { ascending: false });
+        if (Array.isArray(custRows) && custRows.length > 0) {
+          setCustomers(custRows as CustomerProfileItem[]);
+          localStorage.setItem("ibro_customers", JSON.stringify(custRows));
+        }
+
+        const { data: revRows } = await supabase
+          .from("product_reviews")
+          .select(
+            "id, product_id, customer_id, rating, comment, created_at, customer_profiles(full_name, email, phone)"
+          )
+          .order("created_at", { ascending: false });
+        if (Array.isArray(revRows) && revRows.length > 0) {
+          const mappedRev: ProductReviewItem[] = revRows.map((r: any) => ({
+            id: r.id,
+            product_id: r.product_id,
+            customer_id: r.customer_id,
+            customer_name: r.customer_profiles?.full_name || "Customer",
+            customer_email: r.customer_profiles?.email || "",
+            customer_phone: r.customer_profiles?.phone || "",
+            rating: Number(r.rating || 5),
+            comment: r.comment || "",
+            created_at: r.created_at,
+          }));
+          setReviews(mappedRev);
+          localStorage.setItem("ibro_product_reviews", JSON.stringify(mappedRev));
+        }
       }
     } catch {
       // Local state preserved
     }
   };
 
-  // 1. Admin Login Handler (Supports Supabase Auth Admin Role + Env/Local Admin Fallback)
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
@@ -124,7 +263,9 @@ export default function AdminPage() {
           const role = data.user.user_metadata?.role;
           if (role !== "admin") {
             await supabase.auth.signOut();
-            throw new Error("অ্যাক্সেস অস্বীকৃত: আপনার অ্যাকাউন্টে Admin অনুমতি নেই।");
+            throw new Error(
+              "অ্যাক্সেস অস্বীকৃত: আপনার অ্যাকাউন্টে Admin অনুমতি নেই।"
+            );
           }
           sessionStorage.setItem("ibro_admin_auth", "true");
           setIsAuthenticated(true);
@@ -132,7 +273,6 @@ export default function AdminPage() {
         }
       }
 
-      // Server-verified fallback admin login
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -147,7 +287,10 @@ export default function AdminPage() {
         sessionStorage.setItem("ibro_admin_auth", "true");
         setIsAuthenticated(true);
       } else {
-        setAuthError(data.error || "ইমেইল বা পাসওয়ার্ড সঠিক নয়। শুধু অনুমোদিত Admin প্রবেশ করতে পারবেন।");
+        setAuthError(
+          data.error ||
+            "ইমেইল বা পাসওয়ার্ড সঠিক নয়। শুধু অনুমোদিত Admin প্রবেশ করতে পারবেন।"
+        );
       }
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : "Login failed");
@@ -163,14 +306,23 @@ export default function AdminPage() {
     setIsAuthenticated(false);
   };
 
-  // 2. Product Image Upload (Mobile/PC File Input -> Supabase Storage or Base64 Fallback)
-  const handleImageFileUpload = async (files: FileList | null, target: "product" | "logo" | "banner") => {
+  // Supports Image & Video upload for Products, Logo, Hero Banner, and Discount Banner
+  const handleMediaFileUpload = async (
+    files: FileList | null,
+    target: "product" | "logo" | "hero_banner" | "discount_banner"
+  ) => {
     if (!files || files.length === 0) return;
     setUploadingImg(true);
     try {
       const uploadedUrls: string[] = [];
+      let detectedVideo = false;
+
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (file.type.startsWith("video/")) {
+          detectedVideo = true;
+        }
+
         const formData = new FormData();
         formData.append("file", file);
 
@@ -182,7 +334,6 @@ export default function AdminPage() {
         if (res.ok && data.url) {
           uploadedUrls.push(data.url);
         } else {
-          // Local DataURL fallback if Supabase Storage bucket is not yet configured
           const reader = await new Promise<string>((resolve) => {
             const r = new FileReader();
             r.onload = () => resolve(String(r.result));
@@ -196,12 +347,23 @@ export default function AdminPage() {
         setPImages((prev) => [...prev, ...uploadedUrls]);
       } else if (target === "logo" && uploadedUrls[0]) {
         setSettings((prev) => ({ ...prev, logoUrl: uploadedUrls[0] }));
-      } else if (target === "banner" && uploadedUrls[0]) {
+      } else if (target === "hero_banner" && uploadedUrls[0]) {
+        const nextType = detectedVideo ? "video" : "image";
+        setHeroMediaType(nextType);
+        setHeroMediaUrl(uploadedUrls[0]);
         setSettings((prev) => ({ ...prev, heroBannerUrl: uploadedUrls[0] }));
+      } else if (target === "discount_banner" && uploadedUrls[0]) {
+        const nextType = detectedVideo ? "video" : "image";
+        setDiscountMediaType(nextType);
+        setDiscountMediaUrl(uploadedUrls[0]);
       }
-      setStatusMsg("✅ ছবি সফলভাবে আপলোড হয়েছে!");
+      setStatusMsg(
+        detectedVideo
+          ? "✅ ভিডিও সফলভাবে আপলোড হয়েছে!"
+          : "✅ ছবি সফলভাবে আপলোড হয়েছে!"
+      );
     } catch {
-      setStatusMsg("⚠️ ছবি আপলোডে সমস্যা হয়েছে।");
+      setStatusMsg("⚠️ মিডিয়া আপলোডে সমস্যা হয়েছে।");
     } finally {
       setUploadingImg(false);
     }
@@ -237,6 +399,7 @@ export default function AdminPage() {
     setPDescription(p.description || "");
     setPImages(p.image_urls || []);
     setPActive(p.active);
+    setActiveTab("products");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -246,15 +409,32 @@ export default function AdminPage() {
       id: editingProductId || `prod-${Date.now()}`,
       sku: pSku.trim() || `IBRO-${Math.floor(1000 + Math.random() * 9000)}`,
       name: pName.trim(),
-      slug: pName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Date.now().toString().slice(-4),
+      slug:
+        pName
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-") +
+        "-" +
+        Date.now().toString().slice(-4),
       description: pDescription.trim(),
       category: pCategory.trim(),
       gender: pGender,
       price: Number(pPrice),
       compare_at_price: pComparePrice ? Number(pComparePrice) : undefined,
-      image_urls: pImages.length > 0 ? pImages : ["https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700"],
-      sizes: pSizes.split(",").map((s) => s.trim()).filter(Boolean),
-      colors: pColors.split(",").map((c) => c.trim()).filter(Boolean),
+      image_urls:
+        pImages.length > 0
+          ? pImages
+          : [
+              "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700",
+            ],
+      sizes: pSizes
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      colors: pColors
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean),
       stock: Number(pStock),
       active: pActive,
     };
@@ -274,17 +454,27 @@ export default function AdminPage() {
 
     if (res && !res.ok) {
       const errData = await res.json().catch(() => ({}));
-      setStatusMsg(`⚠️ লোকাল ব্রাউজারে সেভ হয়েছে, কিন্তু ডাটাবেজে সেভ হয়নি: ${errData.error || "Supabase Env চেক করুন"}`);
+      setStatusMsg(
+        `⚠️ লোকাল ব্রাউজারে সেভ হয়েছে, কিন্তু ডাটাবেজে সেভ হয়নি: ${
+          errData.error || "Supabase Env চেক করুন"
+        }`
+      );
     } else {
       await loadAdminData();
-      setStatusMsg(editingProductId ? "✅ প্রোডাক্ট সব ডিভাইসের জন্য আপডেট করা হয়েছে!" : "✅ নতুন প্রোডাক্ট সব ডিভাইসের জন্য যোগ করা হয়েছে!");
+      setStatusMsg(
+        editingProductId
+          ? "✅ প্রোডাক্ট সব ডিভাইসের জন্য আপডেট করা হয়েছে!"
+          : "✅ নতুন প্রোডাক্ট সব ডিভাইসের জন্য যোগ করা হয়েছে!"
+      );
     }
     resetProductForm();
   };
 
   const handleToggleProductVisibility = async (p: ProductItem) => {
     const updated = { ...p, active: !p.active };
-    const updatedList = products.map((item) => (item.id === p.id ? updated : item));
+    const updatedList = products.map((item) =>
+      item.id === p.id ? updated : item
+    );
     setProducts(updatedList);
     localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
 
@@ -294,7 +484,11 @@ export default function AdminPage() {
       body: JSON.stringify(updated),
     }).catch(() => null);
 
-    setStatusMsg(updated.active ? "👁️ প্রোডাক্টটি স্টোরে দৃশ্যমান করা হয়েছে।" : "🙈 প্রোডাক্টটি স্টোর থেকে Hide করা হয়েছে।");
+    setStatusMsg(
+      updated.active
+        ? "👁️ প্রোডাক্টটি স্টোরে দৃশ্যমান করা হয়েছে।"
+        : "🙈 প্রোডাক্টটি স্টোর থেকে Hide করা হয়েছে।"
+    );
   };
 
   const handleDeleteProduct = async (p: ProductItem) => {
@@ -304,24 +498,31 @@ export default function AdminPage() {
     localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
 
     const res = await fetch(
-      `/api/products?id=${encodeURIComponent(p.id)}&sku=${encodeURIComponent(p.sku)}`,
+      `/api/products?id=${encodeURIComponent(p.id)}&sku=${encodeURIComponent(
+        p.sku
+      )}`,
       { method: "DELETE" }
     ).catch(() => null);
 
     if (res && !res.ok) {
-      setStatusMsg("⚠️ শুধুমাত্র এই ব্রাউজার থেকে ডিলিট হয়েছে। সব ব্রাউজারে সিঙ্ক করতে Vercel-এ Supabase Keys যোগ করুন।");
+      setStatusMsg(
+        "⚠️ শুধুমাত্র এই ব্রাউজার থেকে ডিলিট হয়েছে। সব ব্রাউজারে সিঙ্ক করতে Vercel-এ Supabase Keys যোগ করুন।"
+      );
     } else {
       await loadAdminData();
-      setStatusMsg("🗑️ প্রোডাক্টটি ডাটাবেজ থেকে স্থায়ীভাবে ডিলিট করা হয়েছে (সব ডিভাইসে আপডেট হয়েছে)।");
+      setStatusMsg(
+        "🗑️ প্রোডাক্টটি ডাটাবেজ থেকে স্থায়ীভাবে ডিলিট করা হয়েছে (সব ডিভাইসে আপডেট হয়েছে)।"
+      );
     }
   };
 
-  // 3 & 4. Order Status & Advance Payment Verification
   const handleUpdateOrder = async (
     orderId: string,
     patch: Partial<Pick<OrderRecord, "order_status" | "payment_status">>
   ) => {
-    const updatedOrders = orders.map((o) => (o.id === orderId ? { ...o, ...patch } : o));
+    const updatedOrders = orders.map((o) =>
+      o.id === orderId ? { ...o, ...patch } : o
+    );
     setOrders(updatedOrders);
     localStorage.setItem("ibro_store_orders", JSON.stringify(updatedOrders));
 
@@ -334,21 +535,77 @@ export default function AdminPage() {
     setStatusMsg("✅ অর্ডার ও পেমেন্ট স্ট্যাটাস আপডেট হয়েছে!");
   };
 
-  // 5. Save Website Editor & Payment/WhatsApp Settings
+  const handleDeleteReview = async (reviewId: string) => {
+    if (!confirm("আপনি কি এই রিভিউটি মুছে ফেলতে চান?")) return;
+    const nextReviews = reviews.filter((r) => r.id !== reviewId);
+    setReviews(nextReviews);
+    localStorage.setItem("ibro_product_reviews", JSON.stringify(nextReviews));
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase.from("product_reviews").delete().eq("id", reviewId);
+    }
+    setStatusMsg("🗑️ রিভিউটি মুছে ফেলা হয়েছে।");
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    localStorage.setItem("ibro_store_settings", JSON.stringify(settings));
+
+    const fullPayload = {
+      ...settings,
+      heroBannerUrl: heroMediaUrl,
+      heroMediaType,
+      showHeroBanner,
+      showDiscountBanner,
+      discountMediaType,
+      discountBannerUrl: discountMediaUrl,
+      discountBannerSubtitle: discountSubtitle,
+      discountBannerTitle: discountTitle,
+      discountBannerDescription: discountDescription,
+    };
+
+    setSettings(fullPayload);
+    localStorage.setItem("ibro_store_settings", JSON.stringify(fullPayload));
 
     await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "save_settings", settings }),
+      body: JSON.stringify({ action: "save_settings", settings: fullPayload }),
     }).catch(() => null);
 
-    setStatusMsg("✅ ওয়েবসাইট ডিজাইন, লোগো, ব্যানার, ফন্ট ও পেমেন্ট সেটিংস সেভ হয়েছে!");
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase.from("site_banners").upsert([
+        {
+          id: "hero_banner",
+          media_type: heroMediaType,
+          media_url: heroMediaUrl,
+          subtitle: settings.heroBadge,
+          title: `${settings.heroTitleLine1} ${settings.heroTitleItalic}`.trim(),
+          description: settings.heroDescription,
+          button_text: "Shop Now",
+          button_link: "#shop",
+          is_active: showHeroBanner,
+        },
+        {
+          id: "discount_banner",
+          media_type: discountMediaType,
+          media_url: discountMediaUrl,
+          subtitle: discountSubtitle,
+          title: discountTitle,
+          description: discountDescription,
+          button_text: "Shop Sale",
+          button_link: "#shop",
+          is_active: showDiscountBanner,
+        },
+      ]);
+    }
+
+    setStatusMsg(
+      "✅ ওয়েবসাইট ডিজাইন, লোগো, ছবি/ভিডিও ব্যানার, ফন্ট ও পেমেন্ট সেটিংস সেভ হয়েছে!"
+    );
   };
 
-  // 6. Trigger Manual Full Backup to Google Drive / Download JSON
   const handleTriggerBackup = async () => {
     setRunningBackup(true);
     setStatusMsg("");
@@ -356,7 +613,7 @@ export default function AdminPage() {
       const res = await fetch("/api/backup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ products, orders, settings }),
+        body: JSON.stringify({ products, orders, settings, customers, reviews }),
       });
       const data = await res.json();
       if (data.uploadedToDrive) {
@@ -364,17 +621,24 @@ export default function AdminPage() {
         const nextSettings = { ...settings, lastBackupAt: now };
         setSettings(nextSettings);
         localStorage.setItem("ibro_store_settings", JSON.stringify(nextSettings));
-        setStatusMsg(`✅ Google Drive-এ ফুল ব্যাকআপ সম্পন্ন হয়েছে! File: ${data.fileName}`);
+        setStatusMsg(
+          `✅ Google Drive-এ ফুল ব্যাকআপ সম্পন্ন হয়েছে! File: ${data.fileName}`
+        );
       } else {
-        // Download local backup file if Google Drive OAuth credentials are not yet added
-        const blob = new Blob([JSON.stringify(data.backupPayload, null, 2)], { type: "application/json" });
+        const blob = new Blob([JSON.stringify(data.backupPayload, null, 2)], {
+          type: "application/json",
+        });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = data.fileName || `IBRO_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+        a.download =
+          data.fileName ||
+          `IBRO_Backup_${new Date().toISOString().slice(0, 10)}.json`;
         a.click();
         URL.revokeObjectURL(url);
-        setStatusMsg("📦 লোকাল ব্যাকআপ ফাইল ডাউনলোড হয়েছে (Google Drive OAuth কানেক্ট করলে সরাসরি ড্রাইভে যাবে)।");
+        setStatusMsg(
+          "📦 লোকাল ব্যাকআপ ফাইল ডাউনলোড হয়েছে (Google Drive OAuth কানেক্ট করলে সরাসরি ড্রাইভে যাবে)।"
+        );
       }
     } catch {
       setStatusMsg("⚠️ ব্যাকআপ নিতে সমস্যা হয়েছে।");
@@ -383,48 +647,76 @@ export default function AdminPage() {
     }
   };
 
-  // LOGIN SCREEN (Blocks regular customers from opening Admin Panel)
+  const getProductNameById = (prodId: string) => {
+    const found = products.find((p) => p.id === prodId);
+    return found ? `${found.name} (${found.sku})` : prodId;
+  };
+
+  const filteredCustomers = customers.filter((c) => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.full_name?.toLowerCase().includes(q) ||
+      c.email?.toLowerCase().includes(q) ||
+      c.phone?.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredReviews = reviews.filter((r) => {
+    if (reviewFilterRating === "All") return true;
+    return String(r.rating) === reviewFilterRating;
+  });
+
   if (!isAuthenticated) {
     return (
-      <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f2f5f2", padding: 20 }}>
-        <div style={{ width: "100%", maxWidth: 410, background: "#fff", padding: 32, borderRadius: 20, boxShadow: "0 12px 35px rgba(32,55,70,0.08)" }}>
-          <Link href="/" style={{ fontSize: 12, color: "#71848b" }}>
+      <main className="min-h-screen flex items-center justify-center bg-[#F4F7F5] p-5">
+        <div className="w-full max-w-md bg-white p-8 rounded-3xl shadow-sm border border-[#E5ECE8]">
+          <Link
+            href="/"
+            className="text-xs font-medium text-[#6C7F87] hover:text-[#203746]"
+          >
             ← Back to Store
           </Link>
-          <p style={{ letterSpacing: 3, fontSize: 11, color: "#71848b", marginTop: 24, marginBottom: 6 }}>
+          <p className="mt-6 text-[11px] uppercase tracking-[0.22em] text-[#7A8E96] font-semibold">
             RESTRICTED AREA
           </p>
-          <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: 32, fontWeight: 500, margin: "0 0 8px" }}>
+          <h1 className="mt-1 font-serif text-3xl text-[#203746]">
             Admin Login
           </h1>
-          <p style={{ fontSize: 13, color: "#617780", marginBottom: 22 }}>
+          <p className="mt-2 text-xs text-[#5E727B] leading-relaxed">
             শুধুমাত্র অনুমোদিত Admin ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।
           </p>
 
-          <form onSubmit={handleAdminLogin}>
-            <div className="form-field">
-              <label>Admin Email</label>
+          <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#203746] mb-1.5">
+                Admin Email
+              </label>
               <input
                 type="email"
                 required
                 placeholder="admin@ibrofashion.com"
                 value={adminEmailInput}
                 onChange={(e) => setAdminEmailInput(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl border border-[#D8E2DE] text-sm focus:outline-none focus:border-[#203746]"
               />
             </div>
-            <div className="form-field">
-              <label>Password</label>
+            <div>
+              <label className="block text-xs font-semibold text-[#203746] mb-1.5">
+                Password
+              </label>
               <input
                 type="password"
                 required
                 placeholder="••••••••"
                 value={adminPasswordInput}
                 onChange={(e) => setAdminPasswordInput(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl border border-[#D8E2DE] text-sm focus:outline-none focus:border-[#203746]"
               />
             </div>
 
             {authError && (
-              <p style={{ color: "#c0392b", fontSize: 12, background: "#fdecea", padding: 10, borderRadius: 8 }}>
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 p-3 rounded-xl">
                 {authError}
               </p>
             )}
@@ -432,8 +724,7 @@ export default function AdminPage() {
             <button
               type="submit"
               disabled={authLoading}
-              className="button"
-              style={{ width: "100%", textAlign: "center", marginTop: 10 }}
+              className="w-full py-3 rounded-full bg-[#203746] hover:bg-[#172833] text-white text-xs font-semibold tracking-wide transition cursor-pointer"
             >
               {authLoading ? "যাচাই করা হচ্ছে..." : "Login to Admin Dashboard"}
             </button>
@@ -443,685 +734,1281 @@ export default function AdminPage() {
     );
   }
 
-  // AUTHENTICATED ADMIN DASHBOARD
   return (
-    <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 20px 80px" }}>
-      {/* Top Admin Header */}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 16, borderBottom: "1px solid #e8eeee", paddingBottom: 18 }}>
-        <div>
-          <Link href="/" style={{ fontSize: 12, color: "#71848b" }}>
-            ← View Live Website
-          </Link>
-          <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: 34, fontWeight: 500, margin: "6px 0 0" }}>
-            {settings.siteName} Admin Dashboard
-          </h1>
+    <main className="min-h-screen bg-[#F6F8F7] text-[#203746]">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-7 pb-24">
+        {/* Top Header Card */}
+        <div className="bg-white rounded-3xl border border-[#E6ECE9] p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+          <div>
+            <Link
+              href="/"
+              className="text-xs font-medium text-[#6A7E87] hover:text-[#203746]"
+            >
+              ← View Live Website
+            </Link>
+            <h1 className="mt-1 font-serif text-2xl md:text-4xl text-[#203746]">
+              {settings.siteName} Admin Dashboard
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3.5 py-1.5 rounded-full">
+              ● Authorized Admin
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-4 py-1.5 rounded-full bg-[#EEF2F0] hover:bg-[#E1E8E4] text-xs font-semibold text-[#203746] transition cursor-pointer"
+            >
+              Logout
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <span style={{ fontSize: 12, background: "#eef8f2", color: "#155724", padding: "6px 12px", borderRadius: 20 }}>
-            ● Authorized Admin
-          </span>
-          <button
-            onClick={handleLogout}
-            style={{ background: "#eef2f0", border: 0, padding: "8px 16px", borderRadius: 20, fontSize: 12, cursor: "pointer" }}
-          >
-            Logout
-          </button>
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mt-5">
+          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
+              Total Products
+            </span>
+            <div className="mt-1 text-2xl font-bold text-[#203746]">
+              {products.length}
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
+              Total Orders
+            </span>
+            <div className="mt-1 text-2xl font-bold text-[#203746]">
+              {orders.length}
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
+              Customer Profiles
+            </span>
+            <div className="mt-1 text-2xl font-bold text-[#203746]">
+              {customers.length}
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
+              Ratings &amp; Reviews
+            </span>
+            <div className="mt-1 text-2xl font-bold text-[#203746]">
+              {reviews.length}
+            </div>
+          </div>
         </div>
-      </div>
 
-      {/* Navigation Tabs */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "22px 0" }}>
-        {[
-          { id: "products", label: `📦 Product Management (${products.length})` },
-          { id: "orders", label: `🛍️ Order Management (${orders.length})` },
-          { id: "payments", label: "💳 Advance Payment & Mobile Banking" },
-          { id: "editor", label: "🎨 Website Editor (Logo/Banner/Font)" },
-          { id: "backup", label: "☁️ Google Drive & Daily Backup" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => {
-              setActiveTab(tab.id as AdminTab);
-              setStatusMsg("");
-            }}
-            style={{
-              padding: "10px 18px",
-              borderRadius: 24,
-              border: 0,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-              background: activeTab === tab.id ? "#203746" : "#eef2f0",
-              color: activeTab === tab.id ? "#fff" : "#203746",
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {dbConnected === false && (
-        <div style={{ background: "#fff3cd", border: "1px solid #ffeeba", color: "#856404", padding: "12px 16px", borderRadius: 12, marginBottom: 16, fontSize: 13 }}>
-          ⚠️ <strong>Database Sync Warning:</strong> Supabase Environment Variables (<code>NEXT_PUBLIC_SUPABASE_URL</code> এবং <code>SUPABASE_SERVICE_ROLE_KEY</code>) এখনো কানেক্ট করা হয়নি। তাই পরিবর্তনগুলো শুধু এই ব্রাউজারে সেভ হচ্ছে। সব মোবাইল ও ব্রাউজারে একসাথে আপডেট পেতে Vercel-এ Supabase Keys যুক্ত করুন।
+        {/* Category / Section Navigation Tabs */}
+        <div className="flex flex-wrap gap-2 mt-5 mb-5">
+          {[
+            { id: "products", label: `📦 Products (${products.length})` },
+            { id: "orders", label: `🛍️ Orders (${orders.length})` },
+            { id: "customers", label: `👥 Customer Profiles (${customers.length})` },
+            { id: "reviews", label: `⭐ Ratings & Reviews (${reviews.length})` },
+            { id: "payments", label: "💳 Advance & Mobile Banking" },
+            { id: "editor", label: "🎨 Website & Media Editor" },
+            { id: "backup", label: "☁️ Google Drive Backup" },
+          ].map((tab) => (
+            <button
+              type="button"
+              key={tab.id}
+              onClick={() => {
+                setActiveTab(tab.id as AdminTab);
+                setStatusMsg("");
+              }}
+              className={`px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                activeTab === tab.id
+                  ? "bg-[#203746] text-white shadow-xs"
+                  : "bg-white text-[#203746] border border-[#E2E9E5] hover:bg-[#EEF3F0]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
-      )}
 
-      {statusMsg && (
-        <div style={{ background: "#eef8f2", border: "1px solid #b6e2c8", color: "#155724", padding: "12px 16px", borderRadius: 12, marginBottom: 20, fontSize: 13 }}>
-          {statusMsg}
-        </div>
-      )}
+        {dbConnected === false && (
+          <div className="mb-4 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
+            ⚠️ <strong>Database Sync Warning:</strong> Supabase Environment
+            Variables (<code>NEXT_PUBLIC_SUPABASE_URL</code> এবং{" "}
+            <code>SUPABASE_SERVICE_ROLE_KEY</code>) এখনো কানেক্ট করা হয়নি।
+            পরিবর্তনগুলো আপাতত এই ব্রাউজারে সেভ হচ্ছে।
+          </div>
+        )}
 
-      {/* TAB 1: PRODUCT MANAGEMENT */}
-      {activeTab === "products" && (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 28, alignItems: "start" }}>
-          {/* Add / Edit Product Form */}
-          <form onSubmit={handleSaveProduct} style={{ background: "#fff", padding: 24, borderRadius: 18, border: "1px solid #e8eeee" }}>
-            <h2 style={{ marginTop: 0, fontSize: 20 }}>
-              {editingProductId ? "✏️ প্রোডাক্ট এডিট করুন" : "➕ নতুন প্রোডাক্ট যোগ করুন"}
-            </h2>
+        {statusMsg && (
+          <div className="mb-5 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-medium text-emerald-900">
+            {statusMsg}
+          </div>
+        )}
 
-            <div className="form-field">
-              <label>প্রোডাক্টের নাম *</label>
-              <input required value={pName} onChange={(e) => setPName(e.target.value)} placeholder="যেমন: Premium Cotton Panjabi" />
-            </div>
+        {/* TAB 1: PRODUCT MANAGEMENT */}
+        {activeTab === "products" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={handleSaveProduct}
+              className="lg:col-span-5 bg-white p-6 rounded-3xl border border-[#E6ECE9] space-y-3.5"
+            >
+              <h2 className="font-serif text-xl text-[#203746]">
+                {editingProductId
+                  ? "✏️ প্রোডাক্ট এডিট করুন"
+                  : "➕ নতুন প্রোডাক্ট যোগ করুন"}
+              </h2>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div className="form-field">
-                <label>Product ID / SKU *</label>
-                <input required value={pSku} onChange={(e) => setPSku(e.target.value)} placeholder="IBRO-PJ-101" />
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  প্রোডাক্টের নাম *
+                </label>
+                <input
+                  required
+                  value={pName}
+                  onChange={(e) => setPName(e.target.value)}
+                  placeholder="যেমন: Premium Cotton Panjabi"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
               </div>
-              <div className="form-field">
-                <label>Stock পরিমাণ *</label>
-                <input type="number" min={0} required value={pStock} onChange={(e) => setPStock(e.target.value)} />
-              </div>
-            </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div className="form-field">
-                <label>Category</label>
-                <input value={pCategory} onChange={(e) => setPCategory(e.target.value)} placeholder="Shirts / T-Shirts / Panjabi" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Product ID / SKU *
+                  </label>
+                  <input
+                    required
+                    value={pSku}
+                    onChange={(e) => setPSku(e.target.value)}
+                    placeholder="IBRO-PJ-101"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Stock পরিমাণ *
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={pStock}
+                    onChange={(e) => setPStock(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  />
+                </div>
               </div>
-              <div className="form-field">
-                <label>Section (Men / Women)</label>
-                <select value={pGender} onChange={(e) => setPGender(e.target.value)}>
-                  <option value="Men">Men</option>
-                  <option value="Women">Women</option>
-                </select>
-              </div>
-            </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div className="form-field">
-                <label>বিক্রয় মূল্য (৳) *</label>
-                <input type="number" min={0} required value={pPrice} onChange={(e) => setPPrice(e.target.value)} placeholder="1490" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Category
+                  </label>
+                  <input
+                    value={pCategory}
+                    onChange={(e) => setPCategory(e.target.value)}
+                    placeholder="Shirts / T-Shirts / Panjabi"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Section (Men / Women)
+                  </label>
+                  <select
+                    value={pGender}
+                    onChange={(e) => setPGender(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm bg-white"
+                  >
+                    <option value="Men">Men</option>
+                    <option value="Women">Women</option>
+                  </select>
+                </div>
               </div>
-              <div className="form-field">
-                <label>আগের দাম / Compare Price (৳)</label>
-                <input type="number" min={0} value={pComparePrice} onChange={(e) => setPComparePrice(e.target.value)} placeholder="1850" />
-              </div>
-            </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div className="form-field">
-                <label>Sizes (কমা দিয়ে লিখুন)</label>
-                <input value={pSizes} onChange={(e) => setPSizes(e.target.value)} placeholder="M, L, XL, XXL" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    বিক্রয় মূল্য (৳) *
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={pPrice}
+                    onChange={(e) => setPPrice(e.target.value)}
+                    placeholder="1490"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    আগের দাম / Compare Price (৳)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={pComparePrice}
+                    onChange={(e) => setPComparePrice(e.target.value)}
+                    placeholder="1850"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  />
+                </div>
               </div>
-              <div className="form-field">
-                <label>Colors (কমা দিয়ে লিখুন)</label>
-                <input value={pColors} onChange={(e) => setPColors(e.target.value)} placeholder="Black, White, Navy" />
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Sizes (কমা দিয়ে লিখুন)
+                  </label>
+                  <input
+                    value={pSizes}
+                    onChange={(e) => setPSizes(e.target.value)}
+                    placeholder="M, L, XL, XXL"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Colors (কমা দিয়ে লিখুন)
+                  </label>
+                  <input
+                    value={pColors}
+                    onChange={(e) => setPColors(e.target.value)}
+                    placeholder="Black, White, Navy"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  />
+                </div>
               </div>
-            </div>
 
-            <div className="form-field">
-              <label>বিবরণ (Description)</label>
-              <textarea rows={2} value={pDescription} onChange={(e) => setPDescription(e.target.value)} placeholder="কাপড়ের মান ও বিস্তারিত বিবরণ..." />
-            </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  বিবরণ (Description)
+                </label>
+                <textarea
+                  rows={2}
+                  value={pDescription}
+                  onChange={(e) => setPDescription(e.target.value)}
+                  placeholder="কাপড়ের মান ও বিস্তারিত বিবরণ..."
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
 
-            <div className="form-field">
-              <label>মোবাইল বা কম্পিউটার থেকে একাধিক ছবি আপলোড করুন</label>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => handleImageFileUpload(e.target.files, "product")}
-              />
-              {uploadingImg && <small style={{ color: "#71848b" }}>ছবি আপলোড হচ্ছে...</small>}
-              {pImages.length > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-                  {pImages.map((img, idx) => (
-                    <div key={idx} style={{ position: "relative" }}>
-                      <img src={img} alt="Preview" style={{ width: 62, height: 62, objectFit: "cover", borderRadius: 8 }} />
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  মোবাইল বা কম্পিউটার থেকে একাধিক ছবি আপলোড করুন
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) =>
+                    handleMediaFileUpload(e.target.files, "product")
+                  }
+                  className="text-xs text-[#5E727B]"
+                />
+                {uploadingImg && (
+                  <p className="text-xs text-[#6A7E87] mt-1">
+                    মিডিয়া আপলোড হচ্ছে...
+                  </p>
+                )}
+                {pImages.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-2.5">
+                    {pImages.map((img, idx) => (
+                      <div key={idx} className="relative">
+                        <img
+                          src={img}
+                          alt="Preview"
+                          className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPImages((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] flex items-center justify-center cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium pt-1">
+                <input
+                  type="checkbox"
+                  checked={pActive}
+                  onChange={(e) => setPActive(e.target.checked)}
+                />
+                স্টোরে প্রোডাক্টটি দৃশ্যমান (Visible) রাখুন
+              </label>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  {editingProductId ? "Save Changes" : "Add Product"}
+                </button>
+                {editingProductId && (
+                  <button
+                    type="button"
+                    onClick={resetProductForm}
+                    className="px-4 py-2.5 rounded-full bg-[#EEF2F0] text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-[#E6ECE9]">
+              <h2 className="font-serif text-xl text-[#203746] mb-4">
+                সকল প্রোডাক্ট ({products.length})
+              </h2>
+              <div className="space-y-3">
+                {products.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border ${
+                      p.active
+                        ? "bg-[#FAFDFB] border-[#E6ECE9]"
+                        : "bg-gray-50 border-gray-200 opacity-65"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <img
+                        src={
+                          p.image_urls?.[0] ||
+                          "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200"
+                        }
+                        alt={p.name}
+                        className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
+                      />
+                      <div>
+                        <div className="text-[11px] text-[#72858D]">
+                          SKU: <strong>{p.sku}</strong> · {p.gender} /{" "}
+                          {p.category}
+                        </div>
+                        <h3 className="font-semibold text-sm text-[#203746]">
+                          {p.name}
+                        </h3>
+                        <div className="text-xs mt-0.5">
+                          <strong>৳{p.price}</strong> · Stock:{" "}
+                          <strong>{p.stock}</strong> ·{" "}
+                          <span
+                            className={
+                              p.active
+                                ? "text-emerald-700 font-semibold"
+                                : "text-amber-700 font-semibold"
+                            }
+                          >
+                            {p.active ? "Visible" : "Hidden"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setPImages((prev) => prev.filter((_, i) => i !== idx))}
-                        style={{
-                          position: "absolute",
-                          top: -6,
-                          right: -6,
-                          background: "#c0392b",
-                          color: "#fff",
-                          border: 0,
-                          borderRadius: "50%",
-                          width: 18,
-                          height: 18,
-                          fontSize: 10,
-                          cursor: "pointer",
-                        }}
+                        onClick={() => handleEditProductClick(p)}
+                        className="px-3 py-1.5 rounded-lg bg-[#203746] text-white text-xs font-medium cursor-pointer"
                       >
-                        ✕
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductVisibility(p)}
+                        className="px-3 py-1.5 rounded-lg bg-[#EEF2F0] text-[#203746] text-xs font-medium cursor-pointer"
+                      >
+                        {p.active ? "Hide" : "Show"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProduct(p)}
+                        className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 text-xs font-medium cursor-pointer"
+                      >
+                        Delete
                       </button>
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
+                ))}
+              </div>
             </div>
+          </div>
+        )}
 
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 14 }}>
-              <input type="checkbox" checked={pActive} onChange={(e) => setPActive(e.target.checked)} />
-              স্টোরে প্রোডাক্টটি দৃশ্যমান (Visible) রাখুন
-            </label>
-
-            <div style={{ display: "flex", gap: 10 }}>
-              <button type="submit" className="button" style={{ marginTop: 0 }}>
-                {editingProductId ? "Save Changes" : "Add Product"}
-              </button>
-              {editingProductId && (
-                <button
-                  type="button"
-                  onClick={resetProductForm}
-                  style={{ background: "#eef2f0", border: 0, padding: "12px 18px", borderRadius: 30, cursor: "pointer", fontSize: 12 }}
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </form>
-
-          {/* Existing Products List */}
-          <div style={{ background: "#fff", padding: 24, borderRadius: 18, border: "1px solid #e8eeee" }}>
-            <h2 style={{ marginTop: 0, fontSize: 20 }}>সকল প্রোডাক্ট ({products.length})</h2>
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {products.map((p) => (
-                <div
-                  key={p.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 14,
-                    padding: 14,
-                    borderRadius: 14,
-                    background: p.active ? "#f9fbfa" : "#f5f5f5",
-                    border: "1px solid #e8eeee",
-                    opacity: p.active ? 1 : 0.65,
-                  }}
-                >
-                  <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                    <img
-                      src={p.image_urls?.[0] || "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200"}
-                      alt={p.name}
-                      style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10 }}
-                    />
-                    <div>
-                      <div style={{ fontSize: 11, color: "#71848b" }}>
-                        SKU: <strong>{p.sku}</strong> · {p.gender} / {p.category}
-                      </div>
-                      <h3 style={{ margin: "3px 0", fontSize: 15 }}>{p.name}</h3>
-                      <div style={{ fontSize: 13 }}>
-                        <strong>৳{p.price}</strong> · Stock: <strong>{p.stock}</strong> ·{" "}
-                        <span style={{ color: p.active ? "#155724" : "#8a5300" }}>
-                          {p.active ? "Visible" : "Hidden"}
+        {/* TAB 2: ORDER MANAGEMENT */}
+        {activeTab === "orders" && (
+          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
+            <h2 className="font-serif text-2xl text-[#203746] mb-4">
+              Order Management &amp; Advance Payment Verification
+            </h2>
+            {orders.length === 0 ? (
+              <p className="text-sm text-[#72858D] py-8 text-center">
+                এখনো কোনো অর্ডার আসেনি। স্টোর থেকে একটি টেস্ট অর্ডার করলে
+                এখানে কাস্টমারের নাম, ঠিকানা, Transaction ID ও অর্ডার কন্ট্রোল
+                দেখা যাবে।
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {orders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="border border-[#E2E9E5] rounded-2xl p-4 md:p-5 bg-[#FAFDFB]"
+                  >
+                    <div className="flex flex-wrap justify-between gap-4 border-b border-[#E8EFEA] pb-3.5">
+                      <div>
+                        <strong className="text-base text-[#203746]">
+                          {order.order_number}
+                        </strong>
+                        <span className="ml-2.5 text-xs text-[#72858D]">
+                          {new Date(order.created_at).toLocaleString()}
                         </span>
+                        <div className="text-xs mt-1.5">
+                          👤 <strong>{order.customer_name}</strong> · 📞{" "}
+                          <strong>{order.phone}</strong>
+                        </div>
+                        <div className="text-xs text-[#556972] mt-1">
+                          📍 {order.delivery_address}
+                        </div>
+                      </div>
+
+                      <div className="bg-white border border-[#E2E9E5] p-3.5 rounded-xl min-w-[260px] text-xs">
+                        <div className="font-bold text-[#203746]">
+                          💳 {order.payment_method} Advance: ৳
+                          {order.advance_amount} / Total: ৳{order.total}
+                        </div>
+                        <div className="mt-1">
+                          Sender: <strong>{order.sender_number}</strong>
+                        </div>
+                        <div className="mt-0.5 text-pink-700">
+                          TrxID: <strong>{order.transaction_id}</strong>
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <span>Payment Verify:</span>
+                          <select
+                            value={order.payment_status}
+                            onChange={(e) =>
+                              handleUpdateOrder(order.id, {
+                                payment_status: e.target
+                                  .value as OrderRecord["payment_status"],
+                              })
+                            }
+                            className="px-2 py-1 rounded-lg border border-[#D8E2DE] bg-white text-xs"
+                          >
+                            <option value="pending_verification">
+                              Pending Verification
+                            </option>
+                            <option value="verified">✅ Verified</option>
+                            <option value="rejected">❌ Rejected</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="my-3 text-xs">
+                      <strong className="text-[#203746]">Ordered Items:</strong>
+                      <ul className="mt-1.5 space-y-1 pl-4 list-disc text-[#465A62]">
+                        {(order.items || []).map((it, i) => (
+                          <li key={i}>
+                            {it.name} ({it.sku}) — Size: {it.size}, Color:{" "}
+                            {it.color} × {it.quantity} = ৳
+                            {it.price * it.quantity}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                      <span className="text-xs font-semibold mr-1">
+                        Order Progress:
+                      </span>
+                      {(
+                        [
+                          "Pending",
+                          "Confirmed",
+                          "Processing",
+                          "Shipped",
+                          "Delivered",
+                          "Cancelled",
+                        ] as const
+                      ).map((st) => (
+                        <button
+                          type="button"
+                          key={st}
+                          onClick={() =>
+                            handleUpdateOrder(order.id, { order_status: st })
+                          }
+                          className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
+                            order.order_status === st
+                              ? st === "Cancelled"
+                                ? "bg-red-600 text-white"
+                                : "bg-[#203746] text-white"
+                              : "bg-[#EEF2F0] text-[#203746] hover:bg-[#E1E8E4]"
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: DEDICATED CUSTOMER PROFILES CATEGORY */}
+        {activeTab === "customers" && (
+          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <div>
+                <h2 className="font-serif text-2xl text-[#203746]">
+                  Customer Profiles ({filteredCustomers.length})
+                </h2>
+                <p className="text-xs text-[#6A7E87] mt-0.5">
+                  কাস্টমারদের তৈরি প্রোফাইল, যোগাযোগের তথ্য এবং প্রোফাইল ছবি
+                  এখানে দেখা যাচ্ছে।
+                </p>
+              </div>
+              <input
+                type="text"
+                placeholder="নাম, ইমেইল বা ফোন দিয়ে খুঁজুন..."
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                className="px-4 py-2 rounded-full border border-[#D8E2DE] text-xs w-64 focus:outline-none focus:border-[#203746]"
+              />
+            </div>
+
+            {filteredCustomers.length === 0 ? (
+              <p className="text-sm text-[#72858D] py-8 text-center">
+                কোনো কাস্টমার প্রোফাইল পাওয়া যায়নি।
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredCustomers.map((cust) => (
+                  <div
+                    key={cust.id}
+                    className="p-4 rounded-2xl border border-[#E6ECE9] bg-[#FAFDFB] flex items-start gap-3.5"
+                  >
+                    <img
+                      src={
+                        cust.avatar_url ||
+                        "https://ui-avatars.com/api/?name=" +
+                          encodeURIComponent(cust.full_name || "Customer")
+                      }
+                      alt={cust.full_name}
+                      className="w-12 h-12 rounded-full object-cover border border-[#DCE4DF] shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 text-xs space-y-1">
+                      <div className="font-bold text-sm text-[#203746] truncate">
+                        {cust.full_name}
+                      </div>
+                      <div className="text-[#4F636B] truncate">
+                        ✉️ {cust.email}
+                      </div>
+                      <div className="text-[#4F636B]">📞 {cust.phone}</div>
+                      <div className="text-[10px] text-[#85979F] truncate">
+                        ID: {cust.id}
                       </div>
                     </div>
                   </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {/* TAB 4: DEDICATED RATINGS & REVIEWS CATEGORY */}
+        {activeTab === "reviews" && (
+          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <div>
+                <h2 className="font-serif text-2xl text-[#203746]">
+                  Ratings &amp; Reviews ({filteredReviews.length})
+                </h2>
+                <p className="text-xs text-[#6A7E87] mt-0.5">
+                  কাস্টমারদের দেওয়া প্রোডাক্ট রেটিং এবং কমেন্টসমূহ।
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {["All", "5", "4", "3", "2", "1"].map((starOpt) => (
+                  <button
+                    type="button"
+                    key={starOpt}
+                    onClick={() => setReviewFilterRating(starOpt)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+                      reviewFilterRating === starOpt
+                        ? "bg-[#203746] text-white"
+                        : "bg-[#EEF2F0] text-[#203746]"
+                    }`}
+                  >
+                    {starOpt === "All" ? "All Stars" : `${starOpt} ★`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredReviews.length === 0 ? (
+              <p className="text-sm text-[#72858D] py-8 text-center">
+                এখনো কোনো রেটিং বা কমেন্ট জমা পড়েনি।
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {filteredReviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-4 rounded-2xl border border-[#E6ECE9] bg-[#FAFDFB] flex flex-wrap items-start justify-between gap-4"
+                  >
+                    <div className="space-y-1 text-xs max-w-2xl">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-sm text-[#203746]">
+                          {rev.customer_name}
+                        </strong>
+                        <span className="text-amber-500 font-bold">
+                          {"★".repeat(rev.rating)} ({rev.rating}/5)
+                        </span>
+                        <span className="text-[#72858D]">
+                          · {getProductNameById(rev.product_id)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#6A7E87]">
+                        {rev.customer_email} · {rev.customer_phone}
+                        {rev.created_at
+                          ? ` · ${new Date(rev.created_at).toLocaleString()}`
+                          : ""}
+                      </div>
+                      {rev.comment && (
+                        <p className="text-sm text-[#2A3E4A] pt-1">
+                          “{rev.comment}”
+                        </p>
+                      )}
+                    </div>
+
                     <button
-                      onClick={() => handleEditProductClick(p)}
-                      style={{ background: "#203746", color: "#fff", border: 0, padding: "7px 12px", borderRadius: 8, fontSize: 12, cursor: "pointer" }}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleToggleProductVisibility(p)}
-                      style={{ background: "#eef2f0", color: "#203746", border: 0, padding: "7px 12px", borderRadius: 8, fontSize: 12, cursor: "pointer" }}
-                    >
-                      {p.active ? "Hide" : "Show"}
-                    </button>
-                    <button
-                      onClick={() => handleDeleteProduct(p)}
-                      style={{ background: "#fdecea", color: "#c0392b", border: 0, padding: "7px 12px", borderRadius: 8, fontSize: 12, cursor: "pointer" }}
+                      type="button"
+                      onClick={() => handleDeleteReview(rev.id)}
+                      className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-xs font-medium cursor-pointer"
                     >
                       Delete
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* TAB 2: ORDER MANAGEMENT */}
-      {activeTab === "orders" && (
-        <div style={{ background: "#fff", padding: 24, borderRadius: 18, border: "1px solid #e8eeee" }}>
-          <h2 style={{ marginTop: 0, fontSize: 22 }}>Order Management & Advance Payment Verification</h2>
-          {orders.length === 0 ? (
-            <p style={{ color: "#71848b", padding: "30px 0" }}>
-              এখনো কোনো অর্ডার আসেনি। স্টোর থেকে একটি টেস্ট অর্ডার করলে এখানে কাস্টমারের নাম, ঠিকানা, Transaction ID ও অর্ডার কন্ট্রোল দেখা যাবে।
+        {/* TAB 5: ADVANCE PAYMENT & WHATSAPP SETTINGS */}
+        {activeTab === "payments" && (
+          <form
+            onSubmit={handleSaveSettings}
+            className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-4"
+          >
+            <h2 className="font-serif text-2xl text-[#203746]">
+              Advance Payment, Mobile Banking &amp; WhatsApp Settings
+            </h2>
+            <p className="text-xs text-[#6A7E87]">
+              এখানে সেট করা নম্বরগুলো চেকআউট পেজে কাস্টমারদের দেখাবে এবং Cash on
+              Delivery বন্ধ থাকবে।
             </p>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  style={{
-                    border: "1px solid #e2e9e6",
-                    borderRadius: 16,
-                    padding: 18,
-                    background: "#fbfcfa",
-                  }}
-                >
-                  <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, borderBottom: "1px solid #e8eeee", paddingBottom: 12 }}>
-                    <div>
-                      <strong style={{ fontSize: 16 }}>{order.order_number}</strong>
-                      <span style={{ marginLeft: 10, fontSize: 12, color: "#71848b" }}>
-                        {new Date(order.created_at).toLocaleString()}
-                      </span>
-                      <div style={{ fontSize: 13, marginTop: 4 }}>
-                        👤 <strong>{order.customer_name}</strong> · 📞 <strong>{order.phone}</strong>
-                      </div>
-                      <div style={{ fontSize: 13, color: "#4f636b", marginTop: 2 }}>
-                        📍 {order.delivery_address}
-                      </div>
-                    </div>
 
-                    {/* Payment & Transaction ID Verification Box */}
-                    <div style={{ background: "#fff", border: "1px solid #e2e9e6", padding: "10px 14px", borderRadius: 12, minWidth: 260 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: "#203746" }}>
-                        💳 {order.payment_method} Advance: ৳{order.advance_amount} / Total: ৳{order.total}
-                      </div>
-                      <div style={{ fontSize: 12, marginTop: 4 }}>
-                        Sender: <strong>{order.sender_number}</strong>
-                      </div>
-                      <div style={{ fontSize: 13, marginTop: 2, color: "#d82a6b" }}>
-                        TrxID: <strong>{order.transaction_id}</strong>
-                      </div>
-                      <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6 }}>
-                        <span style={{ fontSize: 11 }}>Payment Verify:</span>
-                        <select
-                          value={order.payment_status}
-                          onChange={(e) =>
-                            handleUpdateOrder(order.id, {
-                              payment_status: e.target.value as OrderRecord["payment_status"],
-                            })
-                          }
-                          style={{ padding: "4px 8px", borderRadius: 6, fontSize: 12 }}
-                        >
-                          <option value="pending_verification">Pending Verification</option>
-                          <option value="verified">✅ Verified</option>
-                          <option value="rejected">❌ Rejected</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Ordered Products */}
-                  <div style={{ margin: "12px 0", fontSize: 13 }}>
-                    <strong>Ordered Items:</strong>
-                    <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
-                      {(order.items || []).map((it, i) => (
-                        <li key={i}>
-                          {it.name} ({it.sku}) — Size: {it.size}, Color: {it.color} × {it.quantity} = ৳{it.price * it.quantity}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {/* Order Progress Control */}
-                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 }}>
-                    <span style={{ fontSize: 12, fontWeight: 600 }}>Order Progress:</span>
-                    {(["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"] as const).map(
-                      (st) => (
-                        <button
-                          key={st}
-                          onClick={() => handleUpdateOrder(order.id, { order_status: st })}
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: 20,
-                            border: 0,
-                            fontSize: 12,
-                            cursor: "pointer",
-                            fontWeight: 600,
-                            background:
-                              order.order_status === st
-                                ? st === "Cancelled"
-                                  ? "#c0392b"
-                                  : "#203746"
-                                : "#eef2f0",
-                            color: order.order_status === st ? "#fff" : "#203746",
-                          }}
-                        >
-                          {st}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  bKash Number
+                </label>
+                <input
+                  value={settings.bkashNumber}
+                  onChange={(e) =>
+                    setSettings({ ...settings, bkashNumber: e.target.value })
+                  }
+                  placeholder="017XXXXXXXX"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Nagad Number
+                </label>
+                <input
+                  value={settings.nagadNumber}
+                  onChange={(e) =>
+                    setSettings({ ...settings, nagadNumber: e.target.value })
+                  }
+                  placeholder="018XXXXXXXX"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Rocket Number
+                </label>
+                <input
+                  value={settings.rocketNumber}
+                  onChange={(e) =>
+                    setSettings({ ...settings, rocketNumber: e.target.value })
+                  }
+                  placeholder="019XXXXXXXX"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* TAB 3: ADVANCE PAYMENT & WHATSAPP SETTINGS */}
-      {activeTab === "payments" && (
-        <form onSubmit={handleSaveSettings} style={{ background: "#fff", padding: 24, borderRadius: 18, border: "1px solid #e8eeee", maxWidth: 720 }}>
-          <h2 style={{ marginTop: 0, fontSize: 22 }}>Advance Payment, Mobile Banking & WhatsApp Settings</h2>
-          <p style={{ fontSize: 13, color: "#617780", marginBottom: 20 }}>
-            এখানে সেট করা নম্বরগুলো চেকআউট পেজে কাস্টমারদের দেখাবে এবং Cash on Delivery বন্ধ থাকবে।
-          </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  নির্ধারিত Advance Payment (৳)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={settings.advancePaymentAmount}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      advancePaymentAmount: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  ডেলিভারি চার্জ (ঢাকার ভিতরে ৳)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={settings.deliveryFeeInsideDhaka}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      deliveryFeeInsideDhaka: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  ডেলিভারি চার্জ (ঢাকার বাইরে ৳)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={settings.deliveryFeeOutsideDhaka}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      deliveryFeeOutsideDhaka: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+            </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-            <div className="form-field">
-              <label>bKash Number</label>
-              <input
-                value={settings.bkashNumber}
-                onChange={(e) => setSettings({ ...settings, bkashNumber: e.target.value })}
-                placeholder="017XXXXXXXX"
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Advance Payment নির্দেশনা (Checkout-এ দেখাবে)
+              </label>
+              <textarea
+                rows={2}
+                value={settings.advancePaymentNote}
+                onChange={(e) =>
+                  setSettings({ ...settings, advancePaymentNote: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
               />
             </div>
-            <div className="form-field">
-              <label>Nagad Number</label>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                WhatsApp Support নম্বর (Country Code সহ, যেমন: 8801700000000)
+              </label>
               <input
-                value={settings.nagadNumber}
-                onChange={(e) => setSettings({ ...settings, nagadNumber: e.target.value })}
-                placeholder="018XXXXXXXX"
+                value={settings.whatsappNumber}
+                onChange={(e) =>
+                  setSettings({ ...settings, whatsappNumber: e.target.value })
+                }
+                placeholder="8801700000000"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
               />
             </div>
-            <div className="form-field">
-              <label>Rocket Number</label>
+
+            <button
+              type="submit"
+              className="px-6 py-3 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Save Payment &amp; WhatsApp Settings
+            </button>
+          </form>
+        )}
+
+        {/* TAB 6: WEBSITE & MEDIA EDITOR (Logo / Image & Video Banners / Font / Theme) */}
+        {activeTab === "editor" && (
+          <form
+            onSubmit={handleSaveSettings}
+            className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-4xl space-y-5"
+          >
+            <h2 className="font-serif text-2xl text-[#203746]">
+              Website Editor, Banner Photo/Video &amp; Live Theme
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Website নাম (Main Title)
+                </label>
+                <input
+                  value={settings.siteName}
+                  onChange={(e) =>
+                    setSettings({ ...settings, siteName: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Sub-Name (Logo Subtitle)
+                </label>
+                <input
+                  value={settings.siteSubName}
+                  onChange={(e) =>
+                    setSettings({ ...settings, siteSubName: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Website Tagline
+              </label>
               <input
-                value={settings.rocketNumber}
-                onChange={(e) => setSettings({ ...settings, rocketNumber: e.target.value })}
-                placeholder="019XXXXXXXX"
+                value={settings.tagline}
+                onChange={(e) =>
+                  setSettings({ ...settings, tagline: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
               />
             </div>
-          </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-            <div className="form-field">
-              <label>নির্ধারিত Advance Payment (৳)</label>
-              <input
-                type="number"
-                min={0}
-                value={settings.advancePaymentAmount}
-                onChange={(e) => setSettings({ ...settings, advancePaymentAmount: Number(e.target.value) })}
-              />
-            </div>
-            <div className="form-field">
-              <label>ডেলিভারি চার্জ (ঢাকার ভিতরে ৳)</label>
-              <input
-                type="number"
-                min={0}
-                value={settings.deliveryFeeInsideDhaka}
-                onChange={(e) => setSettings({ ...settings, deliveryFeeInsideDhaka: Number(e.target.value) })}
-              />
-            </div>
-            <div className="form-field">
-              <label>ডেলিভারি চার্জ (ঢাকার বাইরে ৳)</label>
-              <input
-                type="number"
-                min={0}
-                value={settings.deliveryFeeOutsideDhaka}
-                onChange={(e) => setSettings({ ...settings, deliveryFeeOutsideDhaka: Number(e.target.value) })}
-              />
-            </div>
-          </div>
-
-          <div className="form-field">
-            <label>Advance Payment নির্দেশনা (Checkout-এ দেখাবে)</label>
-            <textarea
-              rows={2}
-              value={settings.advancePaymentNote}
-              onChange={(e) => setSettings({ ...settings, advancePaymentNote: e.target.value })}
-            />
-          </div>
-
-          <div className="form-field">
-            <label>WhatsApp Support নম্বর (Country Code সহ, যেমন: 8801700000000)</label>
-            <input
-              value={settings.whatsappNumber}
-              onChange={(e) => setSettings({ ...settings, whatsappNumber: e.target.value })}
-              placeholder="8801700000000"
-            />
-          </div>
-
-          <button type="submit" className="button">
-            Save Payment & WhatsApp Settings
-          </button>
-        </form>
-      )}
-
-      {/* TAB 4: WEBSITE EDITOR (Logo / Banner / Font / Name & Tagline / Theme Color / Sections) */}
-      {activeTab === "editor" && (
-        <form onSubmit={handleSaveSettings} style={{ background: "#fff", padding: 24, borderRadius: 18, border: "1px solid #e8eeee", maxWidth: 840 }}>
-          <h2 style={{ marginTop: 0, fontSize: 22 }}>Website Editor & Live Theme Customization</h2>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div className="form-field">
-              <label>Website নাম (Main Title)</label>
-              <input
-                value={settings.siteName}
-                onChange={(e) => setSettings({ ...settings, siteName: e.target.value })}
-              />
-            </div>
-            <div className="form-field">
-              <label>Sub-Name (Logo Subtitle)</label>
-              <input
-                value={settings.siteSubName}
-                onChange={(e) => setSettings({ ...settings, siteSubName: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div className="form-field">
-            <label>Website Tagline</label>
-            <input
-              value={settings.tagline}
-              onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
-            />
-          </div>
-
-          {/* Logo & Homepage Banner Upload */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div className="form-field">
-              <label>Logo পরিবর্তন (URL দিন অথবা ছবি আপলোড করুন)</label>
+            {/* Logo Upload */}
+            <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9]">
+              <label className="block text-xs font-bold mb-2">
+                Logo পরিবর্তন (URL দিন অথবা ছবি আপলোড করুন)
+              </label>
               <input
                 placeholder="https://... (খালি রাখলে টেক্সট লোগো দেখাবে)"
                 value={settings.logoUrl}
-                onChange={(e) => setSettings({ ...settings, logoUrl: e.target.value })}
-              />
-              <input
-                type="file"
-                accept="image/*"
-                style={{ marginTop: 6 }}
-                onChange={(e) => handleImageFileUpload(e.target.files, "logo")}
-              />
-            </div>
-
-            <div className="form-field">
-              <label>Homepage Banner পরিবর্তন (URL বা ফাইল আপলোড)</label>
-              <input
-                value={settings.heroBannerUrl}
-                onChange={(e) => setSettings({ ...settings, heroBannerUrl: e.target.value })}
-              />
-              <input
-                type="file"
-                accept="image/*"
-                style={{ marginTop: 6 }}
-                onChange={(e) => handleImageFileUpload(e.target.files, "banner")}
-              />
-            </div>
-          </div>
-
-          {/* Font & Theme Colors */}
-          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 1fr", gap: 14 }}>
-            <div className="form-field">
-              <label>Website-এর Font পরিবর্তন</label>
-              <select
-                value={settings.fontFamily}
                 onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    fontFamily: e.target.value as StoreSettings["fontFamily"],
-                  })
+                  setSettings({ ...settings, logoUrl: e.target.value })
                 }
-              >
-                <option value="DM Sans + Playfair Display">DM Sans + Playfair Display (Default)</option>
-                <option value="Hind Siliguri + Playfair Display">Hind Siliguri + Playfair Display (Bangla Friendly)</option>
-                <option value="Inter + Cormorant Garamond">Inter + Cormorant Garamond (Luxury Editorial)</option>
-              </select>
-            </div>
-
-            <div className="form-field">
-              <label>Primary Theme Color</label>
+                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm bg-white"
+              />
               <input
-                type="color"
-                value={settings.primaryColor}
-                onChange={(e) => setSettings({ ...settings, primaryColor: e.target.value })}
-                style={{ height: 42, padding: 4 }}
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleMediaFileUpload(e.target.files, "logo")}
+                className="mt-2 text-xs text-[#5E727B]"
               />
             </div>
 
-            <div className="form-field">
-              <label>Hero Banner Accent Color</label>
-              <input
-                type="color"
-                value={settings.accentBgColor}
-                onChange={(e) => setSettings({ ...settings, accentBgColor: e.target.value })}
-                style={{ height: 42, padding: 4 }}
-              />
-            </div>
-          </div>
+            {/* Hero Banner Image & Video Upload */}
+            <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold">
+                  🎬 Hero Banner (ছবি অথবা ভিডিও আপলোড/URL)
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={showHeroBanner}
+                    onChange={(e) => setShowHeroBanner(e.target.checked)}
+                  />
+                  Hero Banner দেখান
+                </label>
+              </div>
 
-          {/* Hero Section Texts */}
-          <h3 style={{ fontSize: 16, marginTop: 18 }}>Homepage Hero & Sections Control</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div className="form-field">
-              <label>Hero Headline Line 1</label>
-              <input
-                value={settings.heroTitleLine1}
-                onChange={(e) => setSettings({ ...settings, heroTitleLine1: e.target.value })}
-              />
-            </div>
-            <div className="form-field">
-              <label>Hero Headline Italic</label>
-              <input
-                value={settings.heroTitleItalic}
-                onChange={(e) => setSettings({ ...settings, heroTitleItalic: e.target.value })}
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Media Type
+                  </label>
+                  <select
+                    value={heroMediaType}
+                    onChange={(e) =>
+                      setHeroMediaType(e.target.value as "image" | "video")
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  >
+                    <option value="image">Image (ছবি)</option>
+                    <option value="video">Video (ভিডিও)</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Banner Image বা Video URL
+                  </label>
+                  <input
+                    value={heroMediaUrl}
+                    onChange={(e) => {
+                      setHeroMediaUrl(e.target.value);
+                      setSettings({
+                        ...settings,
+                        heroBannerUrl: e.target.value,
+                      });
+                    }}
+                    placeholder="https://... (ছবি বা .mp4 ভিডিও লিংক)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  />
+                </div>
+              </div>
 
-          <div className="form-field">
-            <label>Hero Description</label>
-            <input
-              value={settings.heroDescription}
-              onChange={(e) => setSettings({ ...settings, heroDescription: e.target.value })}
-            />
-          </div>
-
-          <div style={{ display: "flex", gap: 24, margin: "14px 0" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={settings.showTrustBar}
-                onChange={(e) => setSettings({ ...settings, showTrustBar: e.target.checked })}
-              />
-              Trust Features Bar দেখান
-            </label>
-
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={settings.showStorySection}
-                onChange={(e) => setSettings({ ...settings, showStorySection: e.target.checked })}
-              />
-              Brand Story Section দেখান
-            </label>
-          </div>
-
-          <button type="submit" className="button">
-            Save Website Design & Content
-          </button>
-        </form>
-      )}
-
-      {/* TAB 5: GOOGLE DRIVE OAUTH CONNECTION & DAILY FULL BACKUP */}
-      {activeTab === "backup" && (
-        <div style={{ background: "#fff", padding: 24, borderRadius: 18, border: "1px solid #e8eeee", maxWidth: 740 }}>
-          <h2 style={{ marginTop: 0, fontSize: 22 }}>Google Drive OAuth Connection & Daily Full Backup</h2>
-          <p style={{ fontSize: 13, color: "#617780", lineHeight: 1.7 }}>
-            আপনার স্টোরের সকল Products, Orders, Customers এবং Website Settings প্রতিদিন স্বয়ংক্রিয়ভাবে (Vercel Cron Job-এর মাধ্যমে) Google Drive-এ JSON ফুল ব্যাকআপ হিসেবে সংরক্ষিত হবে।
-          </p>
-
-          <div style={{ background: "#f4f8f7", padding: 18, borderRadius: 14, margin: "18px 0" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
               <div>
+                <label className="block text-[11px] font-semibold mb-1">
+                  ডিভাইস থেকে ছবি বা ভিডিও ফাইল আপলোড করুন
+                </label>
+                <input
+                  type="file"
+                  accept="image/*,video/mp4,video/webm,video/ogg"
+                  onChange={(e) =>
+                    handleMediaFileUpload(e.target.files, "hero_banner")
+                  }
+                  className="text-xs text-[#5E727B]"
+                />
+              </div>
+
+              {heroMediaUrl && (
+                <div className="pt-1">
+                  {heroMediaType === "video" ? (
+                    <video
+                      src={heroMediaUrl}
+                      controls
+                      muted
+                      className="w-full max-h-48 rounded-xl object-cover bg-black"
+                    />
+                  ) : (
+                    <img
+                      src={heroMediaUrl}
+                      alt="Hero Preview"
+                      className="w-full max-h-48 rounded-xl object-cover"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Special Offer / Discount Banner Image & Video Upload */}
+            <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold">
+                  🏷️ Special Offer / Discount Banner (ছবি বা ভিডিও)
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={showDiscountBanner}
+                    onChange={(e) => setShowDiscountBanner(e.target.checked)}
+                  />
+                  Offer Banner দেখান
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Subtitle
+                  </label>
+                  <input
+                    value={discountSubtitle}
+                    onChange={(e) => setDiscountSubtitle(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Offer Title
+                  </label>
+                  <input
+                    value={discountTitle}
+                    onChange={(e) => setDiscountTitle(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">
+                  Offer Description
+                </label>
+                <input
+                  value={discountDescription}
+                  onChange={(e) => setDiscountDescription(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Media Type
+                  </label>
+                  <select
+                    value={discountMediaType}
+                    onChange={(e) =>
+                      setDiscountMediaType(e.target.value as "image" | "video")
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  >
+                    <option value="image">Image (ছবি)</option>
+                    <option value="video">Video (ভিডিও)</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Offer Banner Image বা Video URL
+                  </label>
+                  <input
+                    value={discountMediaUrl}
+                    onChange={(e) => setDiscountMediaUrl(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">
+                  ডিভাইস থেকে Offer Banner ছবি বা ভিডিও আপলোড করুন
+                </label>
+                <input
+                  type="file"
+                  accept="image/*,video/mp4,video/webm,video/ogg"
+                  onChange={(e) =>
+                    handleMediaFileUpload(e.target.files, "discount_banner")
+                  }
+                  className="text-xs text-[#5E727B]"
+                />
+              </div>
+            </div>
+
+            {/* Font & Theme Colors */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Website-এর Font পরিবর্তন
+                </label>
+                <select
+                  value={settings.fontFamily}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      fontFamily: e.target.value as StoreSettings["fontFamily"],
+                    })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                >
+                  <option value="DM Sans + Playfair Display">
+                    DM Sans + Playfair Display (Default)
+                  </option>
+                  <option value="Hind Siliguri + Playfair Display">
+                    Hind Siliguri + Playfair Display (Bangla Friendly)
+                  </option>
+                  <option value="Inter + Cormorant Garamond">
+                    Inter + Cormorant Garamond (Luxury Editorial)
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Primary Theme Color
+                </label>
+                <input
+                  type="color"
+                  value={settings.primaryColor}
+                  onChange={(e) =>
+                    setSettings({ ...settings, primaryColor: e.target.value })
+                  }
+                  className="w-full h-10 rounded-xl border border-[#D8E2DE] p-1 bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Hero Banner Accent Color
+                </label>
+                <input
+                  type="color"
+                  value={settings.accentBgColor}
+                  onChange={(e) =>
+                    setSettings({ ...settings, accentBgColor: e.target.value })
+                  }
+                  className="w-full h-10 rounded-xl border border-[#D8E2DE] p-1 bg-white"
+                />
+              </div>
+            </div>
+
+            {/* Hero Section Texts */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Hero Headline Line 1
+                </label>
+                <input
+                  value={settings.heroTitleLine1}
+                  onChange={(e) =>
+                    setSettings({ ...settings, heroTitleLine1: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Hero Headline Italic
+                </label>
+                <input
+                  value={settings.heroTitleItalic}
+                  onChange={(e) =>
+                    setSettings({ ...settings, heroTitleItalic: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Hero Description
+              </label>
+              <input
+                value={settings.heroDescription}
+                onChange={(e) =>
+                  setSettings({ ...settings, heroDescription: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-6 pt-1">
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={settings.showTrustBar}
+                  onChange={(e) =>
+                    setSettings({ ...settings, showTrustBar: e.target.checked })
+                  }
+                />
+                Trust Features Bar দেখান
+              </label>
+
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={settings.showStorySection}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      showStorySection: e.target.checked,
+                    })
+                  }
+                />
+                Brand Story Section দেখান
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              className="px-6 py-3 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Save Website Design &amp; Content
+            </button>
+          </form>
+        )}
+
+        {/* TAB 7: GOOGLE DRIVE OAUTH CONNECTION & DAILY FULL BACKUP */}
+        {activeTab === "backup" && (
+          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-5">
+            <h2 className="font-serif text-2xl text-[#203746]">
+              Google Drive OAuth Connection &amp; Daily Full Backup
+            </h2>
+            <p className="text-xs text-[#6A7E87] leading-relaxed">
+              আপনার স্টোরের সকল Products, Orders, Customer Profiles, Reviews
+              এবং Website Settings ব্যাকআপ হিসেবে সংরক্ষিত হবে।
+            </p>
+
+            <div className="p-4 rounded-2xl bg-[#F4F8F7] border border-[#E0EAE7] flex flex-wrap items-center justify-between gap-4">
+              <div className="text-xs">
                 <strong>Google Drive Status: </strong>
                 {settings.googleDriveConnected ? (
-                  <span style={{ color: "#155724", fontWeight: 700 }}>
-                    ✅ Connected ({settings.googleDriveEmail || "Authorized Drive Account"})
+                  <span className="text-emerald-800 font-bold">
+                    ✅ Connected (
+                    {settings.googleDriveEmail || "Authorized Drive Account"})
                   </span>
                 ) : (
-                  <span style={{ color: "#8a5300", fontWeight: 600 }}>⚠️ Not Connected</span>
+                  <span className="text-amber-800 font-semibold">
+                    ⚠️ Not Connected
+                  </span>
                 )}
-                <div style={{ fontSize: 12, color: "#71848b", marginTop: 4 }}>
+                <div className="text-[#72858D] mt-1">
                   Last Full Backup:{" "}
-                  {settings.lastBackupAt ? new Date(settings.lastBackupAt).toLocaleString() : "এখনো ব্যাকআপ নেওয়া হয়নি"}
+                  {settings.lastBackupAt
+                    ? new Date(settings.lastBackupAt).toLocaleString()
+                    : "এখনো ব্যাকআপ নেওয়া হয়নি"}
                 </div>
               </div>
 
               <a
                 href="/api/auth/google-drive"
-                className="button"
-                style={{ marginTop: 0 }}
+                className="px-5 py-2.5 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition"
               >
-                {settings.googleDriveConnected ? "Reconnect Google Drive" : "Connect Google Drive (OAuth)"}
+                {settings.googleDriveConnected
+                  ? "Reconnect Google Drive"
+                  : "Connect Google Drive (OAuth)"}
               </a>
             </div>
-          </div>
 
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: 20 }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={settings.dailyBackupEnabled}
-                onChange={(e) => {
-                  const next = { ...settings, dailyBackupEnabled: e.target.checked };
-                  setSettings(next);
-                  localStorage.setItem("ibro_store_settings", JSON.stringify(next));
-                }}
-              />
-              Enable Automated Daily Full Backup (Every 24 Hours)
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={settings.dailyBackupEnabled}
+                  onChange={(e) => {
+                    const next = {
+                      ...settings,
+                      dailyBackupEnabled: e.target.checked,
+                    };
+                    setSettings(next);
+                    localStorage.setItem(
+                      "ibro_store_settings",
+                      JSON.stringify(next)
+                    );
+                  }}
+                />
+                Enable Automated Daily Full Backup (Every 24 Hours)
+              </label>
 
-            <button
-              type="button"
-              disabled={runningBackup}
-              onClick={handleTriggerBackup}
-              className="button"
-              style={{ marginTop: 0, background: "#1b5e20" }}
-            >
-              {runningBackup ? "ব্যাকআপ তৈরি হচ্ছে..." : "Run Full Backup Now"}
-            </button>
+              <button
+                type="button"
+                disabled={runningBackup}
+                onClick={handleTriggerBackup}
+                className="px-5 py-2.5 rounded-full bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold transition cursor-pointer"
+              >
+                {runningBackup ? "ব্যাকআপ তৈরি হচ্ছে..." : "Run Full Backup Now"}
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </main>
   );
 }
