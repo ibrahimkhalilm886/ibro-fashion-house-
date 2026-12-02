@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_PRODUCTS,
   DEFAULT_SETTINGS,
@@ -8,29 +9,146 @@ import {
   StoreSettings,
 } from "@/lib/defaultData";
 
+interface CustomerProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  password_text: string;
+  avatar_url?: string;
+}
+
+interface ProductReview {
+  id: string;
+  product_id: string;
+  customer_id: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
+
+interface BannerConfig {
+  id: string;
+  media_type: "image" | "video";
+  media_url: string;
+  subtitle?: string;
+  title?: string;
+  description?: string;
+  button_text?: string;
+  button_link?: string;
+  is_active: boolean;
+}
+
+const DEFAULT_CATEGORIES = [
+  { name: "Dresses", filterKey: "Women" },
+  { name: "Tops", filterKey: "Women" },
+  { name: "Shirts & Tees", filterKey: "Men" },
+  { name: "Jackets", filterKey: "All" },
+  { name: "Panjabi & Ethnic", filterKey: "Men" },
+  { name: "Accessories", filterKey: "All" },
+];
+
 export default function Home() {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [selectedVariants, setSelectedVariants] = useState<Record<string, { size: string; color: string }>>({});
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [selectedVariants, setSelectedVariants] = useState<
+    Record<string, { size: string; color: string }>
+  >({});
+  const [wishlist, setWishlist] = useState<string[]>([]);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+
+  // Dynamic Banners (Hero + Discount Banner)
+  const [heroBanner, setHeroBanner] = useState<BannerConfig>({
+    id: "hero_banner",
+    media_type: "image",
+    media_url: DEFAULT_SETTINGS.heroBannerUrl,
+    subtitle: DEFAULT_SETTINGS.heroBadge || "NEW COLLECTION",
+    title: `${DEFAULT_SETTINGS.heroTitleLine1 || "Style That"} ${
+      DEFAULT_SETTINGS.heroTitleItalic || "Feels Like You"
+    }`,
+    description: DEFAULT_SETTINGS.heroDescription,
+    button_text: "Shop Now",
+    button_link: "#shop",
+    is_active: true,
+  });
+
+  const [discountBanner, setDiscountBanner] = useState<BannerConfig>({
+    id: "discount_banner",
+    media_type: "image",
+    media_url:
+      "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200",
+    subtitle: "SPECIAL OFFER",
+    title: "Up to 50% Off",
+    description:
+      "Refresh your wardrobe with our exclusive seasonal sale across curated essentials.",
+    button_text: "Shop Sale",
+    button_link: "#shop",
+    is_active: true,
+  });
+
+  // Customer Profile & Auth State
+  const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authIdentifier, setAuthIdentifier] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [regName, setRegName] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regPhone, setRegPhone] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editAvatarUrl, setEditAvatarUrl] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  // Reviews & Rating Modal State
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [reviewModalProduct, setReviewModalProduct] = useState<ProductItem | null>(
+    null
+  );
+  const [ratingInput, setRatingInput] = useState<number>(5);
+  const [commentInput, setCommentInput] = useState<string>("");
+  const [reviewMessage, setReviewMessage] = useState<string>("");
 
   // Checkout Form State (No COD — Advance Payment Required)
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [deliveryZone, setDeliveryZone] = useState<"inside" | "outside">("inside");
-  const [paymentMethod, setPaymentMethod] = useState<"bKash" | "Nagad" | "Rocket">("bKash");
+  const [paymentMethod, setPaymentMethod] = useState<"bKash" | "Nagad" | "Rocket">(
+    "bKash"
+  );
   const [senderNumber, setSenderNumber] = useState("");
   const [transactionId, setTransactionId] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [orderSuccess, setOrderSuccess] = useState<{ orderNumber: string; total: number; advance: number } | null>(null);
+  const [orderSuccess, setOrderSuccess] = useState<{
+    orderNumber: string;
+    total: number;
+    advance: number;
+  } | null>(null);
   const [orderError, setOrderError] = useState("");
 
+  // Optional Supabase client helper if env keys exist
+  const getSupabase = async () => {
+    try {
+      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!url || !key) return null;
+      const { createClient } = await import("@supabase/supabase-js");
+      return createClient(url, key);
+    } catch {
+      return null;
+    }
+  };
+
   useEffect(() => {
-    // Load live settings & products from API (with localStorage fallback so edits work out-of-the-box)
     async function loadStoreData() {
       try {
         const localSettings = localStorage.getItem("ibro_store_settings");
@@ -41,23 +159,94 @@ export default function Home() {
         if (localProducts) {
           setProducts(JSON.parse(localProducts));
         }
+        const localWishlist = localStorage.getItem("ibro_wishlist");
+        if (localWishlist) {
+          setWishlist(JSON.parse(localWishlist));
+        }
+        const localReviews = localStorage.getItem("ibro_product_reviews");
+        if (localReviews) {
+          setReviews(JSON.parse(localReviews));
+        }
+        const localSession = localStorage.getItem("ibro_active_customer");
+        if (localSession) {
+          const parsedUser: CustomerProfile = JSON.parse(localSession);
+          setCurrentUser(parsedUser);
+          setEditName(parsedUser.full_name || "");
+          setEditAvatarUrl(parsedUser.avatar_url || "");
+          setCustomerName((prev) => prev || parsedUser.full_name || "");
+          setPhone((prev) => prev || parsedUser.phone || "");
+        }
 
         const [sRes, pRes] = await Promise.all([
-          fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
-          fetch(`/api/products?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
+          fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" }).catch(
+            () => null
+          ),
+          fetch(`/api/products?t=${Date.now()}`, { cache: "no-store" }).catch(
+            () => null
+          ),
         ]);
+
+        let mergedSettings = DEFAULT_SETTINGS;
+        if (localSettings) {
+          mergedSettings = { ...mergedSettings, ...JSON.parse(localSettings) };
+        }
         if (sRes && sRes.ok) {
           const sData = await sRes.json();
           if (sData.settings) {
-            setSettings((prev) => ({ ...prev, ...sData.settings }));
-            localStorage.setItem("ibro_store_settings", JSON.stringify(sData.settings));
+            mergedSettings = { ...mergedSettings, ...sData.settings };
+            setSettings(mergedSettings);
+            localStorage.setItem(
+              "ibro_store_settings",
+              JSON.stringify(mergedSettings)
+            );
           }
         }
+
         if (pRes && pRes.ok) {
           const pData = await pRes.json();
           if (pData.configured && Array.isArray(pData.products)) {
             setProducts(pData.products);
-            localStorage.setItem("ibro_store_products", JSON.stringify(pData.products));
+            localStorage.setItem(
+              "ibro_store_products",
+              JSON.stringify(pData.products)
+            );
+          }
+        }
+
+        // Sync banners from settings or Supabase site_banners if available
+        const supabase = await getSupabase();
+        if (supabase) {
+          const { data: bannerRows } = await supabase
+            .from("site_banners")
+            .select("*");
+          if (Array.isArray(bannerRows) && bannerRows.length > 0) {
+            const heroRow = bannerRows.find((b) => b.id === "hero_banner");
+            const discRow = bannerRows.find((b) => b.id === "discount_banner");
+            if (heroRow) setHeroBanner(heroRow);
+            if (discRow) setDiscountBanner(discRow);
+          }
+
+          const { data: reviewRows } = await supabase
+            .from("product_reviews")
+            .select(
+              "id, product_id, customer_id, rating, comment, created_at, customer_profiles(full_name, email, phone)"
+            )
+            .order("created_at", { ascending: false });
+
+          if (Array.isArray(reviewRows) && reviewRows.length > 0) {
+            const mapped: ProductReview[] = reviewRows.map((r: any) => ({
+              id: r.id,
+              product_id: r.product_id,
+              customer_id: r.customer_id,
+              customer_name: r.customer_profiles?.full_name || "Customer",
+              customer_email: r.customer_profiles?.email || "",
+              customer_phone: r.customer_profiles?.phone || "",
+              rating: r.rating,
+              comment: r.comment || "",
+              created_at: r.created_at,
+            }));
+            setReviews(mapped);
+            localStorage.setItem("ibro_product_reviews", JSON.stringify(mapped));
           }
         }
       } catch {
@@ -67,12 +256,46 @@ export default function Home() {
     loadStoreData();
   }, []);
 
-  // Apply dynamic Website Editor colors & fonts
+  // Sync dynamic banners when settings change (from Admin Website Editor)
+  useEffect(() => {
+    const sAny = settings as any;
+    const isHeroVideo =
+      sAny.heroMediaType === "video" ||
+      /\.(mp4|webm|ogg)(\?|$)/i.test(settings.heroBannerUrl || "");
+
+    setHeroBanner((prev) => ({
+      ...prev,
+      media_type: isHeroVideo ? "video" : "image",
+      media_url: settings.heroBannerUrl || prev.media_url,
+      subtitle: settings.heroBadge || prev.subtitle,
+      title: `${settings.heroTitleLine1 || ""} ${
+        settings.heroTitleItalic || ""
+      }`.trim() || prev.title,
+      description: settings.heroDescription || prev.description,
+      is_active: sAny.showHeroBanner !== false,
+    }));
+
+    if (sAny.discountBannerUrl || typeof sAny.showDiscountBanner === "boolean") {
+      setDiscountBanner((prev) => ({
+        ...prev,
+        media_url: sAny.discountBannerUrl || prev.media_url,
+        title: sAny.discountBannerTitle || prev.title,
+        subtitle: sAny.discountBannerSubtitle || prev.subtitle,
+        description: sAny.discountBannerDescription || prev.description,
+        is_active:
+          typeof sAny.showDiscountBanner === "boolean"
+            ? sAny.showDiscountBanner
+            : prev.is_active,
+      }));
+    }
+  }, [settings]);
+
+  // Apply dynamic Website Editor colors & fonts + Lumière warm palette defaults
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty("--primary", settings.primaryColor || "#203746");
-    root.style.setProperty("--accent-bg", settings.accentBgColor || "#dcebf0");
-    root.style.setProperty("--page-bg", settings.pageBgColor || "#fbfcfa");
+    root.style.setProperty("--primary", settings.primaryColor || "#9E6B6B");
+    root.style.setProperty("--accent-bg", settings.accentBgColor || "#F5ECEA");
+    root.style.setProperty("--page-bg", settings.pageBgColor || "#FCF9F7");
 
     if (settings.fontFamily === "Hind Siliguri + Playfair Display") {
       root.style.setProperty("--font-body", "'Hind Siliguri', sans-serif");
@@ -89,7 +312,9 @@ export default function Home() {
   const activeProducts = products.filter((p) => p.active);
   const shown = activeProducts.filter(
     (p) =>
-      (filter === "All" || p.gender === filter) &&
+      (filter === "All" ||
+        p.gender === filter ||
+        p.category.toLowerCase().includes(filter.toLowerCase())) &&
       (p.name.toLowerCase().includes(search.toLowerCase()) ||
         p.category.toLowerCase().includes(search.toLowerCase()) ||
         p.sku.toLowerCase().includes(search.toLowerCase()))
@@ -104,12 +329,38 @@ export default function Home() {
     );
   };
 
+  const toggleWishlist = (productId: string) => {
+    setWishlist((prev) => {
+      const next = prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId];
+      localStorage.setItem("ibro_wishlist", JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const getProductRatingStats = useMemo(() => {
+    return (productId: string) => {
+      const pReviews = reviews.filter((r) => r.product_id === productId);
+      if (pReviews.length === 0) return { avg: 4.9, count: 0, list: [] };
+      const sum = pReviews.reduce((acc, item) => acc + Number(item.rating || 5), 0);
+      return {
+        avg: Number((sum / pReviews.length).toFixed(1)),
+        count: pReviews.length,
+        list: pReviews,
+      };
+    };
+  }, [reviews]);
+
   const addToBag = (p: ProductItem) => {
     if (p.stock <= 0) return;
     const sel = getProductSelection(p);
     setCart((prev) => {
       const idx = prev.findIndex(
-        (item) => item.productId === p.id && item.size === sel.size && item.color === sel.color
+        (item) =>
+          item.productId === p.id &&
+          item.size === sel.size &&
+          item.color === sel.color
       );
       if (idx > -1) {
         const updated = [...prev];
@@ -142,7 +393,240 @@ export default function Home() {
     });
   };
 
-  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  // Customer Register / Login / Profile Update
+  const saveCustomerToStore = async (profile: CustomerProfile) => {
+    const existing: CustomerProfile[] = JSON.parse(
+      localStorage.getItem("ibro_customers") || "[]"
+    );
+    const idx = existing.findIndex(
+      (c) =>
+        c.id === profile.id ||
+        c.email.toLowerCase() === profile.email.toLowerCase() ||
+        c.phone === profile.phone
+    );
+    if (idx > -1) {
+      existing[idx] = { ...existing[idx], ...profile };
+    } else {
+      existing.unshift(profile);
+    }
+    localStorage.setItem("ibro_customers", JSON.stringify(existing));
+    localStorage.setItem("ibro_active_customer", JSON.stringify(profile));
+
+    const supabase = await getSupabase();
+    if (supabase) {
+      await supabase.from("customer_profiles").upsert(
+        {
+          id: profile.id,
+          full_name: profile.full_name,
+          email: profile.email,
+          phone: profile.phone,
+          password_text: profile.password_text,
+          avatar_url: profile.avatar_url || null,
+        },
+        { onConflict: "email" }
+      );
+    }
+  };
+
+  const handleCustomerRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+    setAuthMessage("");
+
+    if (
+      !regName.trim() ||
+      !regEmail.trim() ||
+      !regPhone.trim() ||
+      !regPassword.trim()
+    ) {
+      setAuthError("নাম, ইমেইল, ফোন নাম্বার এবং পাসওয়ার্ড দিন।");
+      return;
+    }
+
+    const newProfile: CustomerProfile = {
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `cust-${Date.now()}`,
+      full_name: regName.trim(),
+      email: regEmail.trim().toLowerCase(),
+      phone: regPhone.trim(),
+      password_text: regPassword,
+      avatar_url: "",
+    };
+
+    await saveCustomerToStore(newProfile);
+    setCurrentUser(newProfile);
+    setEditName(newProfile.full_name);
+    setEditAvatarUrl("");
+    setCustomerName(newProfile.full_name);
+    setPhone(newProfile.phone);
+    setAuthMessage("প্রোফাইল সফলভাবে তৈরি হয়েছে!");
+    setRegName("");
+    setRegEmail("");
+    setRegPhone("");
+    setRegPassword("");
+  };
+
+  const handleCustomerLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+    setAuthMessage("");
+
+    const idVal = authIdentifier.trim().toLowerCase();
+    const existing: CustomerProfile[] = JSON.parse(
+      localStorage.getItem("ibro_customers") || "[]"
+    );
+
+    let matched = existing.find(
+      (c) =>
+        (c.email.toLowerCase() === idVal || c.phone === authIdentifier.trim()) &&
+        c.password_text === authPassword
+    );
+
+    if (!matched) {
+      const supabase = await getSupabase();
+      if (supabase) {
+        const { data } = await supabase
+          .from("customer_profiles")
+          .select("*")
+          .or(`email.eq.${idVal},phone.eq.${authIdentifier.trim()}`)
+          .eq("password_text", authPassword)
+          .maybeSingle();
+        if (data) matched = data as CustomerProfile;
+      }
+    }
+
+    if (!matched) {
+      setAuthError("ইমেইল/ফোন নাম্বার অথবা পাসওয়ার্ড সঠিক নয়।");
+      return;
+    }
+
+    setCurrentUser(matched);
+    setEditName(matched.full_name);
+    setEditAvatarUrl(matched.avatar_url || "");
+    setCustomerName(matched.full_name);
+    setPhone(matched.phone);
+    localStorage.setItem("ibro_active_customer", JSON.stringify(matched));
+    setAuthMessage("লগইন সফল হয়েছে!");
+    setAuthIdentifier("");
+    setAuthPassword("");
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentUser) return;
+    setAuthError("");
+    setAuthMessage("");
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64Url = String(reader.result || "");
+      let finalUrl = base64Url;
+
+      const supabase = await getSupabase();
+      if (supabase) {
+        const ext = file.name.split(".").pop() || "jpg";
+        const filePath = `${currentUser.id}-${Date.now()}.${ext}`;
+        const { error } = await supabase.storage
+          .from("avatars")
+          .upload(filePath, file, { upsert: true });
+        if (!error) {
+          const { data: pub } = supabase.storage
+            .from("avatars")
+            .getPublicUrl(filePath);
+          if (pub?.publicUrl) finalUrl = pub.publicUrl;
+        }
+      }
+
+      const updated: CustomerProfile = { ...currentUser, avatar_url: finalUrl };
+      setCurrentUser(updated);
+      setEditAvatarUrl(finalUrl);
+      await saveCustomerToStore(updated);
+      setAuthMessage("প্রোফাইল পিকচার আপডেট হয়েছে!");
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleProfileSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    setAuthError("");
+    setAuthMessage("");
+
+    const updated: CustomerProfile = {
+      ...currentUser,
+      full_name: editName.trim() || currentUser.full_name,
+      avatar_url: editAvatarUrl || currentUser.avatar_url,
+    };
+
+    await saveCustomerToStore(updated);
+    setCurrentUser(updated);
+    setCustomerName(updated.full_name);
+    setAuthMessage("প্রোফাইলের তথ্য সেভ হয়েছে!");
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    localStorage.removeItem("ibro_active_customer");
+    setAuthMessage("লগআউট সম্পন্ন হয়েছে।");
+  };
+
+  // Submit Rating & Comment (linked to customer email & phone)
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewModalProduct) return;
+    setReviewMessage("");
+
+    if (!currentUser) {
+      setReviewMessage(
+        "রেটিং বা কমেন্ট দিতে অনুগ্রহ করে আগে প্রোফাইল আইকনে ক্লিক করে লগইন বা রেজিস্টার করুন।"
+      );
+      return;
+    }
+
+    const newReview: ProductReview = {
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `rev-${Date.now()}`,
+      product_id: reviewModalProduct.id,
+      customer_id: currentUser.id,
+      customer_name: currentUser.full_name,
+      customer_email: currentUser.email,
+      customer_phone: currentUser.phone,
+      rating: ratingInput,
+      comment: commentInput.trim(),
+      created_at: new Date().toISOString(),
+    };
+
+    const updatedReviews = [newReview, ...reviews];
+    setReviews(updatedReviews);
+    localStorage.setItem(
+      "ibro_product_reviews",
+      JSON.stringify(updatedReviews)
+    );
+
+    const supabase = await getSupabase();
+    if (supabase) {
+      await supabase.from("product_reviews").insert({
+        id: newReview.id,
+        product_id: newReview.product_id,
+        customer_id: newReview.customer_id,
+        rating: newReview.rating,
+        comment: newReview.comment,
+      });
+    }
+
+    setCommentInput("");
+    setRatingInput(5);
+    setReviewMessage("আপনার রেটিং ও কমেন্ট সফলভাবে যুক্ত হয়েছে!");
+  };
+
+  const subtotal = cart.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
   const deliveryFee =
     cart.length === 0
       ? 0
@@ -150,7 +634,10 @@ export default function Home() {
       ? Number(settings.deliveryFeeInsideDhaka)
       : Number(settings.deliveryFeeOutsideDhaka);
   const grandTotal = subtotal + deliveryFee;
-  const requiredAdvance = Math.min(Number(settings.advancePaymentAmount || 150), grandTotal);
+  const requiredAdvance = Math.min(
+    Number(settings.advancePaymentAmount || 150),
+    grandTotal
+  );
 
   const getMerchantNumber = () => {
     if (paymentMethod === "bKash") return settings.bkashNumber;
@@ -170,7 +657,9 @@ export default function Home() {
       return;
     }
     if (!senderNumber.trim() || !transactionId.trim()) {
-      setOrderError("অর্ডার সম্পন্ন করতে যে নম্বর থেকে টাকা পাঠিয়েছেন এবং Transaction ID অবশ্যই দিতে হবে।");
+      setOrderError(
+        "অর্ডার সম্পন্ন করতে যে নম্বর থেকে টাকা পাঠিয়েছেন এবং Transaction ID অবশ্যই দিতে হবে।"
+      );
       return;
     }
 
@@ -178,6 +667,8 @@ export default function Home() {
     const payload = {
       customer_name: customerName.trim(),
       phone: phone.trim(),
+      customer_email: currentUser?.email || "",
+      customer_id: currentUser?.id || null,
       delivery_address: address.trim(),
       items: cart,
       subtotal,
@@ -200,9 +691,13 @@ export default function Home() {
         throw new Error(data.error || "অর্ডার সাবমিট করতে সমস্যা হয়েছে।");
       }
 
-      // Also save locally so Admin Dashboard works seamlessly even before Supabase env vars are set
-      const existingOrders = JSON.parse(localStorage.getItem("ibro_store_orders") || "[]");
-      localStorage.setItem("ibro_store_orders", JSON.stringify([data.order, ...existingOrders]));
+      const existingOrders = JSON.parse(
+        localStorage.getItem("ibro_store_orders") || "[]"
+      );
+      localStorage.setItem(
+        "ibro_store_orders",
+        JSON.stringify([data.order, ...existingOrders])
+      );
 
       setOrderSuccess({
         orderNumber: data.order.order_number,
@@ -220,170 +715,547 @@ export default function Home() {
   };
 
   const totalBagCount = cart.reduce((acc, item) => acc + item.quantity, 0);
-  const cleanWhatsapp = (settings.whatsappNumber || "8801700000000").replace(/[^0-9]/g, "");
+  const cleanWhatsapp = (settings.whatsappNumber || "8801700000000").replace(
+    /[^0-9]/g,
+    ""
+  );
+
+  const colorDotMap: Record<string, string> = {
+    Black: "#1E1E1E",
+    White: "#F4F4F4",
+    Navy: "#1D3557",
+    Blue: "#3B6E8C",
+    Red: "#B84A4A",
+    Pink: "#D49A9A",
+    Beige: "#D8C7B8",
+    Brown: "#6E4F3A",
+    Green: "#3A6B5C",
+    Grey: "#8E9299",
+  };
 
   return (
-    <main>
-      <header>
-        <a className="logo" href="#">
-          {settings.logoUrl ? (
-            <img src={settings.logoUrl} alt={settings.siteName} />
-          ) : null}
-          <span>
-            {settings.siteName} <small>{settings.siteSubName}</small>
-          </span>
-        </a>
-        <nav>
-          <a href="#shop" onClick={() => setFilter("All")}>Shop</a>
-          <a href="#shop" onClick={() => setFilter("Men")}>Men</a>
-          <a href="#shop" onClick={() => setFilter("Women")}>Women</a>
-          <a href="/admin">Admin</a>
-        </nav>
-        <button className="bag-btn" onClick={() => setCheckoutOpen(true)}>
-          Bag ({totalBagCount})
-        </button>
-      </header>
-
-      <section className="hero">
-        <div>
-          <small>{settings.heroBadge}</small>
-          <h1>
-            {settings.heroTitleLine1}
-            <br />
-            <i>{settings.heroTitleItalic}</i>
-          </h1>
-          <p>{settings.heroDescription}</p>
-          <a className="button" href="#shop">
-            Explore collection →
-          </a>
-        </div>
-        <img src={settings.heroBannerUrl} alt="Fashion editorial" />
-      </section>
-
-      {settings.showTrustBar && (
-        <section className="trust">
+    <main className="min-h-screen bg-[#FCF9F7] text-[#26211F]">
+      {/* Top Announcement Strip (3rd Image Style) */}
+      <div className="w-full bg-[#F6EFEA] border-b border-[#ECE2DA] py-2 px-4 text-[11px] md:text-xs text-[#5B504A]">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <span>✦ Reliable delivery across Bangladesh</span>
           <span>✦ Verified Advance Payment Protection</span>
-          <span>✦ Customer care</span>
+          <span>✦ Customer care & 24/7 support</span>
+        </div>
+      </div>
+
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-[#FCF9F7]/95 backdrop-blur border-b border-[#EFE6DF]">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
+          <a className="logo flex items-center gap-2.5 shrink-0" href="#">
+            {settings.logoUrl ? (
+              <img
+                src={settings.logoUrl}
+                alt={settings.siteName}
+                className="h-9 w-9 rounded-full object-cover border border-[#E5D8CE]"
+              />
+            ) : (
+              <span className="h-8 w-8 rounded-full bg-[#F3E5E3] text-[#9E6B6B] flex items-center justify-center font-serif text-base">
+                ♡
+              </span>
+            )}
+            <span className="font-serif text-xl tracking-tight text-[#26211F]">
+              {settings.siteName}{" "}
+              <small className="block text-[10px] tracking-[0.18em] uppercase font-sans text-[#7E7068]">
+                {settings.siteSubName}
+              </small>
+            </span>
+          </a>
+
+          <nav className="hidden md:flex items-center gap-7 text-sm text-[#4B413C]">
+            <a
+              href="#shop"
+              onClick={() => setFilter("All")}
+              className="hover:text-[#9E6B6B] transition"
+            >
+              Shop
+            </a>
+            <a
+              href="#shop"
+              onClick={() => setFilter("Men")}
+              className="hover:text-[#9E6B6B] transition"
+            >
+              Men
+            </a>
+            <a
+              href="#shop"
+              onClick={() => setFilter("Women")}
+              className="hover:text-[#9E6B6B] transition"
+            >
+              Women
+            </a>
+            {discountBanner.is_active && (
+              <a
+                href="#special-offer"
+                className="hover:text-[#9E6B6B] transition"
+              >
+                Offers
+              </a>
+            )}
+            <a
+              href="/admin"
+              className="hover:text-[#9E6B6B] transition font-medium"
+            >
+              Admin
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowSearchBar((prev) => !prev)}
+              aria-label="Search"
+              className="p-2 rounded-full hover:bg-[#F3EAE4] text-[#3A322E] transition cursor-pointer"
+            >
+              🔍
+            </button>
+
+            {/* Customer Profile Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError("");
+                setAuthMessage("");
+                setProfileModalOpen(true);
+              }}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[#E5D8CE] bg-white hover:bg-[#F7EFEA] text-xs font-medium text-[#26211F] transition cursor-pointer"
+            >
+              {currentUser?.avatar_url ? (
+                <img
+                  src={currentUser.avatar_url}
+                  alt={currentUser.full_name}
+                  className="w-6 h-6 rounded-full object-cover"
+                />
+              ) : (
+                <span>👤</span>
+              )}
+              <span className="max-w-[90px] truncate">
+                {currentUser ? currentUser.full_name : "Account"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="bag-btn px-4 py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold tracking-wide transition cursor-pointer"
+              onClick={() => setCheckoutOpen(true)}
+            >
+              Bag ({totalBagCount})
+            </button>
+          </div>
+        </div>
+
+        {/* Expandable Search Bar */}
+        {showSearchBar && (
+          <div className="border-t border-[#EFE6DF] bg-[#FCF9F7] px-4 md:px-8 py-3">
+            <div className="max-w-3xl mx-auto flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="Search products, category or SKU..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full px-4 py-2 rounded-full border border-[#DFD1C7] bg-white text-sm focus:outline-none focus:border-[#9E6B6B]"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="text-xs text-[#7E7068] hover:text-[#26211F] px-2 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Dynamic Hero Banner (Supports Both Image & Animated Video) */}
+      {heroBanner.is_active && (
+        <section className="hero relative w-full min-h-[460px] md:min-h-[580px] flex items-center overflow-hidden bg-[#EFE6DF]">
+          {heroBanner.media_type === "video" ? (
+            <video
+              key={heroBanner.media_url}
+              src={heroBanner.media_url}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          ) : (
+            <img
+              src={heroBanner.media_url}
+              alt={heroBanner.title || "Hero banner"}
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+          )}
+
+          {/* Soft Readability Gradient */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#FCF9F7]/95 via-[#FCF9F7]/75 to-transparent" />
+
+          <div className="relative z-10 max-w-7xl mx-auto w-full px-6 md:px-10 py-14">
+            <div className="max-w-xl">
+              <small className="block text-[11px] uppercase tracking-[0.22em] text-[#8A6A62] font-semibold">
+                {heroBanner.subtitle || settings.heroBadge || "NEW COLLECTION"}
+              </small>
+              <h1 className="mt-3 font-serif text-4xl sm:text-5xl md:text-6xl text-[#26211F] leading-[1.12]">
+                {settings.heroTitleLine1}{" "}
+                <i className="italic font-normal text-[#9E6B6B]">
+                  {settings.heroTitleItalic}
+                </i>
+              </h1>
+              <p className="mt-4 text-sm md:text-base text-[#594E48] leading-relaxed max-w-md">
+                {heroBanner.description || settings.heroDescription}
+              </p>
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <a
+                  className="button inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-sm font-medium transition shadow-sm"
+                  href={heroBanner.button_link || "#shop"}
+                >
+                  {heroBanner.button_text || "Shop Now"} →
+                </a>
+              </div>
+            </div>
+          </div>
         </section>
       )}
 
-      <section id="shop" className="shop">
-        <small>CURATED FOR YOU</small>
-        <h2>
-          Find your <i>favorite.</i>
-        </h2>
-        <div className="tools">
-          <div>
-            {["All", "Women", "Men"].map((x) => (
-              <button
-                className={filter === x ? "active" : ""}
-                onClick={() => setFilter(x)}
-                key={x}
-              >
-                {x}
-              </button>
-            ))}
+      {/* Trust Strip (Preserved) */}
+      {settings.showTrustBar && (
+        <section className="trust border-y border-[#EFE6DF] bg-[#F8F3EF] py-3.5 px-4 text-xs text-[#594E48]">
+          <div className="max-w-7xl mx-auto flex flex-wrap justify-around gap-4 text-center">
+            <span>✦ Reliable delivery across Bangladesh</span>
+            <span>✦ Verified Advance Payment Protection</span>
+            <span>✦ Customer care</span>
           </div>
-          <input
-            placeholder="Search products or SKU"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        </section>
+      )}
+
+      {/* Category Circles Row (3rd Image Style) */}
+      <section className="max-w-7xl mx-auto px-4 md:px-8 pt-12 pb-4">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
+          {DEFAULT_CATEGORIES.map((cat) => (
+            <button
+              type="button"
+              key={cat.name}
+              onClick={() => {
+                setFilter(cat.filterKey);
+                document
+                  .getElementById("shop")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="group flex flex-col items-center gap-2 cursor-pointer"
+            >
+              <div className="w-16 h-16 md:w-20 md:h-20 rounded-full bg-[#F5EAE7] group-hover:bg-[#EAD8D3] border border-[#EBDAD5] flex items-center justify-center text-[#7E5757] transition">
+                <span className="text-lg font-serif">
+                  {cat.name.slice(0, 1)}
+                </span>
+              </div>
+              <span className="text-xs md:text-sm font-medium text-[#2E2724] group-hover:text-[#9E6B6B]">
+                {cat.name}
+              </span>
+              <span className="text-[11px] text-[#8C7D74]">Shop Now →</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Shop / Best Sellers Grid (3rd Image Card Style + All Original Logic) */}
+      <section id="shop" className="shop max-w-7xl mx-auto px-4 md:px-8 py-12">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+          <div>
+            <small className="text-[11px] uppercase tracking-[0.2em] text-[#8A6A62] font-semibold">
+              CURATED FOR YOU · BEST SELLERS
+            </small>
+            <h2 className="mt-1 font-serif text-3xl md:text-4xl text-[#26211F]">
+              Most Loved <i className="italic font-normal">Styles.</i>
+            </h2>
+          </div>
+
+          <div className="tools flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              {["All", "Women", "Men"].map((x) => (
+                <button
+                  type="button"
+                  className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer ${
+                    filter === x
+                      ? "active bg-[#9E6B6B] text-white"
+                      : "bg-[#F4ECE7] text-[#4B413C] hover:bg-[#EAE0D9]"
+                  }`}
+                  onClick={() => setFilter(x)}
+                  key={x}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+            <input
+              placeholder="Search products or SKU"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="px-4 py-1.5 rounded-full border border-[#DFD1C7] bg-white text-xs w-52 focus:outline-none focus:border-[#9E6B6B]"
+            />
+          </div>
         </div>
 
-        <div className="grid">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {shown.map((p) => {
             const sel = getProductSelection(p);
             const isOut = p.stock <= 0;
+            const isWished = wishlist.includes(p.id);
+            const stats = getProductRatingStats(p.id);
+            const discountPct =
+              p.compare_at_price && p.compare_at_price > p.price
+                ? Math.round(
+                    ((p.compare_at_price - p.price) / p.compare_at_price) * 100
+                  )
+                : null;
+
             return (
-              <article key={p.id}>
-                <img
-                  src={p.image_urls?.[0] || "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700"}
-                  alt={p.name}
-                />
-                <small>
-                  {p.gender} · {p.category} · <span style={{ opacity: 0.75 }}>{p.sku}</span>
-                </small>
-                <h3>{p.name}</h3>
+              <article
+                key={p.id}
+                className="group bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between transition hover:shadow-md"
+              >
                 <div>
-                  <b>৳{Number(p.price).toLocaleString("en-BD")}</b>
-                  {p.compare_at_price && p.compare_at_price > p.price ? (
-                    <span className="compare-price">
-                      ৳{Number(p.compare_at_price).toLocaleString("en-BD")}
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* Size & Color Selector */}
-                <div className="variant-pills">
-                  {(p.sizes || []).map((sz) => (
+                  {/* Image + Discount Badge + Wishlist Heart */}
+                  <div className="relative aspect-[3/4] bg-[#F7F2EE] overflow-hidden">
+                    <img
+                      src={
+                        p.image_urls?.[0] ||
+                        "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700"
+                      }
+                      alt={p.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                    />
+                    {discountPct && (
+                      <span className="absolute top-3 left-3 bg-[#9E6B6B] text-white text-[11px] font-semibold px-2.5 py-1 rounded-full">
+                        -{discountPct}%
+                      </span>
+                    )}
                     <button
                       type="button"
-                      key={sz}
-                      className={`variant-pill ${sel.size === sz ? "selected" : ""}`}
-                      onClick={() =>
-                        setSelectedVariants((prev) => ({
-                          ...prev,
-                          [p.id]: { ...sel, size: sz },
-                        }))
-                      }
+                      onClick={() => toggleWishlist(p.id)}
+                      aria-label="Wishlist"
+                      className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-sm shadow-sm cursor-pointer"
                     >
-                      {sz}
+                      {isWished ? "❤️" : "🤍"}
                     </button>
-                  ))}
-                  {(p.colors || []).map((clr) => (
+                  </div>
+
+                  {/* Card Body */}
+                  <div className="p-4">
+                    <small className="block text-[11px] text-[#8C7D74]">
+                      {p.gender} · {p.category} ·{" "}
+                      <span className="opacity-80">{p.sku}</span>
+                    </small>
+                    <h3 className="mt-1 font-serif text-base font-medium text-[#26211F] line-clamp-1">
+                      {p.name}
+                    </h3>
+
+                    {/* Price Row */}
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <b className="text-sm font-bold text-[#26211F]">
+                        ৳{Number(p.price).toLocaleString("en-BD")}
+                      </b>
+                      {p.compare_at_price && p.compare_at_price > p.price ? (
+                        <span className="compare-price text-xs text-[#9C8E85] line-through">
+                          ৳{Number(p.compare_at_price).toLocaleString("en-BD")}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {/* Star Rating & Reviews Trigger */}
                     <button
                       type="button"
-                      key={clr}
-                      className={`variant-pill ${sel.color === clr ? "selected" : ""}`}
-                      onClick={() =>
-                        setSelectedVariants((prev) => ({
-                          ...prev,
-                          [p.id]: { ...sel, color: clr },
-                        }))
-                      }
+                      onClick={() => {
+                        setReviewModalProduct(p);
+                        setReviewMessage("");
+                      }}
+                      className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
                     >
-                      {clr}
+                      <span className="text-[#D49B35]">
+                        {"★".repeat(Math.round(stats.avg))}
+                        {"☆".repeat(5 - Math.round(stats.avg))}
+                      </span>
+                      <span>
+                        ({stats.count > 0 ? `${stats.avg} · ${stats.count}` : "Rate & Review"})
+                      </span>
                     </button>
-                  ))}
+
+                    {/* Color Swatch Dots */}
+                    {p.colors && p.colors.length > 0 && (
+                      <div className="mt-2.5 flex items-center gap-1.5">
+                        {p.colors.map((clr) => (
+                          <button
+                            type="button"
+                            key={clr}
+                            title={clr}
+                            onClick={() =>
+                              setSelectedVariants((prev) => ({
+                                ...prev,
+                                [p.id]: { ...sel, color: clr },
+                              }))
+                            }
+                            className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${
+                              sel.color === clr
+                                ? "ring-2 ring-offset-1 ring-[#9E6B6B]"
+                                : "border-[#D5C9C0]"
+                            }`}
+                            style={{
+                              backgroundColor: colorDotMap[clr] || "#C8B8AD",
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Size & Variant Pills (Preserved) */}
+                    <div className="variant-pills mt-3 flex flex-wrap gap-1.5">
+                      {(p.sizes || []).map((sz) => (
+                        <button
+                          type="button"
+                          key={sz}
+                          className={`variant-pill px-2.5 py-1 rounded-md text-[11px] border transition cursor-pointer ${
+                            sel.size === sz
+                              ? "selected bg-[#26211F] text-white border-[#26211F]"
+                              : "bg-[#FAF6F3] text-[#4B413C] border-[#E6DBD3]"
+                          }`}
+                          onClick={() =>
+                            setSelectedVariants((prev) => ({
+                              ...prev,
+                              [p.id]: { ...sel, size: sz },
+                            }))
+                          }
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
-                <button
-                  disabled={isOut}
-                  style={{ opacity: isOut ? 0.5 : 1 }}
-                  onClick={() => addToBag(p)}
-                >
-                  {isOut ? "Out of Stock" : "Add to bag +"}
-                </button>
+                <div className="px-4 pb-4">
+                  <button
+                    type="button"
+                    disabled={isOut}
+                    onClick={() => addToBag(p)}
+                    className={`w-full py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                      isOut
+                        ? "bg-gray-200 text-gray-500 opacity-60 cursor-not-allowed"
+                        : "bg-[#F5EAE7] hover:bg-[#9E6B6B] text-[#26211F] hover:text-white"
+                    }`}
+                  >
+                    {isOut ? "Out of Stock" : "Add to bag +"}
+                  </button>
+                </div>
               </article>
             );
           })}
         </div>
       </section>
 
-      {settings.showStorySection && (
-        <section className="story">
-          <small>{settings.storyBadge}</small>
-          <h2>
-            {settings.storyTitleLine1} <i>{settings.storyTitleItalic}</i>
-          </h2>
-          <p>{settings.storyDescription}</p>
+      {/* Dynamic Special Offer / Discount Banner (Editable & Removable from Admin) */}
+      {discountBanner.is_active && (
+        <section
+          id="special-offer"
+          className="max-w-7xl mx-auto px-4 md:px-8 pb-12"
+        >
+          <div className="rounded-3xl overflow-hidden bg-[#F5ECE8] border border-[#EADAD3] grid grid-cols-1 md:grid-cols-2 items-center">
+            <div className="p-8 md:p-12">
+              <span className="text-[11px] uppercase tracking-[0.22em] text-[#9E6B6B] font-semibold">
+                {discountBanner.subtitle || "SPECIAL OFFER"}
+              </span>
+              <h2 className="mt-2 font-serif text-3xl md:text-5xl text-[#26211F]">
+                {discountBanner.title || "Up to 50% Off"}
+              </h2>
+              <p className="mt-3 text-sm text-[#594E48] leading-relaxed">
+                {discountBanner.description}
+              </p>
+              <a
+                href={discountBanner.button_link || "#shop"}
+                className="mt-6 inline-flex items-center gap-2 px-7 py-3 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition"
+              >
+                {discountBanner.button_text || "Shop Sale"} →
+              </a>
+            </div>
+            <div className="h-64 md:h-80 w-full overflow-hidden">
+              <img
+                src={discountBanner.media_url}
+                alt={discountBanner.title || "Special Offer"}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </div>
         </section>
       )}
 
-      <footer>
-        <b>
-          {settings.siteName} {settings.siteSubName}
-        </b>
-        <p>{settings.footerTagline}</p>
-        <p>About · Contact · Privacy · Shipping · Returns</p>
-        <small>© 2026 {settings.siteName} {settings.siteSubName}</small>
+      {/* Story Section (Preserved) */}
+      {settings.showStorySection && (
+        <section className="story bg-[#F5F0EC] border-t border-[#EAE0D8] py-14 px-6 text-center">
+          <div className="max-w-2xl mx-auto">
+            <small className="text-[11px] uppercase tracking-[0.2em] text-[#8A6A62] font-semibold">
+              {settings.storyBadge}
+            </small>
+            <h2 className="mt-2 font-serif text-3xl md:text-4xl text-[#26211F]">
+              {settings.storyTitleLine1}{" "}
+              <i className="italic font-normal">{settings.storyTitleItalic}</i>
+            </h2>
+            <p className="mt-3 text-sm text-[#594E48] leading-relaxed">
+              {settings.storyDescription}
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* Footer + Bottom Features Strip */}
+      <footer className="bg-[#FCF9F7] border-t border-[#EFE6DF] pt-10 pb-8 px-4 md:px-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-8 border-b border-[#EFE6DF] text-xs text-[#594E48]">
+            <div>
+              <strong className="block text-[#26211F]">
+                Reliable Bangladesh Delivery
+              </strong>
+              <span>Fast courier dispatch</span>
+            </div>
+            <div>
+              <strong className="block text-[#26211F]">Secure Advance</strong>
+              <span>Verified mobile banking</span>
+            </div>
+            <div>
+              <strong className="block text-[#26211F]">Easy Exchange</strong>
+              <span>Size & fit assistance</span>
+            </div>
+            <div>
+              <strong className="block text-[#26211F]">24/7 Support</strong>
+              <span>Direct WhatsApp & phone</span>
+            </div>
+          </div>
+
+          <div className="pt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#6E6058]">
+            <div>
+              <b className="text-sm text-[#26211F] block">
+                {settings.siteName} {settings.siteSubName}
+              </b>
+              <p className="mt-1">{settings.footerTagline}</p>
+            </div>
+            <div className="text-left sm:text-right">
+              <p>About · Contact · Privacy · Shipping · Returns</p>
+              <small className="block mt-1 opacity-75">
+                © 2026 {settings.siteName} {settings.siteSubName}
+              </small>
+            </div>
+          </div>
+        </div>
       </footer>
 
       {/* WhatsApp Direct Contact Floating Button */}
       <a
-        className="whatsapp-float"
+        className="whatsapp-float fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB958] text-white text-xs font-semibold shadow-lg transition"
         href={`https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(
           `আসসালামু আলাইকুম ${settings.siteName} ${settings.siteSubName}, আমি একটি অর্ডার সম্পর্কে জানতে চাই।`
         )}`}
@@ -393,35 +1265,427 @@ export default function Home() {
         💬 WhatsApp Support
       </a>
 
-      {/* Advance Payment Checkout Drawer */}
+      {/* Customer Profile / Login / Register Modal */}
+      {profileModalOpen && (
+        <div
+          className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setProfileModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#EFE6DF]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3">
+              <h2 className="font-serif text-xl text-[#26211F]">
+                {currentUser ? "Customer Profile" : "Customer Account"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setProfileModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-[#F5EFEA] text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {currentUser ? (
+              <form onSubmit={handleProfileSave} className="mt-4 space-y-4">
+                <div className="flex items-center gap-4">
+                  <img
+                    src={
+                      editAvatarUrl ||
+                      currentUser.avatar_url ||
+                      "https://ui-avatars.com/api/?name=" +
+                        encodeURIComponent(currentUser.full_name)
+                    }
+                    alt={currentUser.full_name}
+                    className="w-16 h-16 rounded-full object-cover border border-[#E5D8CE]"
+                  />
+                  <div>
+                    <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                      প্রোফাইল পিকচার পরিবর্তন করুন
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarUpload}
+                      className="text-xs text-[#6E6058]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#4B413C] mb-1">
+                    প্রোফাইলের নাম (Change Name)
+                  </label>
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                  />
+                </div>
+
+                <div className="bg-[#FAF6F3] p-3 rounded-xl text-xs text-[#594E48] space-y-1">
+                  <div>
+                    <strong>Email:</strong> {currentUser.email}
+                  </div>
+                  <div>
+                    <strong>Phone:</strong> {currentUser.phone}
+                  </div>
+                </div>
+
+                {authMessage && (
+                  <p className="text-xs text-emerald-700 font-medium">
+                    {authMessage}
+                  </p>
+                )}
+                {authError && (
+                  <p className="text-xs text-red-600 font-medium">{authError}</p>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-2">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Save Profile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="px-4 py-2.5 rounded-full border border-[#DFD1C7] text-xs text-[#594E48] hover:bg-[#FAF6F3] cursor-pointer"
+                  >
+                    Logout
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="mt-4">
+                <div className="flex gap-2 mb-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("login");
+                      setAuthError("");
+                      setAuthMessage("");
+                    }}
+                    className={`flex-1 py-2 rounded-full text-xs font-semibold cursor-pointer ${
+                      authMode === "login"
+                        ? "bg-[#9E6B6B] text-white"
+                        : "bg-[#F5EFEA] text-[#4B413C]"
+                    }`}
+                  >
+                    Login
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("register");
+                      setAuthError("");
+                      setAuthMessage("");
+                    }}
+                    className={`flex-1 py-2 rounded-full text-xs font-semibold cursor-pointer ${
+                      authMode === "register"
+                        ? "bg-[#9E6B6B] text-white"
+                        : "bg-[#F5EFEA] text-[#4B413C]"
+                    }`}
+                  >
+                    Create Profile
+                  </button>
+                </div>
+
+                {authMode === "login" ? (
+                  <form onSubmit={handleCustomerLogin} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        Email বা Phone Number
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        placeholder="email@example.com অথবা 01XXXXXXXXX"
+                        value={authIdentifier}
+                        onChange={(e) => setAuthIdentifier(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        Password
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        placeholder="••••••••"
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                      />
+                    </div>
+                    {authError && (
+                      <p className="text-xs text-red-600">{authError}</p>
+                    )}
+                    {authMessage && (
+                      <p className="text-xs text-emerald-700">{authMessage}</p>
+                    )}
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Login to Profile
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleCustomerRegister} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        পূর্ণ নাম *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        placeholder="আপনার নাম"
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        Email *
+                      </label>
+                      <input
+                        required
+                        type="email"
+                        placeholder="name@example.com"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        Phone Number *
+                      </label>
+                      <input
+                        required
+                        type="tel"
+                        placeholder="01XXXXXXXXX"
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        Password *
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        placeholder="পাসওয়ার্ড দিন"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                      />
+                    </div>
+                    {authError && (
+                      <p className="text-xs text-red-600">{authError}</p>
+                    )}
+                    {authMessage && (
+                      <p className="text-xs text-emerald-700">{authMessage}</p>
+                    )}
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Create Customer Profile
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Product Rating & Review Modal (Linked to Customer ID / Email / Phone) */}
+      {reviewModalProduct && (
+        <div
+          className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setReviewModalProduct(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-[#EFE6DF] max-h-[88vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3">
+              <div>
+                <h3 className="font-serif text-lg text-[#26211F]">
+                  {reviewModalProduct.name}
+                </h3>
+                <p className="text-xs text-[#8C7D74]">
+                  Customer Ratings & Reviews
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewModalProduct(null)}
+                className="w-8 h-8 rounded-full bg-[#F5EFEA] text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleReviewSubmit} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  রেটিং সিলেক্ট করুন (1 to 5 Stars)
+                </label>
+                <div className="flex items-center gap-2">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      type="button"
+                      key={star}
+                      onClick={() => setRatingInput(star)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                        ratingInput >= star
+                          ? "bg-[#FDF3E2] border-[#E7C27D] text-[#B87B14]"
+                          : "bg-white border-[#E5D8CE] text-[#8C7D74]"
+                      }`}
+                    >
+                      {star} ★
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  আপনার কমেন্ট
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="প্রোডাক্টটির কোয়ালিটি বা ফিটিং সম্পর্কে লিখুন..."
+                  value={commentInput}
+                  onChange={(e) => setCommentInput(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                />
+              </div>
+
+              {reviewMessage && (
+                <p className="text-xs text-[#9E6B6B] font-medium">
+                  {reviewMessage}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+              >
+                Submit Rating & Comment
+              </button>
+            </form>
+
+            {/* Reviews List showing Customer Name, Email & Phone */}
+            <div className="mt-5 border-t border-[#EFE6DF] pt-4 space-y-3">
+              {getProductRatingStats(reviewModalProduct.id).list.length === 0 ? (
+                <p className="text-xs text-[#8C7D74]">
+                  এখনো কোনো রিভিউ দেওয়া হয়নি। আপনি প্রথম রিভিউ দিন!
+                </p>
+              ) : (
+                getProductRatingStats(reviewModalProduct.id).list.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-3 rounded-xl bg-[#FAF6F3] border border-[#EFE6DF] text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <strong className="text-[#26211F]">
+                        {rev.customer_name}
+                      </strong>
+                      <span className="text-[#D49B35] font-semibold">
+                        {"★".repeat(rev.rating)} ({rev.rating}/5)
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#7E7068]">
+                      {rev.customer_email} · {rev.customer_phone}
+                    </div>
+                    {rev.comment && (
+                      <p className="text-[#3E3530] pt-1">{rev.comment}</p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Advance Payment Checkout Drawer (Preserved) */}
       {checkoutOpen && (
-        <div className="modal-backdrop" onClick={() => setCheckoutOpen(false)}>
-          <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex justify-end"
+          onClick={() => setCheckoutOpen(false)}
+        >
+          <div
+            className="drawer-panel bg-white w-full max-w-md h-full overflow-y-auto p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e8eeee", paddingBottom: 14 }}>
-                <h2 style={{ margin: 0, fontSize: 20 }}>Shopping Bag & Checkout</h2>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  borderBottom: "1px solid #e8eeee",
+                  paddingBottom: 14,
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: 20 }}>
+                  Shopping Bag & Checkout
+                </h2>
                 <button
                   onClick={() => setCheckoutOpen(false)}
-                  style={{ border: 0, background: "#eef2f0", borderRadius: "50%", width: 32, height: 32, cursor: "pointer" }}
+                  style={{
+                    border: 0,
+                    background: "#eef2f0",
+                    borderRadius: "50%",
+                    width: 32,
+                    height: 32,
+                    cursor: "pointer",
+                  }}
                 >
                   ✕
                 </button>
               </div>
 
               {orderSuccess ? (
-                <div style={{ background: "#eef8f2", border: "1px solid #b6e2c8", padding: 20, borderRadius: 16, marginTop: 20 }}>
-                  <h3 style={{ margin: "0 0 8px", color: "#155724" }}>✅ অর্ডার সফলভাবে জমা হয়েছে!</h3>
+                <div
+                  style={{
+                    background: "#eef8f2",
+                    border: "1px solid #b6e2c8",
+                    padding: 20,
+                    borderRadius: 16,
+                    marginTop: 20,
+                  }}
+                >
+                  <h3 style={{ margin: "0 0 8px", color: "#155724" }}>
+                    ✅ অর্ডার সফলভাবে জমা হয়েছে!
+                  </h3>
                   <p style={{ fontSize: 13, margin: "6px 0" }}>
                     <strong>Order Number:</strong> {orderSuccess.orderNumber}
                   </p>
                   <p style={{ fontSize: 13, margin: "6px 0" }}>
-                    <strong>মোট বিল:</strong> ৳{orderSuccess.total} | <strong>অগ্রিম জমা:</strong> ৳{orderSuccess.advance}
+                    <strong>মোট বিল:</strong> ৳{orderSuccess.total} |{" "}
+                    <strong>অগ্রিম জমা:</strong> ৳{orderSuccess.advance}
                   </p>
                   <p style={{ fontSize: 12, color: "#4d6358", lineHeight: 1.6 }}>
-                    আমাদের Admin আপনার Transaction ID যাচাই করে শীঘ্রই অর্ডার Confirm করবেন।
+                    আমাদের Admin আপনার Transaction ID যাচাই করে শীঘ্রই অর্ডার
+                    Confirm করবেন।
                   </p>
                   <button
-                    className="button"
+                    className="button mt-3 px-5 py-2.5 rounded-full bg-[#9E6B6B] text-white text-xs font-semibold cursor-pointer"
                     onClick={() => {
                       setOrderSuccess(null);
                       setCheckoutOpen(false);
@@ -431,13 +1695,25 @@ export default function Home() {
                   </button>
                 </div>
               ) : cart.length === 0 ? (
-                <p style={{ color: "#718087", marginTop: 30, textAlign: "center" }}>
+                <p
+                  style={{
+                    color: "#718087",
+                    marginTop: 30,
+                    textAlign: "center",
+                  }}
+                >
                   আপনার ব্যাগ বর্তমানে খালি। শপ থেকে পছন্দের প্রোডাক্ট যোগ করুন।
                 </p>
               ) : (
                 <form onSubmit={handleOrderSubmit} style={{ marginTop: 16 }}>
                   {/* Cart Items List */}
-                  <div style={{ maxHeight: 180, overflowY: "auto", marginBottom: 14 }}>
+                  <div
+                    style={{
+                      maxHeight: 180,
+                      overflowY: "auto",
+                      marginBottom: 14,
+                    }}
+                  >
                     {cart.map((item, idx) => (
                       <div
                         key={`${item.productId}-${item.size}-${item.color}`}
@@ -453,74 +1729,152 @@ export default function Home() {
                         <div>
                           <strong>{item.name}</strong>
                           <div style={{ fontSize: 11, color: "#718087" }}>
-                            Size: {item.size} · Color: {item.color} · ৳{item.price}
+                            Size: {item.size} · Color: {item.color} · ৳
+                            {item.price}
                           </div>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <button type="button" onClick={() => updateQty(idx, -1)} style={{ border: "1px solid #ddd", background: "#fff", borderRadius: 6, width: 24, height: 24, cursor: "pointer" }}>-</button>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => updateQty(idx, -1)}
+                            style={{
+                              border: "1px solid #ddd",
+                              background: "#fff",
+                              borderRadius: 6,
+                              width: 24,
+                              height: 24,
+                              cursor: "pointer",
+                            }}
+                          >
+                            -
+                          </button>
                           <span>{item.quantity}</span>
-                          <button type="button" onClick={() => updateQty(idx, 1)} style={{ border: "1px solid #ddd", background: "#fff", borderRadius: 6, width: 24, height: 24, cursor: "pointer" }}>+</button>
+                          <button
+                            type="button"
+                            onClick={() => updateQty(idx, 1)}
+                            style={{
+                              border: "1px solid #ddd",
+                              background: "#fff",
+                              borderRadius: 6,
+                              width: 24,
+                              height: 24,
+                              cursor: "pointer",
+                            }}
+                          >
+                            +
+                          </button>
                         </div>
                       </div>
                     ))}
                   </div>
 
                   {/* Customer Info */}
-                  <div className="form-field">
-                    <label>কাস্টমারের নাম *</label>
+                  <div className="form-field mb-3">
+                    <label className="block text-xs font-medium mb-1">
+                      কাস্টমারের নাম *
+                    </label>
                     <input
                       required
                       placeholder="আপনার পূর্ণ নাম লিখুন"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
                     />
                   </div>
-                  <div className="form-field">
-                    <label>মোবাইল নম্বর *</label>
+                  <div className="form-field mb-3">
+                    <label className="block text-xs font-medium mb-1">
+                      মোবাইল নম্বর *
+                    </label>
                     <input
                       required
                       placeholder="01XXXXXXXXX"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
                     />
                   </div>
-                  <div className="form-field">
-                    <label>ডেলিভারি এলাকা *</label>
+                  <div className="form-field mb-3">
+                    <label className="block text-xs font-medium mb-1">
+                      ডেলিভারি এলাকা *
+                    </label>
                     <select
                       value={deliveryZone}
-                      onChange={(e) => setDeliveryZone(e.target.value as "inside" | "outside")}
+                      onChange={(e) =>
+                        setDeliveryZone(e.target.value as "inside" | "outside")
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
                     >
-                      <option value="inside">ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})</option>
-                      <option value="outside">ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})</option>
+                      <option value="inside">
+                        ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})
+                      </option>
+                      <option value="outside">
+                        ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})
+                      </option>
                     </select>
                   </div>
-                  <div className="form-field">
-                    <label>পূর্ণ ডেলিভারি ঠিকানা *</label>
+                  <div className="form-field mb-3">
+                    <label className="block text-xs font-medium mb-1">
+                      পূর্ণ ডেলিভারি ঠিকানা *
+                    </label>
                     <textarea
                       required
                       rows={2}
                       placeholder="বাসা নং, রোড, এলাকা, জেলা"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
                     />
                   </div>
 
                   {/* Advance Payment Box (No Cash on Delivery) */}
-                  <div className="advance-box">
-                    <strong style={{ color: "#8a5300", display: "block", marginBottom: 4 }}>
+                  <div
+                    className="advance-box"
+                    style={{
+                      background: "#FFF9EE",
+                      border: "1px solid #F2DCAA",
+                      padding: 14,
+                      borderRadius: 12,
+                      fontSize: 12,
+                      marginBottom: 14,
+                    }}
+                  >
+                    <strong
+                      style={{
+                        color: "#8a5300",
+                        display: "block",
+                        marginBottom: 4,
+                      }}
+                    >
                       ⚠️ Advance Payment বাধ্যতামূলক (No Cash on Delivery)
                     </strong>
                     <span>{settings.advancePaymentNote}</span>
-                    <div style={{ marginTop: 8, fontWeight: 700, color: "#203746" }}>
-                      নির্ধারিত অগ্রিম পেমেন্ট: ৳{requiredAdvance} (বাকি ৳{grandTotal - requiredAdvance} ডেলিভারির সময়)
+                    <div
+                      style={{
+                        marginTop: 8,
+                        fontWeight: 700,
+                        color: "#203746",
+                      }}
+                    >
+                      নির্ধারিত অগ্রিম পেমেন্ট: ৳{requiredAdvance} (বাকি ৳
+                      {grandTotal - requiredAdvance} ডেলিভারির সময়)
                     </div>
 
-                    <div className="payment-tabs">
+                    <div className="payment-tabs flex gap-2 my-2.5">
                       {(["bKash", "Nagad", "Rocket"] as const).map((m) => (
                         <button
                           type="button"
                           key={m}
-                          className={`payment-tab ${paymentMethod === m ? "active" : ""}`}
+                          className={`payment-tab px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                            paymentMethod === m
+                              ? "active bg-[#9E6B6B] text-white border-[#9E6B6B]"
+                              : "bg-white text-[#26211F] border-[#E5D8CE]"
+                          }`}
                           onClick={() => setPaymentMethod(m)}
                         >
                           {m}
@@ -528,58 +1882,111 @@ export default function Home() {
                       ))}
                     </div>
 
-                    <div style={{ background: "#fff", padding: "8px 12px", borderRadius: 8, border: "1px dashed #d5b482", marginBottom: 10 }}>
+                    <div
+                      style={{
+                        background: "#fff",
+                        padding: "8px 12px",
+                        borderRadius: 8,
+                        border: "1px dashed #d5b482",
+                        marginBottom: 10,
+                      }}
+                    >
                       <strong>{paymentMethod} Personal/Merchant Number:</strong>{" "}
-                      <span style={{ fontSize: 14, fontWeight: 700, color: "#d82a6b" }}>
+                      <span
+                        style={{
+                          fontSize: 14,
+                          fontWeight: 700,
+                          color: "#d82a6b",
+                        }}
+                      >
                         {getMerchantNumber()}
                       </span>
                     </div>
 
-                    <div className="form-field">
-                      <label>যে নম্বর থেকে {paymentMethod} করেছেন *</label>
+                    <div className="form-field mb-2.5">
+                      <label className="block text-xs font-medium mb-1">
+                        যে নম্বর থেকে {paymentMethod} করেছেন *
+                      </label>
                       <input
                         required
                         placeholder="01XXXXXXXXX"
                         value={senderNumber}
                         onChange={(e) => setSenderNumber(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
                       />
                     </div>
                     <div className="form-field" style={{ marginBottom: 0 }}>
-                      <label>{paymentMethod} Transaction ID (TrxID) *</label>
+                      <label className="block text-xs font-medium mb-1">
+                        {paymentMethod} Transaction ID (TrxID) *
+                      </label>
                       <input
                         required
                         placeholder="যেমন: 9H7K2L5M8P"
                         value={transactionId}
                         onChange={(e) => setTransactionId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
                       />
                     </div>
                   </div>
 
                   {/* Totals */}
-                  <div style={{ fontSize: 13, borderTop: "1px solid #e8eeee", paddingTop: 10 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      borderTop: "1px solid #e8eeee",
+                      paddingTop: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        marginBottom: 4,
+                      }}
+                    >
                       <span>Subtotal:</span>
                       <span>৳{subtotal}</span>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        marginBottom: 4,
+                      }}
+                    >
                       <span>Delivery Fee:</span>
                       <span>৳{deliveryFee}</span>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: 15 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontWeight: 700,
+                        fontSize: 15,
+                      }}
+                    >
                       <span>Grand Total:</span>
                       <span>৳{grandTotal}</span>
                     </div>
                   </div>
 
                   {orderError && (
-                    <p style={{ color: "#c0392b", fontSize: 12, marginTop: 8 }}>{orderError}</p>
+                    <p
+                      style={{
+                        color: "#c0392b",
+                        fontSize: 12,
+                        marginTop: 8,
+                      }}
+                    >
+                      {orderError}
+                    </p>
                   )}
 
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="button"
-                    style={{ width: "100%", textAlign: "center", marginTop: 12 }}
+                    className="button w-full py-3 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                    style={{ textAlign: "center", marginTop: 12 }}
                   >
                     {submitting
                       ? "অর্ডার প্রসেস হচ্ছে..."
@@ -594,3 +2001,4 @@ export default function Home() {
     </main>
   );
 }
+```[cite: 3, 5]
