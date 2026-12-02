@@ -53,6 +53,14 @@ export interface StoreSettings {
   heroTitleItalic: string;
   heroDescription: string;
   heroBannerUrl: string;
+  heroMediaType?: "image" | "video";
+  showHeroBanner?: boolean;
+  showDiscountBanner?: boolean;
+  discountMediaType?: "image" | "video";
+  discountBannerUrl?: string;
+  discountBannerSubtitle?: string;
+  discountBannerTitle?: string;
+  discountBannerDescription?: string;
   logoUrl: string;
   fontFamily: "DM Sans + Playfair Display" | "Hind Siliguri + Playfair Display" | "Inter + Cormorant Garamond";
   primaryColor: string;
@@ -89,6 +97,14 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   heroTitleItalic: "like you.",
   heroDescription: "Thoughtful essentials. Modern silhouettes. Confidence in every detail.",
   heroBannerUrl: "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?w=1000",
+  heroMediaType: "image",
+  showHeroBanner: true,
+  showDiscountBanner: true,
+  discountMediaType: "image",
+  discountBannerUrl: "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200",
+  discountBannerSubtitle: "SPECIAL OFFER",
+  discountBannerTitle: "Up to 50% Off",
+  discountBannerDescription: "Refresh your wardrobe with our exclusive seasonal sale across curated essentials.",
   logoUrl: "",
   fontFamily: "DM Sans + Playfair Display",
   primaryColor: "#203746",
