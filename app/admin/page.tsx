@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  DEFAULT_PRODUCTS,
   DEFAULT_SETTINGS,
   OrderRecord,
   ProductItem,
@@ -66,7 +65,7 @@ export default function AdminPage() {
   const [dbConnected, setDbConnected] = useState<boolean | null>(null);
   const [mediaVersion, setMediaVersion] = useState<number>(Date.now());
 
-  const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
+  const [products, setProducts] = useState<ProductItem[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [pendingDeleteOrderId, setPendingDeleteOrderId] = useState<string | null>(
     null
@@ -100,13 +99,11 @@ export default function AdminPage() {
   );
   const [showHeroBanner, setShowHeroBanner] = useState(true);
 
-  const [showDiscountBanner, setShowDiscountBanner] = useState(true);
+  const [showDiscountBanner, setShowDiscountBanner] = useState(false);
   const [discountMediaType, setDiscountMediaType] = useState<"image" | "video">(
     "image"
   );
-  const [discountMediaUrl, setDiscountMediaUrl] = useState(
-    "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200"
-  );
+  const [discountMediaUrl, setDiscountMediaUrl] = useState("");
   const [discountSubtitle, setDiscountSubtitle] = useState("SPECIAL OFFER");
   const [discountTitle, setDiscountTitle] = useState("Up to 50% Off");
   const [discountDescription, setDiscountDescription] = useState(
@@ -146,6 +143,12 @@ export default function AdminPage() {
     if (!isAuthenticated) return;
     loadAdminData();
   }, [isAuthenticated]);
+
+  const syncPublishedCache = (list: ProductItem[]) => {
+    const activeOnly = list.filter((item) => Boolean(item.active));
+    localStorage.setItem("ibro_store_products", JSON.stringify(list));
+    localStorage.setItem("ibro_published_products", JSON.stringify(activeOnly));
+  };
 
   const syncBannerStateFromSettings = (s: StoreSettings) => {
     const anyS = s as StoreSettings & {
@@ -210,15 +213,16 @@ export default function AdminPage() {
         if (d.configured && Array.isArray(d.products)) {
           gotProducts = true;
           setProducts(d.products);
-          localStorage.setItem(
-            "ibro_store_products",
-            JSON.stringify(d.products)
-          );
+          syncPublishedCache(d.products);
         }
       }
       if (!gotProducts) {
         const localP = localStorage.getItem("ibro_store_products");
-        if (localP) setProducts(JSON.parse(localP));
+        if (localP) {
+          const parsed = JSON.parse(localP) as ProductItem[];
+          setProducts(parsed);
+          syncPublishedCache(parsed);
+        }
       }
 
       let gotOrders = false;
@@ -462,7 +466,7 @@ export default function AdminPage() {
     setPColors((p.colors || []).join(", "));
     setPDescription(p.description || "");
     setPImages(p.image_urls || []);
-    setPActive(p.active);
+    setPActive(Boolean(p.active));
     setActiveTab("products");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -485,12 +489,7 @@ export default function AdminPage() {
       gender: pGender,
       price: Number(pPrice),
       compare_at_price: pComparePrice ? Number(pComparePrice) : undefined,
-      image_urls:
-        pImages.length > 0
-          ? pImages
-          : [
-              "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700",
-            ],
+      image_urls: pImages.length > 0 ? pImages : [],
       sizes: pSizes
         .split(",")
         .map((s) => s.trim())
@@ -500,7 +499,7 @@ export default function AdminPage() {
         .map((c) => c.trim())
         .filter(Boolean),
       stock: Number(pStock),
-      active: pActive,
+      active: Boolean(pActive),
     };
 
     const res = await fetch("/api/products", {
@@ -517,7 +516,7 @@ export default function AdminPage() {
           )
         : [productObj, ...products];
       setProducts(updatedList);
-      localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
+      syncPublishedCache(updatedList);
       setStatusMsg(
         `⚠️ লোকাল ব্রাউজারে সেভ হয়েছে, কিন্তু ডাটাবেজে সেভ হয়নি: ${
           errData.error || "Supabase Env চেক করুন"
@@ -526,9 +525,9 @@ export default function AdminPage() {
     } else {
       await loadAdminData();
       setStatusMsg(
-        editingProductId
-          ? "✅ প্রোডাক্ট সব ডিভাইসের জন্য আপডেট করা হয়েছে!"
-          : "✅ নতুন প্রোডাক্ট সব ডিভাইসের জন্য যোগ করা হয়েছে!"
+        productObj.active
+          ? "✅ প্রোডাক্ট পাবলিক করা হয়েছে (সব ডিভাইসে দৃশ্যমান)!"
+          : "✅ প্রোডাক্ট সেভ হয়েছে (বর্তমানে Hidden অবস্থায় আছে)।"
       );
     }
     resetProductForm();
@@ -540,7 +539,7 @@ export default function AdminPage() {
       item.id === p.id ? updated : item
     );
     setProducts(updatedList);
-    localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
+    syncPublishedCache(updatedList);
 
     await fetch("/api/products", {
       method: "PUT",
@@ -551,8 +550,8 @@ export default function AdminPage() {
     await loadAdminData();
     setStatusMsg(
       updated.active
-        ? "👁️ প্রোডাক্টটি স্টোরে দৃশ্যমান করা হয়েছে।"
-        : "🙈 প্রোডাক্টটি স্টোর থেকে Hide করা হয়েছে।"
+        ? "🌐 প্রোডাক্টটি পাবলিক/Visible করা হয়েছে!"
+        : "🙈 প্রোডাক্টটি কাস্টমার পেজ থেকে Hide করা হয়েছে।"
     );
   };
 
@@ -568,7 +567,7 @@ export default function AdminPage() {
 
     const updatedList = products.filter((item) => item.id !== p.id);
     setProducts(updatedList);
-    localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
+    syncPublishedCache(updatedList);
 
     if (res && !res.ok) {
       setStatusMsg(
@@ -798,6 +797,8 @@ export default function AdminPage() {
     return String(r.rating) === reviewFilterRating;
   });
 
+  const publicCount = products.filter((p) => Boolean(p.active)).length;
+
   const adminFontStyle: React.CSSProperties = {
     fontFamily: "'Hind Siliguri', 'DM Sans', sans-serif",
   };
@@ -903,7 +904,7 @@ export default function AdminPage() {
 
           <div className="flex items-center gap-3">
             <span className="text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3.5 py-1.5 rounded-full">
-              ● Authorized Admin
+              ● Public Items: {publicCount} / {products.length}
             </span>
             <button
               type="button"
@@ -918,10 +919,10 @@ export default function AdminPage() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mt-5">
           <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
             <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
-              Total Products
+              Public / Total Products
             </span>
             <div className="mt-1 text-2xl font-bold text-[#203746]">
-              {products.length}
+              {publicCount} / {products.length}
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
@@ -1188,13 +1189,13 @@ export default function AdminPage() {
                 )}
               </div>
 
-              <label className="flex items-center gap-2 text-xs font-medium pt-1">
+              <label className="flex items-center gap-2 text-xs font-semibold pt-1">
                 <input
                   type="checkbox"
                   checked={pActive}
                   onChange={(e) => setPActive(e.target.checked)}
                 />
-                স্টোরে প্রোডাক্টটি দৃশ্যমান (Visible) রাখুন
+                কাস্টমার ওয়েবসাইটে পাবলিক / দৃশ্যমান (Public) করুন
               </label>
 
               <div className="flex items-center gap-2.5 pt-2">
@@ -1202,7 +1203,7 @@ export default function AdminPage() {
                   type="submit"
                   className="px-6 py-2.5 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition cursor-pointer"
                 >
-                  {editingProductId ? "Save Changes" : "Add Product"}
+                  {editingProductId ? "Save Changes" : "Publish Product"}
                 </button>
                 {editingProductId && (
                   <button
@@ -1221,78 +1222,86 @@ export default function AdminPage() {
                 style={adminHeadingStyle}
                 className="text-xl text-[#203746] mb-4"
               >
-                সকল প্রোডাক্ট ({products.length})
+                সকল প্রোডাক্ট ({products.length}) · পাবলিক: {publicCount}
               </h2>
-              <div className="space-y-3">
-                {products.map((p) => (
-                  <div
-                    key={p.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border ${
-                      p.active
-                        ? "bg-[#FAFDFB] border-[#E6ECE9]"
-                        : "bg-gray-50 border-gray-200 opacity-65"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <img
-                        src={withCacheBust(
-                          p.image_urls?.[0] ||
-                            "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200",
-                          mediaVersion
+              {products.length === 0 ? (
+                <p className="text-sm text-[#72858D] py-8 text-center">
+                  কোনো প্রোডাক্ট নেই। বাম পাশ থেকে নতুন প্রোডাক্ট যোগ করুন।
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {products.map((p) => (
+                    <div
+                      key={p.id}
+                      className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border ${
+                        p.active
+                          ? "bg-[#FAFDFB] border-[#E6ECE9]"
+                          : "bg-gray-50 border-gray-200 opacity-70"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5">
+                        {p.image_urls?.[0] ? (
+                          <img
+                            src={withCacheBust(p.image_urls[0], mediaVersion)}
+                            alt={p.name}
+                            className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl border border-[#E2E9E5] bg-[#EEF2F0] flex items-center justify-center text-[10px] text-[#72858D]">
+                            No Img
+                          </div>
                         )}
-                        alt={p.name}
-                        className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
-                      />
-                      <div>
-                        <div className="text-[11px] text-[#72858D]">
-                          SKU: <strong>{p.sku}</strong> · {p.gender} /{" "}
-                          {p.category}
-                        </div>
-                        <h3 className="font-semibold text-sm text-[#203746]">
-                          {p.name}
-                        </h3>
-                        <div className="text-xs mt-0.5">
-                          <strong>৳{p.price}</strong> · Stock:{" "}
-                          <strong>{p.stock}</strong> ·{" "}
-                          <span
-                            className={
-                              p.active
-                                ? "text-emerald-700 font-semibold"
-                                : "text-amber-700 font-semibold"
-                            }
-                          >
-                            {p.active ? "Visible" : "Hidden"}
-                          </span>
+                        <div>
+                          <div className="text-[11px] text-[#72858D]">
+                            SKU: <strong>{p.sku}</strong> · {p.gender} /{" "}
+                            {p.category}
+                          </div>
+                          <h3 className="font-semibold text-sm text-[#203746]">
+                            {p.name}
+                          </h3>
+                          <div className="text-xs mt-0.5">
+                            <strong>৳{p.price}</strong> · Stock:{" "}
+                            <strong>{p.stock}</strong> ·{" "}
+                            <span
+                              className={
+                                p.active
+                                  ? "text-emerald-700 font-semibold"
+                                  : "text-amber-700 font-semibold"
+                              }
+                            >
+                              {p.active ? "Public" : "Hidden"}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleEditProductClick(p)}
-                        className="px-3 py-1.5 rounded-lg bg-[#203746] text-white text-xs font-medium cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProductVisibility(p)}
-                        className="px-3 py-1.5 rounded-lg bg-[#EEF2F0] text-[#203746] text-xs font-medium cursor-pointer"
-                      >
-                        {p.active ? "Hide" : "Show"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteProduct(p)}
-                        className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 text-xs font-medium cursor-pointer"
-                      >
-                        Delete
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleEditProductClick(p)}
+                          className="px-3 py-1.5 rounded-lg bg-[#203746] text-white text-xs font-medium cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleProductVisibility(p)}
+                          className="px-3 py-1.5 rounded-lg bg-[#EEF2F0] text-[#203746] text-xs font-medium cursor-pointer"
+                        >
+                          {p.active ? "Hide" : "Publish"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProduct(p)}
+                          className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 text-xs font-medium cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1910,7 +1919,7 @@ export default function AdminPage() {
                     checked={showHeroBanner}
                     onChange={(e) => setShowHeroBanner(e.target.checked)}
                   />
-                  Hero Banner দেখান
+                  Hero Banner পাবলিক করুন
                 </label>
               </div>
 
@@ -1994,7 +2003,7 @@ export default function AdminPage() {
                     checked={showDiscountBanner}
                     onChange={(e) => setShowDiscountBanner(e.target.checked)}
                   />
-                  Offer Banner দেখান
+                  Offer Banner পাবলিক করুন
                 </label>
               </div>
 
