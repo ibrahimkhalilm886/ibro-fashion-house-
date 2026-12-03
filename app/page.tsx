@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  DEFAULT_PRODUCTS,
   DEFAULT_SETTINGS,
   OrderItem,
   OrderRecord,
@@ -64,8 +63,9 @@ function withCacheBust(url: string, versionKey?: string | number): string {
 }
 
 export default function Home() {
+  const [loadingStore, setLoadingStore] = useState<boolean>(true);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
-  const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
+  const [products, setProducts] = useState<ProductItem[]>([]);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [showSearchBar, setShowSearchBar] = useState(false);
@@ -94,15 +94,14 @@ export default function Home() {
   const [discountBanner, setDiscountBanner] = useState<BannerConfig>({
     id: "discount_banner",
     media_type: "image",
-    media_url:
-      "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200",
+    media_url: "",
     subtitle: "SPECIAL OFFER",
     title: "Up to 50% Off",
     description:
       "Refresh your wardrobe with our exclusive seasonal sale across curated essentials.",
     button_text: "Shop Sale",
     button_link: "#shop",
-    is_active: true,
+    is_active: false,
   });
 
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
@@ -198,7 +197,7 @@ export default function Home() {
     setOpenCheckoutAfterAuth(false);
     setProfileModalOpen(false);
 
-    if (productToAdd && productToAdd.stock > 0) {
+    if (productToAdd && productToAdd.stock > 0 && productToAdd.active) {
       const sel = selectedVariants[productToAdd.id] || {
         size: productToAdd.sizes?.[0] || "M",
         color: productToAdd.colors?.[0] || "Default",
@@ -285,17 +284,12 @@ export default function Home() {
         ]);
 
         let mergedSettings: StoreSettings = { ...DEFAULT_SETTINGS };
-        let gotFreshSettings = false;
-
         if (sRes && sRes.ok) {
           const sData = await sRes.json();
           if (sData.settings) {
             mergedSettings = { ...mergedSettings, ...sData.settings };
-            gotFreshSettings = true;
           }
-        }
-
-        if (!gotFreshSettings) {
+        } else {
           const localSettings = localStorage.getItem("ibro_store_settings");
           if (localSettings) {
             mergedSettings = { ...mergedSettings, ...JSON.parse(localSettings) };
@@ -311,26 +305,38 @@ export default function Home() {
           );
         }
 
-        let gotFreshProducts = false;
+        // Strict public products: only show what is published/active in DB or explicitly saved in admin
+        let publishedProducts: ProductItem[] = [];
         if (pRes && pRes.ok) {
           const pData = await pRes.json();
           if (pData.configured && Array.isArray(pData.products)) {
-            gotFreshProducts = true;
-            if (active) {
-              setProducts(pData.products);
-              localStorage.setItem(
-                "ibro_store_products",
-                JSON.stringify(pData.products)
-              );
+            publishedProducts = pData.products.filter(
+              (item: ProductItem) => Boolean(item.active)
+            );
+            localStorage.setItem(
+              "ibro_published_products",
+              JSON.stringify(publishedProducts)
+            );
+          } else {
+            const savedAdminProducts = localStorage.getItem(
+              "ibro_store_products"
+            );
+            if (savedAdminProducts) {
+              const parsed = JSON.parse(savedAdminProducts) as ProductItem[];
+              publishedProducts = parsed.filter((item) => Boolean(item.active));
             }
+          }
+        } else {
+          const cachedPublished = localStorage.getItem(
+            "ibro_published_products"
+          );
+          if (cachedPublished) {
+            publishedProducts = JSON.parse(cachedPublished);
           }
         }
 
-        if (!gotFreshProducts) {
-          const localProducts = localStorage.getItem("ibro_store_products");
-          if (localProducts && active) {
-            setProducts(JSON.parse(localProducts));
-          }
+        if (active) {
+          setProducts(publishedProducts);
         }
 
         const supabase = getSupabaseClient();
@@ -395,7 +401,11 @@ export default function Home() {
           }
         }
       } catch {
-        // Fallback already applied
+        // Keep clean empty state rather than stale/default flash
+      } finally {
+        if (active) {
+          setLoadingStore(false);
+        }
       }
     }
 
@@ -486,10 +496,7 @@ export default function Home() {
         title: sAny.discountBannerTitle || prev.title,
         subtitle: sAny.discountBannerSubtitle || prev.subtitle,
         description: sAny.discountBannerDescription || prev.description,
-        is_active:
-          typeof sAny.showDiscountBanner === "boolean"
-            ? sAny.showDiscountBanner
-            : prev.is_active,
+        is_active: Boolean(sAny.showDiscountBanner),
       }));
     }
   }, [settings]);
@@ -512,7 +519,7 @@ export default function Home() {
     }
   }, [settings]);
 
-  const activeProducts = products.filter((p) => p.active);
+  const activeProducts = products.filter((p) => Boolean(p.active));
   const shown = activeProducts.filter(
     (p) =>
       (filter === "All" ||
@@ -545,7 +552,7 @@ export default function Home() {
   const getProductRatingStats = useMemo(() => {
     return (productId: string) => {
       const pReviews = reviews.filter((r) => r.product_id === productId);
-      if (pReviews.length === 0) return { avg: 4.9, count: 0, list: [] };
+      if (pReviews.length === 0) return { avg: 0, count: 0, list: [] };
       const sum = pReviews.reduce(
         (acc, item) => acc + Number(item.rating || 5),
         0
@@ -559,7 +566,7 @@ export default function Home() {
   }, [reviews]);
 
   const addToBag = (p: ProductItem) => {
-    if (p.stock <= 0) return;
+    if (!p.active || p.stock <= 0) return;
 
     if (!currentUser) {
       redirectToCreateProfile({
@@ -1261,7 +1268,7 @@ export default function Home() {
         )}
       </header>
 
-      {heroBanner.is_active && (
+      {heroBanner.is_active && heroBanner.media_url && (
         <section className="hero relative w-full min-h-[460px] md:min-h-[580px] flex items-center overflow-hidden bg-[#EFE6DF]">
           {heroBanner.media_type === "video" ? (
             <video
@@ -1350,10 +1357,10 @@ export default function Home() {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
           <div>
             <small className="text-[11px] uppercase tracking-[0.2em] text-[#8A6A62] font-semibold">
-              CURATED FOR YOU · BEST SELLERS
+              PUBLISHED COLLECTION
             </small>
             <h2 className="mt-1 font-serif text-3xl md:text-4xl text-[#26211F]">
-              Most Loved <i className="italic font-normal">Styles.</i>
+              Latest <i className="italic font-normal">Styles.</i>
             </h2>
           </div>
 
@@ -1383,160 +1390,196 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {shown.map((p) => {
-            const sel = getProductSelection(p);
-            const isOut = p.stock <= 0;
-            const isWished = wishlist.includes(p.id);
-            const stats = getProductRatingStats(p.id);
-            const discountPct =
-              p.compare_at_price && p.compare_at_price > p.price
-                ? Math.round(
-                    ((p.compare_at_price - p.price) / p.compare_at_price) * 100
-                  )
-                : null;
-            const imgSrc = withCacheBust(
-              p.image_urls?.[0] ||
-                "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700",
-              dataVersion
-            );
-
-            return (
-              <article
-                key={p.id}
-                className="group bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between transition hover:shadow-md"
+        {loadingStore ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {[1, 2, 3, 4].map((skeleton) => (
+              <div
+                key={skeleton}
+                className="bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden animate-pulse"
               >
-                <div>
-                  <div className="relative aspect-[3/4] bg-[#F7F2EE] overflow-hidden">
-                    <img
-                      src={imgSrc}
-                      alt={p.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
-                    {discountPct && (
-                      <span className="absolute top-3 left-3 bg-[#9E6B6B] text-white text-[11px] font-semibold px-2.5 py-1 rounded-full">
-                        -{discountPct}%
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => toggleWishlist(p.id)}
-                      aria-label="Wishlist"
-                      className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-sm shadow-sm cursor-pointer"
-                    >
-                      {isWished ? "❤️" : "🤍"}
-                    </button>
-                  </div>
+                <div className="aspect-[3/4] bg-[#F2EAE4]" />
+                <div className="p-4 space-y-2.5">
+                  <div className="h-3 w-20 bg-[#F2EAE4] rounded" />
+                  <div className="h-4 w-3/4 bg-[#F2EAE4] rounded" />
+                  <div className="h-4 w-24 bg-[#F2EAE4] rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="bg-white rounded-3xl border border-[#EFE6DF] py-14 px-6 text-center">
+            <p className="font-serif text-xl text-[#26211F]">
+              কোনো পাবলিক প্রোডাক্ট পাওয়া যায়নি
+            </p>
+            <p className="text-xs text-[#7E7068] mt-1.5">
+              অ্যাডমিন প্যানেল থেকে প্রোডাক্ট যোগ করে Visible/Active করলে এখানে
+              দেখাবে।
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {shown.map((p) => {
+              const sel = getProductSelection(p);
+              const isOut = p.stock <= 0;
+              const isWished = wishlist.includes(p.id);
+              const stats = getProductRatingStats(p.id);
+              const discountPct =
+                p.compare_at_price && p.compare_at_price > p.price
+                  ? Math.round(
+                      ((p.compare_at_price - p.price) / p.compare_at_price) *
+                        100
+                    )
+                  : null;
+              const imgSrc = withCacheBust(
+                p.image_urls?.[0] || "",
+                dataVersion
+              );
 
-                  <div className="p-4">
-                    <small className="block text-[11px] text-[#8C7D74]">
-                      {p.gender} · {p.category} ·{" "}
-                      <span className="opacity-80">{p.sku}</span>
-                    </small>
-                    <h3 className="mt-1 font-serif text-base font-medium text-[#26211F] line-clamp-1">
-                      {p.name}
-                    </h3>
-
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <b className="text-sm font-bold text-[#26211F]">
-                        ৳{Number(p.price).toLocaleString("en-BD")}
-                      </b>
-                      {p.compare_at_price && p.compare_at_price > p.price ? (
-                        <span className="compare-price text-xs text-[#9C8E85] line-through">
-                          ৳{Number(p.compare_at_price).toLocaleString("en-BD")}
+              return (
+                <article
+                  key={p.id}
+                  className="group bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between transition hover:shadow-md"
+                >
+                  <div>
+                    <div className="relative aspect-[3/4] bg-[#F7F2EE] overflow-hidden flex items-center justify-center">
+                      {imgSrc ? (
+                        <img
+                          src={imgSrc}
+                          alt={p.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                        />
+                      ) : (
+                        <span className="text-xs text-[#8C7D74]">No Image</span>
+                      )}
+                      {discountPct && (
+                        <span className="absolute top-3 left-3 bg-[#9E6B6B] text-white text-[11px] font-semibold px-2.5 py-1 rounded-full">
+                          -{discountPct}%
                         </span>
-                      ) : null}
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleWishlist(p.id)}
+                        aria-label="Wishlist"
+                        className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-sm shadow-sm cursor-pointer"
+                      >
+                        {isWished ? "❤️" : "🤍"}
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenReviewModal(p)}
-                      className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
-                    >
-                      <span className="text-[#D49B35]">
-                        {"★".repeat(Math.round(stats.avg))}
-                        {"☆".repeat(5 - Math.round(stats.avg))}
-                      </span>
-                      <span>
-                        (
-                        {stats.count > 0
-                          ? `${stats.avg} · ${stats.count}`
-                          : "Rate & Review"}
-                        )
-                      </span>
-                    </button>
+                    <div className="p-4">
+                      <small className="block text-[11px] text-[#8C7D74]">
+                        {p.gender} · {p.category} ·{" "}
+                        <span className="opacity-80">{p.sku}</span>
+                      </small>
+                      <h3 className="mt-1 font-serif text-base font-medium text-[#26211F] line-clamp-1">
+                        {p.name}
+                      </h3>
 
-                    {p.colors && p.colors.length > 0 && (
-                      <div className="mt-2.5 flex items-center gap-1.5">
-                        {p.colors.map((clr) => (
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <b className="text-sm font-bold text-[#26211F]">
+                          ৳{Number(p.price).toLocaleString("en-BD")}
+                        </b>
+                        {p.compare_at_price && p.compare_at_price > p.price ? (
+                          <span className="compare-price text-xs text-[#9C8E85] line-through">
+                            ৳
+                            {Number(p.compare_at_price).toLocaleString("en-BD")}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenReviewModal(p)}
+                        className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
+                      >
+                        <span className="text-[#D49B35]">
+                          {stats.count > 0
+                            ? `${"★".repeat(Math.round(stats.avg))}${"☆".repeat(
+                                5 - Math.round(stats.avg)
+                              )}`
+                            : "☆☆☆☆☆"}
+                        </span>
+                        <span>
+                          (
+                          {stats.count > 0
+                            ? `${stats.avg} · ${stats.count}`
+                            : "Rate & Review"}
+                          )
+                        </span>
+                      </button>
+
+                      {p.colors && p.colors.length > 0 && (
+                        <div className="mt-2.5 flex items-center gap-1.5">
+                          {p.colors.map((clr) => (
+                            <button
+                              type="button"
+                              key={clr}
+                              title={clr}
+                              onClick={() =>
+                                setSelectedVariants((prev) => ({
+                                  ...prev,
+                                  [p.id]: { ...sel, color: clr },
+                                }))
+                              }
+                              className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${
+                                sel.color === clr
+                                  ? "ring-2 ring-offset-1 ring-[#9E6B6B]"
+                                  : "border-[#D5C9C0]"
+                              }`}
+                              style={{
+                                backgroundColor: colorDotMap[clr] || "#C8B8AD",
+                              }}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="variant-pills mt-3 flex flex-wrap gap-1.5">
+                        {(p.sizes || []).map((sz) => (
                           <button
                             type="button"
-                            key={clr}
-                            title={clr}
+                            key={sz}
+                            className={`variant-pill px-2.5 py-1 rounded-md text-[11px] border transition cursor-pointer ${
+                              sel.size === sz
+                                ? "selected bg-[#26211F] text-white border-[#26211F]"
+                                : "bg-[#FAF6F3] text-[#4B413C] border-[#E6DBD3]"
+                            }`}
                             onClick={() =>
                               setSelectedVariants((prev) => ({
                                 ...prev,
-                                [p.id]: { ...sel, color: clr },
+                                [p.id]: { ...sel, size: sz },
                               }))
                             }
-                            className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${
-                              sel.color === clr
-                                ? "ring-2 ring-offset-1 ring-[#9E6B6B]"
-                                : "border-[#D5C9C0]"
-                            }`}
-                            style={{
-                              backgroundColor: colorDotMap[clr] || "#C8B8AD",
-                            }}
-                          />
+                          >
+                            {sz}
+                          </button>
                         ))}
                       </div>
-                    )}
-
-                    <div className="variant-pills mt-3 flex flex-wrap gap-1.5">
-                      {(p.sizes || []).map((sz) => (
-                        <button
-                          type="button"
-                          key={sz}
-                          className={`variant-pill px-2.5 py-1 rounded-md text-[11px] border transition cursor-pointer ${
-                            sel.size === sz
-                              ? "selected bg-[#26211F] text-white border-[#26211F]"
-                              : "bg-[#FAF6F3] text-[#4B413C] border-[#E6DBD3]"
-                          }`}
-                          onClick={() =>
-                            setSelectedVariants((prev) => ({
-                              ...prev,
-                              [p.id]: { ...sel, size: sz },
-                            }))
-                          }
-                        >
-                          {sz}
-                        </button>
-                      ))}
                     </div>
                   </div>
-                </div>
 
-                <div className="px-4 pb-4">
-                  <button
-                    type="button"
-                    disabled={isOut}
-                    onClick={() => addToBag(p)}
-                    className={`w-full py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                      isOut
-                        ? "bg-gray-200 text-gray-500 opacity-60 cursor-not-allowed"
-                        : "bg-[#F5EAE7] hover:bg-[#9E6B6B] text-[#26211F] hover:text-white"
-                    }`}
-                  >
-                    {isOut ? "Out of Stock" : "Add to bag +"}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                  <div className="px-4 pb-4">
+                    <button
+                      type="button"
+                      disabled={isOut}
+                      onClick={() => addToBag(p)}
+                      className={`w-full py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                        isOut
+                          ? "bg-gray-200 text-gray-500 opacity-60 cursor-not-allowed"
+                          : "bg-[#F5EAE7] hover:bg-[#9E6B6B] text-[#26211F] hover:text-white"
+                      }`}
+                    >
+                      {isOut ? "Out of Stock" : "Add to bag +"}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
-      {discountBanner.is_active && (
+      {discountBanner.is_active && discountBanner.media_url && (
         <section
           id="special-offer"
           className="max-w-7xl mx-auto px-4 md:px-8 pb-12"
