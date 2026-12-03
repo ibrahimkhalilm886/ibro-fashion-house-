@@ -18,7 +18,8 @@ interface CustomerProfile {
   phone: string;
   password_text: string;
   avatar_url?: string;
-  default_address?: string;
+  address?: string;
+  role?: string;
 }
 
 interface ProductReview {
@@ -99,7 +100,13 @@ export default function Home() {
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileTab, setProfileTab] = useState<"details" | "orders">("details");
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register">("register");
+  const [pendingProductAfterAuth, setPendingProductAfterAuth] =
+    useState<ProductItem | null>(null);
+  const [pendingReviewProductAfterAuth, setPendingReviewProductAfterAuth] =
+    useState<ProductItem | null>(null);
+  const [openCheckoutAfterAuth, setOpenCheckoutAfterAuth] = useState(false);
+
   const [authIdentifier, setAuthIdentifier] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [regName, setRegName] = useState("");
@@ -145,15 +152,96 @@ export default function Home() {
   const [orderError, setOrderError] = useState("");
 
   const syncProfileForm = (user: CustomerProfile) => {
-    setCurrentUser(user);
+    const resolvedAddress = user.address || "";
+    setCurrentUser({ ...user, address: resolvedAddress });
     setEditName(user.full_name || "");
     setEditPhone(user.phone || "");
-    setEditAddress(user.default_address || "");
+    setEditAddress(resolvedAddress);
     setEditPassword(user.password_text || "");
     setEditAvatarUrl(user.avatar_url || "");
-    setCustomerName((prev) => prev || user.full_name || "");
-    setPhone((prev) => prev || user.phone || "");
-    setAddress((prev) => prev || user.default_address || "");
+    setCustomerName(user.full_name || "");
+    setPhone(user.phone || "");
+    setAddress(resolvedAddress);
+  };
+
+  const redirectToCreateProfile = (options?: {
+    message?: string;
+    productForBag?: ProductItem;
+    productForReview?: ProductItem;
+    openBag?: boolean;
+  }) => {
+    setAuthError("");
+    setAuthMode("register");
+    setAuthMessage(
+      options?.message ||
+        "অর্ডার বা রেটিং দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।"
+    );
+    setPendingProductAfterAuth(options?.productForBag || null);
+    setPendingReviewProductAfterAuth(options?.productForReview || null);
+    setOpenCheckoutAfterAuth(Boolean(options?.openBag));
+    setProfileModalOpen(true);
+  };
+
+  const completePendingRedirectAfterAuth = (user: CustomerProfile) => {
+    const productToAdd = pendingProductAfterAuth;
+    const productToReview = pendingReviewProductAfterAuth;
+    const shouldOpenBag = openCheckoutAfterAuth;
+
+    setPendingProductAfterAuth(null);
+    setPendingReviewProductAfterAuth(null);
+    setOpenCheckoutAfterAuth(false);
+    setProfileModalOpen(false);
+
+    if (productToAdd && productToAdd.stock > 0) {
+      const sel = selectedVariants[productToAdd.id] || {
+        size: productToAdd.sizes?.[0] || "M",
+        color: productToAdd.colors?.[0] || "Default",
+      };
+      setCart((prev) => {
+        const idx = prev.findIndex(
+          (item) =>
+            item.productId === productToAdd.id &&
+            item.size === sel.size &&
+            item.color === sel.color
+        );
+        if (idx > -1) {
+          const updated = [...prev];
+          updated[idx].quantity += 1;
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            productId: productToAdd.id,
+            name: productToAdd.name,
+            sku: productToAdd.sku,
+            size: sel.size,
+            color: sel.color,
+            quantity: 1,
+            price: productToAdd.price,
+          },
+        ];
+      });
+      setCustomerName(user.full_name || "");
+      setPhone(user.phone || "");
+      if (user.address) setAddress(user.address);
+      setOrderSuccess(null);
+      setCheckoutOpen(true);
+      return;
+    }
+
+    if (shouldOpenBag) {
+      setCustomerName(user.full_name || "");
+      setPhone(user.phone || "");
+      if (user.address) setAddress(user.address);
+      setCheckoutOpen(true);
+      return;
+    }
+
+    if (productToReview) {
+      setReviewMessage("");
+      setReviewModalProduct(productToReview);
+    }
   };
 
   useEffect(() => {
@@ -411,6 +499,16 @@ export default function Home() {
 
   const addToBag = (p: ProductItem) => {
     if (p.stock <= 0) return;
+
+    if (!currentUser) {
+      redirectToCreateProfile({
+        message:
+          "অর্ডার করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন। প্রোফাইল তৈরি হলেই ব্যাগে প্রোডাক্ট যুক্ত হয়ে অর্ডার করতে পারবেন।",
+        productForBag: p,
+      });
+      return;
+    }
+
     const sel = getProductSelection(p);
     setCart((prev) => {
       const idx = prev.findIndex(
@@ -441,6 +539,31 @@ export default function Home() {
     setOrderSuccess(null);
   };
 
+  const handleOpenBag = () => {
+    if (!currentUser) {
+      redirectToCreateProfile({
+        message:
+          "অর্ডার বা ব্যাগ চেকআউট করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
+        openBag: true,
+      });
+      return;
+    }
+    setCheckoutOpen(true);
+  };
+
+  const handleOpenReviewModal = (p: ProductItem) => {
+    if (!currentUser) {
+      redirectToCreateProfile({
+        message:
+          "রেটিং বা রিভিউ দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
+        productForReview: p,
+      });
+      return;
+    }
+    setReviewMessage("");
+    setReviewModalProduct(p);
+  };
+
   const updateQty = (index: number, delta: number) => {
     setCart((prev) => {
       const next = [...prev];
@@ -451,36 +574,51 @@ export default function Home() {
   };
 
   const saveCustomerToStore = async (profile: CustomerProfile) => {
+    const normalizedProfile: CustomerProfile = {
+      ...profile,
+      address: profile.address || "",
+      role: profile.role || "customer",
+    };
+
     const existing: CustomerProfile[] = JSON.parse(
       localStorage.getItem("ibro_customers") || "[]"
     );
     const idx = existing.findIndex(
       (c) =>
-        c.id === profile.id ||
-        c.email.toLowerCase() === profile.email.toLowerCase() ||
-        c.phone === profile.phone
+        c.id === normalizedProfile.id ||
+        (normalizedProfile.email &&
+          c.email.toLowerCase() === normalizedProfile.email.toLowerCase()) ||
+        c.phone === normalizedProfile.phone
     );
     if (idx > -1) {
-      existing[idx] = { ...existing[idx], ...profile };
+      existing[idx] = { ...existing[idx], ...normalizedProfile };
     } else {
-      existing.unshift(profile);
+      existing.unshift(normalizedProfile);
     }
     localStorage.setItem("ibro_customers", JSON.stringify(existing));
-    localStorage.setItem("ibro_active_customer", JSON.stringify(profile));
+    localStorage.setItem(
+      "ibro_active_customer",
+      JSON.stringify(normalizedProfile)
+    );
 
     const supabase = getSupabaseClient();
     if (supabase) {
-      await supabase.from("customer_profiles").upsert(
+      const { error } = await supabase.from("customer_profiles").upsert(
         {
-          id: profile.id,
-          full_name: profile.full_name,
-          email: profile.email,
-          phone: profile.phone,
-          password_text: profile.password_text,
-          avatar_url: profile.avatar_url || null,
+          id: normalizedProfile.id,
+          full_name: normalizedProfile.full_name,
+          email: normalizedProfile.email,
+          phone: normalizedProfile.phone,
+          address: normalizedProfile.address || "",
+          role: normalizedProfile.role || "customer",
+          password_text: normalizedProfile.password_text,
+          avatar_url: normalizedProfile.avatar_url || null,
         },
         { onConflict: "email" }
       );
+      if (error) {
+        throw new Error(error.message);
+      }
     }
   };
 
@@ -527,25 +665,27 @@ export default function Home() {
       full_name: regName.trim(),
       email: cleanEmail,
       phone: cleanPhone,
+      address: regAddress.trim(),
+      role: "customer",
       password_text: regPassword,
       avatar_url: "",
-      default_address: regAddress.trim(),
     };
 
-    await saveCustomerToStore(newProfile);
-    syncProfileForm(newProfile);
-    setCustomerName(newProfile.full_name);
-    setPhone(newProfile.phone);
-    if (newProfile.default_address) setAddress(newProfile.default_address);
-    setProfileTab("details");
-    setAuthMessage(
-      "প্রোফাইল সফলভাবে তৈরি হয়েছে! এখন আপনি সহজেই অর্ডার ও রিভিউ দিতে পারবেন।"
-    );
-    setRegName("");
-    setRegEmail("");
-    setRegPhone("");
-    setRegAddress("");
-    setRegPassword("");
+    try {
+      await saveCustomerToStore(newProfile);
+      syncProfileForm(newProfile);
+      setProfileTab("details");
+      setRegName("");
+      setRegEmail("");
+      setRegPhone("");
+      setRegAddress("");
+      setRegPassword("");
+      completePendingRedirectAfterAuth(newProfile);
+    } catch (err: any) {
+      setAuthError(
+        err?.message || "Supabase-এ প্রোফাইল সেভ করতে সমস্যা হয়েছে।"
+      );
+    }
   };
 
   const handleCustomerLogin = async (e: React.FormEvent) => {
@@ -583,14 +723,11 @@ export default function Home() {
     }
 
     syncProfileForm(matched);
-    setCustomerName(matched.full_name);
-    setPhone(matched.phone);
-    if (matched.default_address) setAddress(matched.default_address);
     localStorage.setItem("ibro_active_customer", JSON.stringify(matched));
     setProfileTab("details");
-    setAuthMessage("লগইন সফল হয়েছে!");
     setAuthIdentifier("");
     setAuthPassword("");
+    completePendingRedirectAfterAuth(matched);
   };
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -645,23 +782,25 @@ export default function Home() {
       ...currentUser,
       full_name: editName.trim(),
       phone: editPhone.trim(),
-      default_address: editAddress.trim(),
+      address: editAddress.trim(),
       password_text: editPassword.trim() || currentUser.password_text,
       avatar_url: editAvatarUrl || currentUser.avatar_url,
     };
 
-    await saveCustomerToStore(updated);
-    syncProfileForm(updated);
-    setCustomerName(updated.full_name);
-    setPhone(updated.phone);
-    if (updated.default_address) setAddress(updated.default_address);
-    setAuthMessage("প্রোফাইলের তথ্য সফলভাবে সেভ হয়েছে!");
+    try {
+      await saveCustomerToStore(updated);
+      syncProfileForm(updated);
+      setAuthMessage("প্রোফাইলের তথ্য সফলভাবে সেভ হয়েছে!");
+    } catch (err: any) {
+      setAuthError(err?.message || "প্রোফাইল আপডেট করতে সমস্যা হয়েছে।");
+    }
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
     setCustomerOrders([]);
     setProfileTab("details");
+    setAuthMode("register");
     localStorage.removeItem("ibro_active_customer");
     setAuthMessage("লগআউট সম্পন্ন হয়েছে।");
   };
@@ -672,9 +811,13 @@ export default function Home() {
     setReviewMessage("");
 
     if (!currentUser) {
-      setReviewMessage(
-        "রেটিং বা কমেন্ট দিতে অনুগ্রহ করে আগে প্রোফাইল আইকনে ক্লিক করে লগইন বা রেজিস্টার করুন।"
-      );
+      const targetProd = reviewModalProduct;
+      setReviewModalProduct(null);
+      redirectToCreateProfile({
+        message:
+          "রেটিং বা কমেন্ট দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
+        productForReview: targetProd,
+      });
       return;
     }
 
@@ -702,13 +845,17 @@ export default function Home() {
 
     const supabase = getSupabaseClient();
     if (supabase) {
-      await supabase.from("product_reviews").insert({
+      const { error } = await supabase.from("product_reviews").insert({
         id: newReview.id,
         product_id: newReview.product_id,
         customer_id: newReview.customer_id,
         rating: newReview.rating,
         comment: newReview.comment,
       });
+      if (error) {
+        setReviewMessage(`রিভিউ সেভ করতে সমস্যা হয়েছে: ${error.message}`);
+        return;
+      }
     }
 
     setCommentInput("");
@@ -741,6 +888,17 @@ export default function Home() {
   const handleOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setOrderError("");
+
+    if (!currentUser) {
+      setCheckoutOpen(false);
+      redirectToCreateProfile({
+        message:
+          "অর্ডার সম্পন্ন করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
+        openBag: true,
+      });
+      return;
+    }
+
     if (cart.length === 0) {
       setOrderError("আপনার ব্যাগে কোনো প্রোডাক্ট নেই।");
       return;
@@ -760,8 +918,8 @@ export default function Home() {
     const payload = {
       customer_name: customerName.trim(),
       phone: phone.trim(),
-      customer_email: currentUser?.email || "",
-      customer_id: currentUser?.id || null,
+      customer_email: currentUser.email,
+      customer_id: currentUser.id,
       delivery_address: address.trim(),
       items: cart,
       subtotal,
@@ -947,6 +1105,10 @@ export default function Home() {
               onClick={() => {
                 setAuthError("");
                 setAuthMessage("");
+                setPendingProductAfterAuth(null);
+                setPendingReviewProductAfterAuth(null);
+                setOpenCheckoutAfterAuth(false);
+                if (!currentUser) setAuthMode("register");
                 setProfileTab("details");
                 setProfileModalOpen(true);
               }}
@@ -971,14 +1133,14 @@ export default function Home() {
                 <span>👤</span>
               )}
               <span className="max-w-[95px] truncate">
-                {currentUser ? currentUser.full_name : "Account"}
+                {currentUser ? currentUser.full_name : "Create Profile"}
               </span>
             </button>
 
             <button
               type="button"
               className="bag-btn px-4 py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold tracking-wide transition cursor-pointer"
-              onClick={() => setCheckoutOpen(true)}
+              onClick={handleOpenBag}
             >
               Bag ({totalBagCount})
             </button>
@@ -1196,10 +1358,7 @@ export default function Home() {
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setReviewModalProduct(p);
-                        setReviewMessage("");
-                      }}
+                      onClick={() => handleOpenReviewModal(p)}
                       className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
                     >
                       <span className="text-[#D49B35]">
@@ -1400,12 +1559,12 @@ export default function Home() {
             <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3.5">
               <div>
                 <h2 className="font-serif text-xl text-[#26211F]">
-                  {currentUser ? "My Account & Profile" : "Customer Account"}
+                  {currentUser ? "My Account & Profile" : "Customer Profile"}
                 </h2>
                 <p className="text-[11px] text-[#8C7D74]">
                   {currentUser
                     ? "প্রোফাইল তথ্য, ঠিকানা এবং আপনার অর্ডারসমূহ পরিচালনা করুন"
-                    : "লগইন বা নতুন প্রোফাইল তৈরি করে দ্রুত অর্ডার ও রিভিউ দিন"}
+                    : "আগে প্রোফাইল তৈরি করুন, তারপর সহজেই অর্ডার ও রিভিউ দিন"}
                 </p>
               </div>
               <button
@@ -1623,22 +1782,13 @@ export default function Home() {
               </div>
             ) : (
               <div className="mt-4">
+                {authMessage && (
+                  <p className="mb-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3.5 py-2.5 rounded-xl font-medium">
+                    {authMessage}
+                  </p>
+                )}
+
                 <div className="flex gap-2 mb-4 bg-[#F7F2EE] p-1 rounded-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("login");
-                      setAuthError("");
-                      setAuthMessage("");
-                    }}
-                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
-                      authMode === "login"
-                        ? "bg-[#9E6B6B] text-white"
-                        : "text-[#4B413C] hover:text-[#26211F]"
-                    }`}
-                  >
-                    Login
-                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1653,6 +1803,21 @@ export default function Home() {
                     }`}
                   >
                     Create Profile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("login");
+                      setAuthError("");
+                      setAuthMessage("");
+                    }}
+                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+                      authMode === "login"
+                        ? "bg-[#9E6B6B] text-white"
+                        : "text-[#4B413C] hover:text-[#26211F]"
+                    }`}
+                  >
+                    Login
                   </button>
                 </div>
 
@@ -1687,11 +1852,6 @@ export default function Home() {
                     {authError && (
                       <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl">
                         {authError}
-                      </p>
-                    )}
-                    {authMessage && (
-                      <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
-                        {authMessage}
                       </p>
                     )}
                     <button
@@ -1774,16 +1934,11 @@ export default function Home() {
                         {authError}
                       </p>
                     )}
-                    {authMessage && (
-                      <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
-                        {authMessage}
-                      </p>
-                    )}
                     <button
                       type="submit"
                       className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition cursor-pointer"
                     >
-                      Create Customer Profile
+                      Create Profile &amp; Continue
                     </button>
                   </form>
                 )}
