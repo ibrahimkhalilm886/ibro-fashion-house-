@@ -41,10 +41,17 @@ interface ProductReviewItem {
   created_at: string;
 }
 
-// Formats account numbers starting from 0 -> 00000, 00001, ... 00123
 function formatZeroPaddedAccountId(index: number): string {
   const safeIndex = Math.max(0, Number(index) || 0);
   return String(safeIndex).padStart(5, "0");
+}
+
+function withCacheBust(url: string, versionKey?: string | number): string {
+  if (!url) return url;
+  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
+  const v = versionKey ?? Date.now();
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${encodeURIComponent(String(v))}`;
 }
 
 export default function AdminPage() {
@@ -57,6 +64,7 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>("products");
   const [statusMsg, setStatusMsg] = useState("");
   const [dbConnected, setDbConnected] = useState<boolean | null>(null);
+  const [mediaVersion, setMediaVersion] = useState<number>(Date.now());
 
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -71,7 +79,6 @@ export default function AdminPage() {
   const [customerSearch, setCustomerSearch] = useState("");
   const [reviewFilterRating, setReviewFilterRating] = useState<string>("All");
 
-  // Product Form State (Add / Edit)
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [pName, setPName] = useState("");
   const [pSku, setPSku] = useState("");
@@ -87,7 +94,6 @@ export default function AdminPage() {
   const [pActive, setPActive] = useState(true);
   const [uploadingImg, setUploadingImg] = useState(false);
 
-  // Banner Media State (Image + Video support for Hero & Discount Banner)
   const [heroMediaType, setHeroMediaType] = useState<"image" | "video">("image");
   const [heroMediaUrl, setHeroMediaUrl] = useState(
     DEFAULT_SETTINGS.heroBannerUrl
@@ -109,7 +115,6 @@ export default function AdminPage() {
 
   const [runningBackup, setRunningBackup] = useState(false);
 
-  // Apply clean, refined typography across Admin Dashboard
   useEffect(() => {
     const linkId = "ibro-admin-fonts";
     if (!document.getElementById(linkId)) {
@@ -182,46 +187,28 @@ export default function AdminPage() {
   };
 
   const loadAdminData = async () => {
-    const localP = localStorage.getItem("ibro_store_products");
-    if (localP) setProducts(JSON.parse(localP));
-
-    const localO = localStorage.getItem("ibro_store_orders");
-    if (localO) setOrders(JSON.parse(localO));
-
-    const localS = localStorage.getItem("ibro_store_settings");
-    if (localS) {
-      const mergedLocal = { ...DEFAULT_SETTINGS, ...JSON.parse(localS) };
-      setSettings(mergedLocal);
-      syncBannerStateFromSettings(mergedLocal);
-    }
-
-    const localCustomers = localStorage.getItem("ibro_customers");
-    if (localCustomers) {
-      setCustomers(JSON.parse(localCustomers));
-    }
-
-    const localReviews = localStorage.getItem("ibro_product_reviews");
-    if (localReviews) {
-      setReviews(JSON.parse(localReviews));
-    }
+    const stamp = Date.now();
+    setMediaVersion(stamp);
 
     try {
       const [pRes, oRes, sRes] = await Promise.all([
-        fetch(`/api/products?all=1&t=${Date.now()}`, {
+        fetch(`/api/products?all=1&t=${stamp}`, {
           cache: "no-store",
         }).catch(() => null),
-        fetch(`/api/orders?t=${Date.now()}`, { cache: "no-store" }).catch(
+        fetch(`/api/orders?t=${stamp}`, { cache: "no-store" }).catch(
           () => null
         ),
-        fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" }).catch(
+        fetch(`/api/settings?t=${stamp}`, { cache: "no-store" }).catch(
           () => null
         ),
       ]);
 
+      let gotProducts = false;
       if (pRes && pRes.ok) {
         const d = await pRes.json();
         setDbConnected(Boolean(d.configured));
         if (d.configured && Array.isArray(d.products)) {
+          gotProducts = true;
           setProducts(d.products);
           localStorage.setItem(
             "ibro_store_products",
@@ -229,40 +216,68 @@ export default function AdminPage() {
           );
         }
       }
+      if (!gotProducts) {
+        const localP = localStorage.getItem("ibro_store_products");
+        if (localP) setProducts(JSON.parse(localP));
+      }
+
+      let gotOrders = false;
       if (oRes && oRes.ok) {
         const d = await oRes.json();
         if (Array.isArray(d.orders)) {
+          gotOrders = true;
           setOrders(d.orders);
           localStorage.setItem("ibro_store_orders", JSON.stringify(d.orders));
         }
       }
+      if (!gotOrders) {
+        const localO = localStorage.getItem("ibro_store_orders");
+        if (localO) setOrders(JSON.parse(localO));
+      }
+
+      let gotSettings = false;
       if (sRes && sRes.ok) {
         const d = await sRes.json();
         if (d.settings) {
+          gotSettings = true;
           const merged = { ...DEFAULT_SETTINGS, ...d.settings };
           setSettings(merged);
           syncBannerStateFromSettings(merged);
+          localStorage.setItem("ibro_store_settings", JSON.stringify(merged));
+        }
+      }
+      if (!gotSettings) {
+        const localS = localStorage.getItem("ibro_store_settings");
+        if (localS) {
+          const mergedLocal = { ...DEFAULT_SETTINGS, ...JSON.parse(localS) };
+          setSettings(mergedLocal);
+          syncBannerStateFromSettings(mergedLocal);
         }
       }
 
       const supabase = getSupabaseClient();
       if (supabase) {
-        const { data: custRows } = await supabase
+        const { data: custRows, error: custErr } = await supabase
           .from("customer_profiles")
           .select("id, full_name, email, phone, avatar_url, created_at")
           .order("created_at", { ascending: false });
-        if (Array.isArray(custRows) && custRows.length > 0) {
+
+        if (!custErr && Array.isArray(custRows)) {
           setCustomers(custRows as CustomerProfileItem[]);
           localStorage.setItem("ibro_customers", JSON.stringify(custRows));
+        } else {
+          const localCustomers = localStorage.getItem("ibro_customers");
+          if (localCustomers) setCustomers(JSON.parse(localCustomers));
         }
 
-        const { data: revRows } = await supabase
+        const { data: revRows, error: revErr } = await supabase
           .from("product_reviews")
           .select(
             "id, product_id, customer_id, rating, comment, created_at, customer_profiles(full_name, email, phone)"
           )
           .order("created_at", { ascending: false });
-        if (Array.isArray(revRows) && revRows.length > 0) {
+
+        if (!revErr && Array.isArray(revRows)) {
           const mappedRev: ProductReviewItem[] = revRows.map((r: any) => ({
             id: r.id,
             product_id: r.product_id,
@@ -279,10 +294,18 @@ export default function AdminPage() {
             "ibro_product_reviews",
             JSON.stringify(mappedRev)
           );
+        } else {
+          const localReviews = localStorage.getItem("ibro_product_reviews");
+          if (localReviews) setReviews(JSON.parse(localReviews));
         }
+      } else {
+        const localCustomers = localStorage.getItem("ibro_customers");
+        if (localCustomers) setCustomers(JSON.parse(localCustomers));
+        const localReviews = localStorage.getItem("ibro_product_reviews");
+        if (localReviews) setReviews(JSON.parse(localReviews));
       }
     } catch {
-      // Local state preserved
+      // Preserve current state
     }
   };
 
@@ -345,13 +368,13 @@ export default function AdminPage() {
     setIsAuthenticated(false);
   };
 
-  // Supports Image & Video upload for Products, Logo, Hero Banner, and Discount Banner
   const handleMediaFileUpload = async (
     files: FileList | null,
     target: "product" | "logo" | "hero_banner" | "discount_banner"
   ) => {
     if (!files || files.length === 0) return;
     setUploadingImg(true);
+    const uploadStamp = Date.now();
     try {
       const uploadedUrls: string[] = [];
       let detectedVideo = false;
@@ -371,7 +394,7 @@ export default function AdminPage() {
         });
         const data = await res.json();
         if (res.ok && data.url) {
-          uploadedUrls.push(data.url);
+          uploadedUrls.push(withCacheBust(data.url, `${uploadStamp}-${i}`));
         } else {
           const reader = await new Promise<string>((resolve) => {
             const r = new FileReader();
@@ -381,6 +404,8 @@ export default function AdminPage() {
           uploadedUrls.push(reader);
         }
       }
+
+      setMediaVersion(uploadStamp);
 
       if (target === "product") {
         setPImages((prev) => [...prev, ...uploadedUrls]);
@@ -478,13 +503,6 @@ export default function AdminPage() {
       active: pActive,
     };
 
-    const updatedList = editingProductId
-      ? products.map((item) => (item.id === editingProductId ? productObj : item))
-      : [productObj, ...products];
-
-    setProducts(updatedList);
-    localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
-
     const res = await fetch("/api/products", {
       method: editingProductId ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
@@ -493,6 +511,13 @@ export default function AdminPage() {
 
     if (res && !res.ok) {
       const errData = await res.json().catch(() => ({}));
+      const updatedList = editingProductId
+        ? products.map((item) =>
+            item.id === editingProductId ? productObj : item
+          )
+        : [productObj, ...products];
+      setProducts(updatedList);
+      localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
       setStatusMsg(
         `⚠️ লোকাল ব্রাউজারে সেভ হয়েছে, কিন্তু ডাটাবেজে সেভ হয়নি: ${
           errData.error || "Supabase Env চেক করুন"
@@ -523,6 +548,7 @@ export default function AdminPage() {
       body: JSON.stringify(updated),
     }).catch(() => null);
 
+    await loadAdminData();
     setStatusMsg(
       updated.active
         ? "👁️ প্রোডাক্টটি স্টোরে দৃশ্যমান করা হয়েছে।"
@@ -532,16 +558,17 @@ export default function AdminPage() {
 
   const handleDeleteProduct = async (p: ProductItem) => {
     if (!confirm("আপনি কি নিশ্চিতভাবে এই প্রোডাক্টটি ডিলিট করতে চান?")) return;
-    const updatedList = products.filter((item) => item.id !== p.id);
-    setProducts(updatedList);
-    localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
 
     const res = await fetch(
       `/api/products?id=${encodeURIComponent(p.id)}&sku=${encodeURIComponent(
         p.sku
       )}`,
-      { method: "DELETE" }
+      { method: "DELETE", cache: "no-store" }
     ).catch(() => null);
+
+    const updatedList = products.filter((item) => item.id !== p.id);
+    setProducts(updatedList);
+    localStorage.setItem("ibro_store_products", JSON.stringify(updatedList));
 
     if (res && !res.ok) {
       setStatusMsg(
@@ -571,10 +598,10 @@ export default function AdminPage() {
       body: JSON.stringify({ id: orderId, ...patch }),
     }).catch(() => null);
 
+    await loadAdminData();
     setStatusMsg("✅ অর্ডার ও পেমেন্ট স্ট্যাটাস আপডেট হয়েছে!");
   };
 
-  // Delete -> Confirm / Submit Delete flow for completed/unneeded orders
   const handleConfirmDeleteOrder = async (order: OrderRecord) => {
     const key = order.id || order.order_number;
     setDeletingOrderId(key);
@@ -611,6 +638,7 @@ export default function AdminPage() {
           }`
         );
       } else {
+        await loadAdminData();
         setStatusMsg(
           `🗑️ অর্ডার (${order.order_number}) কনফার্মেশনের পর স্থায়ীভাবে ডিলিট করা হয়েছে।`
         );
@@ -622,14 +650,15 @@ export default function AdminPage() {
 
   const handleDeleteReview = async (reviewId: string) => {
     if (!confirm("আপনি কি এই রিভিউটি মুছে ফেলতে চান?")) return;
-    const nextReviews = reviews.filter((r) => r.id !== reviewId);
-    setReviews(nextReviews);
-    localStorage.setItem("ibro_product_reviews", JSON.stringify(nextReviews));
 
     const supabase = getSupabaseClient();
     if (supabase) {
       await supabase.from("product_reviews").delete().eq("id", reviewId);
     }
+
+    const nextReviews = reviews.filter((r) => r.id !== reviewId);
+    setReviews(nextReviews);
+    localStorage.setItem("ibro_product_reviews", JSON.stringify(nextReviews));
     setStatusMsg("🗑️ রিভিউটি মুছে ফেলা হয়েছে।");
   };
 
@@ -686,6 +715,7 @@ export default function AdminPage() {
       ]);
     }
 
+    await loadAdminData();
     setStatusMsg(
       "✅ ওয়েবসাইট ডিজাইন, লোগো, ছবি/ভিডিও ব্যানার, ফন্ট ও পেমেন্ট সেটিংস সেভ হয়েছে!"
     );
@@ -746,7 +776,6 @@ export default function AdminPage() {
     return found ? `${found.name} (${found.sku})` : prodId;
   };
 
-  // Attach zero-padded account IDs starting from 0 (00000, 00001, ... 00123)
   const indexedCustomers = customers.map((cust, idx) => ({
     ...cust,
     accountId: formatZeroPaddedAccountId(idx),
@@ -856,7 +885,6 @@ export default function AdminPage() {
       className="min-h-screen bg-[#F6F8F7] text-[#203746] leading-relaxed"
     >
       <div className="max-w-6xl mx-auto px-4 md:px-6 pt-7 pb-24">
-        {/* Top Header Card */}
         <div className="bg-white rounded-3xl border border-[#E6ECE9] p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
           <div>
             <Link
@@ -887,7 +915,6 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mt-5">
           <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
             <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
@@ -923,7 +950,6 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Category / Section Navigation Tabs */}
         <div className="flex flex-wrap gap-2 mt-5 mb-5">
           {[
             { id: "products", label: `📦 Products (${products.length})` },
@@ -970,7 +996,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* TAB 1: PRODUCT MANAGEMENT */}
         {activeTab === "products" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <form
@@ -1142,7 +1167,7 @@ export default function AdminPage() {
                     {pImages.map((img, idx) => (
                       <div key={idx} className="relative">
                         <img
-                          src={img}
+                          src={withCacheBust(img, mediaVersion)}
                           alt="Preview"
                           className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
                         />
@@ -1210,10 +1235,11 @@ export default function AdminPage() {
                   >
                     <div className="flex items-center gap-3.5">
                       <img
-                        src={
+                        src={withCacheBust(
                           p.image_urls?.[0] ||
-                          "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200"
-                        }
+                            "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200",
+                          mediaVersion
+                        )}
                         alt={p.name}
                         className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
                       />
@@ -1271,7 +1297,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* TAB 2: ORDER MANAGEMENT */}
         {activeTab === "orders" && (
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
             <h2
@@ -1438,7 +1463,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* TAB 3: DEDICATED CUSTOMER PROFILES CATEGORY */}
         {activeTab === "customers" && (
           <div
             style={{
@@ -1462,7 +1486,6 @@ export default function AdminPage() {
                 </p>
               </div>
 
-              {/* 3D Highlighted Search Bar */}
               <div
                 style={{
                   boxShadow:
@@ -1508,15 +1531,17 @@ export default function AdminPage() {
                     }}
                     className="group w-full rounded-2xl border border-[#DCE6E2] hover:border-[#203746]/40 bg-gradient-to-r from-white via-[#FCFDFC] to-[#F4F8F7] px-4 md:px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all hover:-translate-y-0.5"
                   >
-                    {/* Left: Small Logo-sized Avatar + Name, Email, Phone */}
                     <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
                       <div className="flex items-center gap-2.5 shrink-0">
                         <img
                           src={
-                            cust.avatar_url ||
-                            "https://ui-avatars.com/api/?name=" +
-                              encodeURIComponent(cust.full_name || "Customer") +
-                              "&background=203746&color=ffffff"
+                            cust.avatar_url
+                              ? withCacheBust(cust.avatar_url, mediaVersion)
+                              : "https://ui-avatars.com/api/?name=" +
+                                encodeURIComponent(
+                                  cust.full_name || "Customer"
+                                ) +
+                                "&background=203746&color=ffffff"
                           }
                           alt={cust.full_name}
                           style={{
@@ -1557,7 +1582,6 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    {/* Right: Zero-Padded Account ID Badge (00000 -> 00123) */}
                     <div
                       style={{
                         boxShadow: "inset 0 1px 2px rgba(32, 55, 70, 0.08)",
@@ -1578,7 +1602,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* TAB 4: DEDICATED RATINGS & REVIEWS CATEGORY */}
         {activeTab === "reviews" && (
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -1661,7 +1684,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* TAB 5: ADVANCE PAYMENT & WHATSAPP SETTINGS */}
         {activeTab === "payments" && (
           <form
             onSubmit={handleSaveSettings}
@@ -1808,7 +1830,6 @@ export default function AdminPage() {
           </form>
         )}
 
-        {/* TAB 6: WEBSITE & MEDIA EDITOR (Logo / Image & Video Banners / Font / Theme) */}
         {activeTab === "editor" && (
           <form
             onSubmit={handleSaveSettings}
@@ -1858,7 +1879,6 @@ export default function AdminPage() {
               />
             </div>
 
-            {/* Logo Upload */}
             <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9]">
               <label className="block text-xs font-bold mb-2">
                 Logo পরিবর্তন (URL দিন অথবা ছবি আপলোড করুন)
@@ -1879,7 +1899,6 @@ export default function AdminPage() {
               />
             </div>
 
-            {/* Hero Banner Image & Video Upload */}
             <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold">
@@ -1948,14 +1967,14 @@ export default function AdminPage() {
                 <div className="pt-1">
                   {heroMediaType === "video" ? (
                     <video
-                      src={heroMediaUrl}
+                      src={withCacheBust(heroMediaUrl, mediaVersion)}
                       controls
                       muted
                       className="w-full max-h-48 rounded-xl object-cover bg-black"
                     />
                   ) : (
                     <img
-                      src={heroMediaUrl}
+                      src={withCacheBust(heroMediaUrl, mediaVersion)}
                       alt="Hero Preview"
                       className="w-full max-h-48 rounded-xl object-cover"
                     />
@@ -1964,7 +1983,6 @@ export default function AdminPage() {
               )}
             </div>
 
-            {/* Special Offer / Discount Banner Image & Video Upload */}
             <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold">
@@ -2057,7 +2075,6 @@ export default function AdminPage() {
               </div>
             </div>
 
-            {/* Font & Theme Colors */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold mb-1">
@@ -2114,7 +2131,6 @@ export default function AdminPage() {
               </div>
             </div>
 
-            {/* Hero Section Texts */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold mb-1">
@@ -2191,7 +2207,6 @@ export default function AdminPage() {
           </form>
         )}
 
-        {/* TAB 7: GOOGLE DRIVE OAUTH CONNECTION & DAILY FULL BACKUP */}
         {activeTab === "backup" && (
           <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-5">
             <h2 style={adminHeadingStyle} className="text-2xl text-[#203746]">
