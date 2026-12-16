@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { createCustomerNotification } from "@/lib/customer-notifications";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -97,7 +98,8 @@ export async function POST(req: NextRequest) {
       sender_number: String(sender_number).trim(),
       transaction_id: cleanTrxId,
       payment_status: "pending_verification",
-      order_status: "Pending",
+      order_status: "Order Placed",
+      status: "Order Placed",
       created_at: new Date().toISOString(),
     };
 
@@ -128,6 +130,7 @@ export async function POST(req: NextRequest) {
               customer_name: newOrder.customer_name,
               phone: newOrder.phone,
               address: newOrder.delivery_address,
+              customer_id: newOrder.customer_id,
               product_name: itemSummary,
               size: firstItem?.size || firstItem?.selectedSize || "",
               color: firstItem?.color || firstItem?.selectedColor || "",
@@ -167,7 +170,6 @@ export async function POST(req: NextRequest) {
         .select()
         .single();
 
-      // Retry with optional customer fields if columns exist
       if (error && (newOrder.customer_email || newOrder.customer_id)) {
         const retryRes = await supabase
           .from("orders")
@@ -191,7 +193,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Safely decrement stock for ordered items
       for (const it of items) {
         const prodId = it?.productId || it?.id;
         const qty = Number(it?.quantity || it?.qty || 1);
@@ -209,6 +210,17 @@ export async function POST(req: NextRequest) {
               .eq("id", prodId);
           }
         }
+      }
+
+      if (newOrder.customer_id) {
+        await createCustomerNotification({
+          supabase,
+          customerId: newOrder.customer_id,
+          orderId: data?.id || newOrder.id,
+          orderNumber,
+          title: "অর্ডার প্লেস হয়েছে",
+          message: `আপনার অর্ডার #${orderNumber} (মোট ৳${Number(total)}) গ্রহণ করা হয়েছে। পেমেন্ট যাচাই শেষে প্রসেসিং শুরু হবে।`,
+        });
       }
 
       await sendToBusinessHub();
