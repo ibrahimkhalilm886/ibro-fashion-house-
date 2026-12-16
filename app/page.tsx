@@ -45,6 +45,334 @@ interface BannerConfig {
   is_active: boolean;
 }
 
+type DashboardBucket =
+  | "all"
+  | "delivered"
+  | "processing"
+  | "in_transit"
+  | "returned"
+  | "cancelled";
+
+const TRACKING_STEPS = [
+  "Order Placed",
+  "Processing",
+  "In Review / Inquiry",
+  "Courier Assigned",
+  "In Transit",
+  "Out for Delivery",
+  "Delivered",
+] as const;
+
+function normalizeOrderStatus(rawStatus?: string): {
+  bucket: Exclude<DashboardBucket, "all">;
+  label: string;
+  stepIndex: number;
+  isException?: "returned" | "cancelled";
+} {
+  const s = String(rawStatus || "Pending").toLowerCase().trim();
+
+  if (s.includes("cancel")) {
+    return {
+      bucket: "cancelled",
+      label: "Cancelled",
+      stepIndex: 1,
+      isException: "cancelled",
+    };
+  }
+  if (s.includes("return") || s.includes("partial")) {
+    return {
+      bucket: "returned",
+      label: "Returned",
+      stepIndex: 4,
+      isException: "returned",
+    };
+  }
+  if (s.includes("deliver") && !s.includes("out")) {
+    return {
+      bucket: "delivered",
+      label: "Delivered",
+      stepIndex: 6,
+    };
+  }
+  if (s.includes("out for delivery") || s.includes("out_for_delivery")) {
+    return {
+      bucket: "in_transit",
+      label: "Out for Delivery",
+      stepIndex: 5,
+    };
+  }
+  if (
+    s.includes("transit") ||
+    s.includes("courier") ||
+    s.includes("shipped") ||
+    s.includes("booked") ||
+    s.includes("pickup")
+  ) {
+    return {
+      bucket: "in_transit",
+      label: "In Transit",
+      stepIndex: s.includes("courier") || s.includes("booked") ? 3 : 4,
+    };
+  }
+  if (s.includes("review") || s.includes("inquiry") || s.includes("hold")) {
+    return {
+      bucket: "processing",
+      label: "In Review / Inquiry",
+      stepIndex: 2,
+    };
+  }
+  if (
+    s.includes("process") ||
+    s.includes("confirm") ||
+    s.includes("pack") ||
+    s.includes("new")
+  ) {
+    return {
+      bucket: "processing",
+      label: "Processing",
+      stepIndex: 1,
+    };
+  }
+
+  return {
+    bucket: "processing",
+    label: rawStatus || "Order Placed",
+    stepIndex: 0,
+  };
+}
+
+function CustomerOrdersTracker({
+  orders,
+  loading,
+}: {
+  orders: any[];
+  loading: boolean;
+}) {
+  const [selectedBucket, setSelectedBucket] =
+    useState<DashboardBucket>("all");
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    const result = {
+      all: orders.length,
+      delivered: 0,
+      processing: 0,
+      in_transit: 0,
+      returned: 0,
+      cancelled: 0,
+    };
+    for (const ord of orders) {
+      const raw =
+        ord.order_status || ord.status || ord.courier_status || "Pending";
+      const norm = normalizeOrderStatus(raw);
+      result[norm.bucket] += 1;
+    }
+    return result;
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    if (selectedBucket === "all") return orders;
+    return orders.filter((ord) => {
+      const raw =
+        ord.order_status || ord.status || ord.courier_status || "Pending";
+      return normalizeOrderStatus(raw).bucket === selectedBucket;
+    });
+  }, [orders, selectedBucket]);
+
+  const counterCards: {
+    key: DashboardBucket;
+    label: string;
+    value: number;
+  }[] = [
+    { key: "all", label: "Total Orders", value: counts.all },
+    { key: "delivered", label: "Delivered", value: counts.delivered },
+    { key: "processing", label: "Processing", value: counts.processing },
+    { key: "in_transit", label: "In Transit", value: counts.in_transit },
+    { key: "returned", label: "Returned", value: counts.returned },
+    { key: "cancelled", label: "Cancelled", value: counts.cancelled },
+  ];
+
+  if (loading) {
+    return (
+      <p className="text-xs text-[#8C7D74] text-center py-6">
+        অর্ডার ও ট্র্যাকিং তথ্য লোড হচ্ছে...
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {counterCards.map((card) => {
+          const active = selectedBucket === card.key;
+          return (
+            <button
+              type="button"
+              key={card.key}
+              onClick={() => setSelectedBucket(card.key)}
+              className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
+                active
+                  ? "bg-[#26211F] text-white border-[#26211F]"
+                  : "bg-[#FAF6F3] text-[#26211F] border-[#EFE6DF] hover:bg-[#F3EAE4]"
+              }`}
+            >
+              <span
+                className={`block text-[10px] uppercase tracking-wider ${
+                  active ? "text-[#E5D8CE]" : "text-[#8C7D74]"
+                }`}
+              >
+                {card.label}
+              </span>
+              <strong className="text-base font-bold">{card.value}</strong>
+            </button>
+          );
+        })}
+      </div>
+
+      {filteredOrders.length === 0 ? (
+        <div className="text-center py-8 bg-[#FAF6F3] rounded-2xl border border-[#EFE6DF] px-4">
+          <p className="text-xs text-[#6E6058]">
+            এই ক্যাটাগরিতে কোনো অর্ডার পাওয়া যায়নি।
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+          {filteredOrders.map((ord) => {
+            const ordKey = String(ord.id || ord.order_number);
+            const rawStatus =
+              ord.order_status || ord.status || ord.courier_status || "Pending";
+            const norm = normalizeOrderStatus(rawStatus);
+            const trackingCode =
+              ord.tracking_code || ord.tracking_id || ord.consignment_id || "";
+            const isExpanded = expandedOrderId === ordKey;
+            const itemsList = Array.isArray(ord.items) ? ord.items : [];
+
+            return (
+              <div
+                key={ordKey}
+                className="p-3.5 rounded-2xl bg-[#FAF6F3] border border-[#EFE6DF] text-xs space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <strong className="text-[#26211F] text-sm">
+                      #{ord.order_number}
+                    </strong>
+                    {trackingCode && (
+                      <span className="ml-2 text-[11px] text-[#594E48] bg-white px-2 py-0.5 rounded-md border border-[#E5D8CE]">
+                        Track: {trackingCode}
+                      </span>
+                    )}
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E5D8CE] font-semibold text-[#9E6B6B]">
+                    {norm.label}
+                  </span>
+                </div>
+
+                {itemsList.length > 0 && (
+                  <div className="space-y-1 bg-white/80 p-2 rounded-xl border border-[#EFE6DF]">
+                    {itemsList.map((it: any, i: number) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between gap-2 text-[11px] text-[#3E3530]"
+                      >
+                        <span className="truncate font-medium">
+                          {it.name || it.product_name || "Item"}
+                          {(it.size || it.color) && (
+                            <span className="text-[#8C7D74] font-normal">
+                              {" "}
+                              ({[it.size, it.color].filter(Boolean).join(", ")})
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 font-semibold">
+                          ×{it.quantity || it.qty || 1} · ৳
+                          {Number(it.price || 0).toLocaleString("en-BD")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[#594E48]">
+                  <span>
+                    Total: <strong>৳{Number(ord.total || 0)}</strong> ·{" "}
+                    {ord.payment_method || "COD"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedOrderId(isExpanded ? null : ordKey)
+                    }
+                    className="text-[11px] font-semibold text-[#9E6B6B] hover:underline cursor-pointer"
+                  >
+                    {isExpanded ? "Hide Timeline ▲" : "Track Parcel ▼"}
+                  </button>
+                </div>
+
+                {isExpanded && (
+                  <div className="pt-2 border-t border-[#E6DBD3] space-y-2">
+                    <div className="text-[11px] font-semibold text-[#26211F]">
+                      Parcel Tracking Timeline
+                    </div>
+                    <div className="space-y-1.5">
+                      {TRACKING_STEPS.map((stepName, idx) => {
+                        const completed = idx <= norm.stepIndex;
+                        const current = idx === norm.stepIndex;
+                        return (
+                          <div
+                            key={stepName}
+                            className="flex items-center gap-2 text-[11px]"
+                          >
+                            <span
+                              className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                                completed
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-[#E8DFD8] text-[#8C7D74]"
+                              }`}
+                            >
+                              {completed ? "✓" : idx + 1}
+                            </span>
+                            <span
+                              className={
+                                current
+                                  ? "font-bold text-[#26211F]"
+                                  : completed
+                                  ? "text-[#3E3530]"
+                                  : "text-[#8C7D74]"
+                              }
+                            >
+                              {stepName}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {norm.isException && (
+                        <div className="flex items-center gap-2 text-[11px] font-bold text-red-600 pt-1">
+                          <span>!</span>
+                          <span>
+                            Final Status:{" "}
+                            {norm.isException === "returned"
+                              ? "Returned to Hub / Seller"
+                              : "Order Cancelled"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[#7E7068] pt-1">
+                      Delivery Address:{" "}
+                      {ord.delivery_address || ord.shipping_address || "—"}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const DEFAULT_CATEGORIES = [
   { name: "Dresses", filterKey: "Women" },
   { name: "Tops", filterKey: "Women" },
@@ -305,7 +633,6 @@ export default function Home() {
           );
         }
 
-        // Strict public products: only show what is published/active in DB or explicitly saved in admin
         let publishedProducts: ProductItem[] = [];
         if (pRes && pRes.ok) {
           const pData = await pRes.json();
@@ -423,20 +750,30 @@ export default function Home() {
       }
       setLoadingOrders(true);
       try {
+        const normalizeOrderRow = (o: any) => ({
+          ...o,
+          order_status:
+            o.order_status || o.status || o.courier_status || "Pending",
+          tracking_code:
+            o.tracking_code || o.tracking_id || o.consignment_id || "",
+        });
+
         const res = await fetch(`/api/orders?t=${Date.now()}`, {
           cache: "no-store",
         });
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.orders)) {
-            const matchedRemote = data.orders.filter(
-              (o: any) =>
-                o.phone === currentUser.phone ||
-                (o.customer_email &&
-                  o.customer_email.toLowerCase() ===
-                    currentUser.email.toLowerCase()) ||
-                (o.customer_id && o.customer_id === currentUser.id)
-            );
+            const matchedRemote = data.orders
+              .filter(
+                (o: any) =>
+                  o.phone === currentUser.phone ||
+                  (o.customer_email &&
+                    o.customer_email.toLowerCase() ===
+                      currentUser.email.toLowerCase()) ||
+                  (o.customer_id && o.customer_id === currentUser.id)
+              )
+              .map(normalizeOrderRow);
             setCustomerOrders(matchedRemote);
             return;
           }
@@ -445,14 +782,16 @@ export default function Home() {
         const localOrders: OrderRecord[] = JSON.parse(
           localStorage.getItem("ibro_store_orders") || "[]"
         );
-        const matchedLocal = localOrders.filter(
-          (o: any) =>
-            o.phone === currentUser.phone ||
-            (o.customer_email &&
-              o.customer_email.toLowerCase() ===
-                currentUser.email.toLowerCase()) ||
-            (o.customer_id && o.customer_id === currentUser.id)
-        );
+        const matchedLocal = localOrders
+          .filter(
+            (o: any) =>
+              o.phone === currentUser.phone ||
+              (o.customer_email &&
+                o.customer_email.toLowerCase() ===
+                  currentUser.email.toLowerCase()) ||
+              (o.customer_id && o.customer_id === currentUser.id)
+          )
+          .map(normalizeOrderRow);
         setCustomerOrders(matchedLocal);
       } catch {
         // Keep current orders
@@ -1889,44 +2228,10 @@ export default function Home() {
                     </div>
                   </form>
                 ) : (
-                  <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                    {loadingOrders ? (
-                      <p className="text-xs text-[#8C7D74] text-center py-6">
-                        অর্ডার লোড হচ্ছে...
-                      </p>
-                    ) : customerOrders.length === 0 ? (
-                      <div className="text-center py-8 bg-[#FAF6F3] rounded-2xl border border-[#EFE6DF] px-4">
-                        <p className="text-xs text-[#6E6058]">
-                          আপনার এই প্রোফাইল দিয়ে এখনো কোনো অর্ডার করা হয়নি।
-                        </p>
-                      </div>
-                    ) : (
-                      customerOrders.map((ord) => (
-                        <div
-                          key={ord.id || ord.order_number}
-                          className="p-3.5 rounded-2xl bg-[#FAF6F3] border border-[#EFE6DF] text-xs space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <strong className="text-[#26211F]">
-                              #{ord.order_number}
-                            </strong>
-                            <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E5D8CE] font-semibold text-[#9E6B6B]">
-                              {ord.order_status}
-                            </span>
-                          </div>
-                          <div className="text-[#594E48]">
-                            Total: <strong>৳{Number(ord.total)}</strong> · Advance:{" "}
-                            <strong>৳{Number(ord.advance_amount)}</strong> (
-                            {ord.payment_method})
-                          </div>
-                          <div className="text-[11px] text-[#8C7D74]">
-                            TrxID: {ord.transaction_id} · Address:{" "}
-                            {ord.delivery_address}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                  <CustomerOrdersTracker
+                    orders={customerOrders}
+                    loading={loadingOrders}
+                  />
                 )}
               </div>
             ) : (
