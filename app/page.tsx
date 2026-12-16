@@ -21,6 +21,28 @@ interface CustomerProfile {
   role?: string;
 }
 
+interface DeliveryAddressItem {
+  id: string;
+  customer_id: string;
+  label: string;
+  recipient_name: string;
+  phone: string;
+  district: string;
+  upazila_thana: string;
+  full_address: string;
+  is_default: boolean;
+}
+
+interface CustomerNotificationItem {
+  id: string;
+  customer_id: string;
+  order_number?: string | null;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
 interface ProductReview {
   id: string;
   product_id: string;
@@ -69,7 +91,7 @@ function normalizeOrderStatus(rawStatus?: string): {
   stepIndex: number;
   isException?: "returned" | "cancelled";
 } {
-  const s = String(rawStatus || "Pending").toLowerCase().trim();
+  const s = String(rawStatus || "Order Placed").toLowerCase().trim();
 
   if (s.includes("cancel")) {
     return {
@@ -163,7 +185,7 @@ function CustomerOrdersTracker({
     };
     for (const ord of orders) {
       const raw =
-        ord.order_status || ord.status || ord.courier_status || "Pending";
+        ord.order_status || ord.status || ord.courier_status || "Order Placed";
       const norm = normalizeOrderStatus(raw);
       result[norm.bucket] += 1;
     }
@@ -174,7 +196,7 @@ function CustomerOrdersTracker({
     if (selectedBucket === "all") return orders;
     return orders.filter((ord) => {
       const raw =
-        ord.order_status || ord.status || ord.courier_status || "Pending";
+        ord.order_status || ord.status || ord.courier_status || "Order Placed";
       return normalizeOrderStatus(raw).bucket === selectedBucket;
     });
   }, [orders, selectedBucket]);
@@ -240,7 +262,10 @@ function CustomerOrdersTracker({
           {filteredOrders.map((ord) => {
             const ordKey = String(ord.id || ord.order_number);
             const rawStatus =
-              ord.order_status || ord.status || ord.courier_status || "Pending";
+              ord.order_status ||
+              ord.status ||
+              ord.courier_status ||
+              "Order Placed";
             const norm = normalizeOrderStatus(rawStatus);
             const trackingCode =
               ord.tracking_code || ord.tracking_id || ord.consignment_id || "";
@@ -373,6 +398,391 @@ function CustomerOrdersTracker({
   );
 }
 
+function MultipleAddressBook({
+  customerId,
+  defaultName,
+  defaultPhone,
+  onSelectAddress,
+}: {
+  customerId: string;
+  defaultName: string;
+  defaultPhone: string;
+  onSelectAddress?: (formattedAddress: string) => void;
+}) {
+  const [addresses, setAddresses] = useState<DeliveryAddressItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [label, setLabel] = useState("Home");
+  const [recipientName, setRecipientName] = useState(defaultName);
+  const [phone, setPhone] = useState(defaultPhone);
+  const [district, setDistrict] = useState("");
+  const [upazilaThana, setUpazilaThana] = useState("");
+  const [fullAddress, setFullAddress] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  const storageKey = `ibro_addresses_${customerId}`;
+
+  useEffect(() => {
+    setRecipientName(defaultName);
+    setPhone(defaultPhone);
+  }, [defaultName, defaultPhone]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadAddresses() {
+      if (!customerId) return;
+      setLoading(true);
+      try {
+        const supabase = getSupabaseClient();
+        if (supabase) {
+          const { data, error } = await supabase
+            .from("customer_addresses")
+            .select("*")
+            .eq("customer_id", customerId)
+            .order("is_default", { ascending: false })
+            .order("created_at", { ascending: false });
+
+          if (!error && Array.isArray(data) && active) {
+            setAddresses(data as DeliveryAddressItem[]);
+            localStorage.setItem(storageKey, JSON.stringify(data));
+            return;
+          }
+        }
+        const cached = JSON.parse(localStorage.getItem(storageKey) || "[]");
+        if (active && Array.isArray(cached)) {
+          setAddresses(cached);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadAddresses();
+    return () => {
+      active = false;
+    };
+  }, [customerId, storageKey]);
+
+  const persistList = (nextList: DeliveryAddressItem[]) => {
+    setAddresses(nextList);
+    localStorage.setItem(storageKey, JSON.stringify(nextList));
+  };
+
+  const handleAddAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg("");
+    if (!recipientName.trim() || !phone.trim() || !fullAddress.trim()) {
+      setStatusMsg("নাম, ফোন এবং পূর্ণ ঠিকানা দিন।");
+      return;
+    }
+
+    const newItem: DeliveryAddressItem = {
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `addr-${Date.now()}`,
+      customer_id: customerId,
+      label: label.trim() || "Home",
+      recipient_name: recipientName.trim(),
+      phone: phone.trim(),
+      district: district.trim() || "Dhaka",
+      upazila_thana: upazilaThana.trim() || "",
+      full_address: fullAddress.trim(),
+      is_default: addresses.length === 0,
+    };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase.from("customer_addresses").insert(newItem);
+    }
+
+    const next = [newItem, ...addresses];
+    persistList(next);
+    setDistrict("");
+    setUpazilaThana("");
+    setFullAddress("");
+    setStatusMsg("নতুন ডেলিভারি ঠিকানা যুক্ত হয়েছে।");
+
+    if (onSelectAddress) {
+      const combined = [
+        newItem.full_address,
+        newItem.upazila_thana,
+        newItem.district,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      onSelectAddress(combined);
+    }
+  };
+
+  const handleSetDefault = async (addr: DeliveryAddressItem) => {
+    const next = addresses.map((a) => ({
+      ...a,
+      is_default: a.id === addr.id,
+    }));
+    persistList(next);
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase
+        .from("customer_addresses")
+        .update({ is_default: false })
+        .eq("customer_id", customerId);
+      await supabase
+        .from("customer_addresses")
+        .update({ is_default: true })
+        .eq("id", addr.id);
+    }
+
+    if (onSelectAddress) {
+      const combined = [addr.full_address, addr.upazila_thana, addr.district]
+        .filter(Boolean)
+        .join(", ");
+      onSelectAddress(combined);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    const next = addresses.filter((a) => a.id !== id);
+    persistList(next);
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase.from("customer_addresses").delete().eq("id", id);
+    }
+  };
+
+  return (
+    <div className="space-y-4 text-xs">
+      <form
+        onSubmit={handleAddAddress}
+        className="p-3.5 rounded-2xl bg-[#FAF6F3] border border-[#EFE6DF] space-y-2.5"
+      >
+        <div className="font-semibold text-[#26211F]">
+          নতুন ডেলিভারি ঠিকানা যোগ করুন
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
+          >
+            <option value="Home">Home</option>
+            <option value="Office">Office</option>
+            <option value="Other">Other</option>
+          </select>
+          <input
+            type="text"
+            placeholder="প্রাপকের নাম *"
+            value={recipientName}
+            onChange={(e) => setRecipientName(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <input
+            type="tel"
+            placeholder="ফোন নম্বর *"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
+          />
+          <input
+            type="text"
+            placeholder="জেলা (District)"
+            value={district}
+            onChange={(e) => setDistrict(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
+          />
+          <input
+            type="text"
+            placeholder="থানা / এলাকা"
+            value={upazilaThana}
+            onChange={(e) => setUpazilaThana(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
+          />
+        </div>
+
+        <input
+          type="text"
+          placeholder="বাসা/হোল্ডিং, রোড, বিস্তারিত ঠিকানা *"
+          value={fullAddress}
+          onChange={(e) => setFullAddress(e.target.value)}
+          className="w-full px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
+        />
+
+        {statusMsg && (
+          <p className="text-[11px] font-medium text-[#9E6B6B]">{statusMsg}</p>
+        )}
+
+        <button
+          type="submit"
+          className="w-full py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white font-semibold cursor-pointer"
+        >
+          + Save Delivery Address
+        </button>
+      </form>
+
+      {loading ? (
+        <p className="text-center text-[#8C7D74] py-4">ঠিকানা লোড হচ্ছে...</p>
+      ) : addresses.length === 0 ? (
+        <p className="text-center text-[#8C7D74] py-4">
+          কোনো সংরক্ষিত ঠিকানা নেই।
+        </p>
+      ) : (
+        <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+          {addresses.map((addr) => (
+            <div
+              key={addr.id}
+              className="p-3 rounded-2xl bg-white border border-[#EFE6DF] flex items-start justify-between gap-2"
+            >
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <strong className="text-[#26211F]">{addr.label}</strong>
+                  {addr.is_default && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                      Default
+                    </span>
+                  )}
+                </div>
+                <div className="text-[#3E3530]">
+                  {addr.recipient_name} · {addr.phone}
+                </div>
+                <div className="text-[11px] text-[#7E7068]">
+                  {[addr.full_address, addr.upazila_thana, addr.district]
+                    .filter(Boolean)
+                    .join(", ")}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1 shrink-0">
+                {!addr.is_default && (
+                  <button
+                    type="button"
+                    onClick={() => handleSetDefault(addr)}
+                    className="px-2.5 py-1 rounded-lg bg-[#FAF6F3] hover:bg-[#EFE6DF] text-[10px] font-semibold cursor-pointer"
+                  >
+                    Set Default
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDelete(addr.id)}
+                  className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50 text-[10px] font-semibold cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CustomerNotificationsList({ customerId }: { customerId: string }) {
+  const [items, setItems] = useState<CustomerNotificationItem[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const storageKey = `ibro_notifications_${customerId}`;
+
+  useEffect(() => {
+    let active = true;
+    async function loadNotifications() {
+      if (!customerId) return;
+      setLoading(true);
+      try {
+        const supabase = getSupabaseClient();
+        if (supabase) {
+          const { data, error } = await supabase
+            .from("notifications")
+            .select("*")
+            .eq("customer_id", customerId)
+            .order("created_at", { ascending: false });
+
+          if (!error && Array.isArray(data) && active) {
+            setItems(data as CustomerNotificationItem[]);
+            localStorage.setItem(storageKey, JSON.stringify(data));
+            return;
+          }
+        }
+        const cached = JSON.parse(localStorage.getItem(storageKey) || "[]");
+        if (active && Array.isArray(cached)) {
+          setItems(cached);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadNotifications();
+    return () => {
+      active = false;
+    };
+  }, [customerId, storageKey]);
+
+  const markAsRead = async (id: string) => {
+    const next = items.map((n) => (n.id === id ? { ...n, is_read: true } : n));
+    setItems(next);
+    localStorage.setItem(storageKey, JSON.stringify(next));
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase
+        .from("notifications")
+        .update({ is_read: true })
+        .eq("id", id);
+    }
+  };
+
+  if (loading) {
+    return (
+      <p className="text-xs text-[#8C7D74] text-center py-6">
+        নোটিফিকেশন লোড হচ্ছে...
+      </p>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div className="text-center py-8 bg-[#FAF6F3] rounded-2xl border border-[#EFE6DF] px-4 text-xs text-[#6E6058]">
+        এখনো কোনো নোটিফিকেশন আসেনি। অর্ডার বা কুরিয়ার আপডেট হলে এখানে দেখাবে।
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1 text-xs">
+      {items.map((n) => (
+        <div
+          key={n.id}
+          onClick={() => !n.is_read && markAsRead(n.id)}
+          className={`p-3 rounded-2xl border transition cursor-pointer ${
+            n.is_read
+              ? "bg-white border-[#EFE6DF] opacity-80"
+              : "bg-[#FAF6F3] border-[#DFD1C7]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-[#26211F]">{n.title}</strong>
+            {!n.is_read && (
+              <span className="px-2 py-0.5 rounded-full bg-[#9E6B6B] text-white text-[10px] font-semibold">
+                New
+              </span>
+            )}
+          </div>
+          <p className="text-[#594E48] mt-1 leading-relaxed">{n.message}</p>
+          {n.order_number && (
+            <span className="inline-block mt-1 text-[10px] text-[#8C7D74]">
+              Order #{n.order_number}
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const DEFAULT_CATEGORIES = [
   { name: "Dresses", filterKey: "Women" },
   { name: "Tops", filterKey: "Women" },
@@ -434,7 +844,9 @@ export default function Home() {
 
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
-  const [profileTab, setProfileTab] = useState<"details" | "orders">("details");
+  const [profileTab, setProfileTab] = useState<
+    "details" | "orders" | "addresses" | "notifications"
+  >("details");
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [pendingProductAfterAuth, setPendingProductAfterAuth] =
     useState<ProductItem | null>(null);
@@ -470,10 +882,12 @@ export default function Home() {
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
-  const [deliveryZone, setDeliveryZone] = useState<"inside" | "outside">("inside");
-  const [paymentMethod, setPaymentMethod] = useState<"bKash" | "Nagad" | "Rocket">(
-    "bKash"
+  const [deliveryZone, setDeliveryZone] = useState<"inside" | "outside">(
+    "inside"
   );
+  const [paymentMethod, setPaymentMethod] = useState<
+    "bKash" | "Nagad" | "Rocket"
+  >("bKash");
   const [senderNumber, setSenderNumber] = useState("");
   const [transactionId, setTransactionId] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -728,7 +1142,7 @@ export default function Home() {
           }
         }
       } catch {
-        // Keep clean empty state rather than stale/default flash
+        // Keep clean empty state
       } finally {
         if (active) {
           setLoadingStore(false);
@@ -753,7 +1167,7 @@ export default function Home() {
         const normalizeOrderRow = (o: any) => ({
           ...o,
           order_status:
-            o.order_status || o.status || o.courier_status || "Pending",
+            o.order_status || o.status || o.courier_status || "Order Placed",
           tracking_code:
             o.tracking_code || o.tracking_id || o.consignment_id || "",
         });
@@ -2048,7 +2462,7 @@ export default function Home() {
                 </h2>
                 <p className="text-[11px] text-[#8C7D74]">
                   {currentUser
-                    ? "প্রোফাইল তথ্য, ঠিকানা এবং আপনার অর্ডারসমূহ পরিচালনা করুন"
+                    ? "প্রোফাইল, ঠিকানা, নোটিফিকেশন এবং অর্ডার ট্র্যাকিং পরিচালনা করুন"
                     : "আগে প্রোফাইল তৈরি করুন, তারপর সহজেই অর্ডার ও রিভিউ দিন"}
                 </p>
               </div>
@@ -2101,32 +2515,54 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div className="flex gap-2 mb-4 bg-[#F7F2EE] p-1 rounded-full">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-4 bg-[#F7F2EE] p-1 rounded-2xl">
                   <button
                     type="button"
                     onClick={() => setProfileTab("details")}
-                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
                       profileTab === "details"
                         ? "bg-white text-[#26211F] shadow-sm"
                         : "text-[#6E6058] hover:text-[#26211F]"
                     }`}
                   >
-                    Profile Settings
+                    Profile
                   </button>
                   <button
                     type="button"
                     onClick={() => setProfileTab("orders")}
-                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
                       profileTab === "orders"
                         ? "bg-white text-[#26211F] shadow-sm"
                         : "text-[#6E6058] hover:text-[#26211F]"
                     }`}
                   >
-                    My Orders ({customerOrders.length})
+                    Orders ({customerOrders.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfileTab("addresses")}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                      profileTab === "addresses"
+                        ? "bg-white text-[#26211F] shadow-sm"
+                        : "text-[#6E6058] hover:text-[#26211F]"
+                    }`}
+                  >
+                    Addresses
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfileTab("notifications")}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                      profileTab === "notifications"
+                        ? "bg-white text-[#26211F] shadow-sm"
+                        : "text-[#6E6058] hover:text-[#26211F]"
+                    }`}
+                  >
+                    Alerts
                   </button>
                 </div>
 
-                {profileTab === "details" ? (
+                {profileTab === "details" && (
                   <form onSubmit={handleProfileSave} className="space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FAF6F3] p-3 rounded-xl border border-[#EFE6DF]">
                       <div>
@@ -2227,11 +2663,29 @@ export default function Home() {
                       </button>
                     </div>
                   </form>
-                ) : (
+                )}
+
+                {profileTab === "orders" && (
                   <CustomerOrdersTracker
                     orders={customerOrders}
                     loading={loadingOrders}
                   />
+                )}
+
+                {profileTab === "addresses" && (
+                  <MultipleAddressBook
+                    customerId={currentUser.id}
+                    defaultName={currentUser.full_name}
+                    defaultPhone={currentUser.phone}
+                    onSelectAddress={(picked) => {
+                      setAddress(picked);
+                      setEditAddress(picked);
+                    }}
+                  />
+                )}
+
+                {profileTab === "notifications" && (
+                  <CustomerNotificationsList customerId={currentUser.id} />
                 )}
               </div>
             ) : (
