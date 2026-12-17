@@ -17,6 +17,9 @@ interface CustomerProfile {
   full_name: string;
   email: string;
   phone: string;
+  alternative_phone?: string;
+  whatsapp_number?: string;
+  whatsapp_verified?: boolean;
   password_text: string;
   avatar_url?: string;
   address?: string;
@@ -85,6 +88,73 @@ type ProfileWorkspaceTab =
   | "addresses"
   | "alerts";
 
+const BANGLADESH_64_DISTRICTS = [
+  "Bagerhat",
+  "Bandarban",
+  "Barguna",
+  "Barishal",
+  "Bhola",
+  "Bogura",
+  "Brahmanbaria",
+  "Chandpur",
+  "Chapainawabganj",
+  "Chattogram",
+  "Chuadanga",
+  "Cox's Bazar",
+  "Cumilla",
+  "Dhaka",
+  "Dinajpur",
+  "Faridpur",
+  "Feni",
+  "Gaibandha",
+  "Gazipur",
+  "Gopalganj",
+  "Habiganj",
+  "Jamalpur",
+  "Jashore",
+  "Jhalokati",
+  "Jhenaidah",
+  "Joypurhat",
+  "Khagrachhari",
+  "Khulna",
+  "Kishoreganj",
+  "Kurigram",
+  "Kushtia",
+  "Lakshmipur",
+  "Lalmonirhat",
+  "Madaripur",
+  "Magura",
+  "Manikganj",
+  "Meherpur",
+  "Moulvibazar",
+  "Munshiganj",
+  "Mymensingh",
+  "Naogaon",
+  "Narail",
+  "Narayanganj",
+  "Narsingdi",
+  "Natore",
+  "Netrokona",
+  "Nilphamari",
+  "Noakhali",
+  "Pabna",
+  "Panchagarh",
+  "Patuakhali",
+  "Pirojpur",
+  "Rajbari",
+  "Rajshahi",
+  "Rangamati",
+  "Rangpur",
+  "Satkhira",
+  "Shariatpur",
+  "Sherpur",
+  "Sirajganj",
+  "Sunamganj",
+  "Sylhet",
+  "Tangail",
+  "Thakurgaon",
+];
+
 const TRACKING_STEPS = [
   "Order Placed",
   "Processing",
@@ -150,7 +220,10 @@ function classifyOrder(rawStatus?: string): {
   ) {
     return {
       category: "in_transit",
-      badgeLabel: s.includes("courier") || s.includes("booked") ? "Courier Assigned" : "In Transit",
+      badgeLabel:
+        s.includes("courier") || s.includes("booked")
+          ? "Courier Assigned"
+          : "In Transit",
       stepIndex: s.includes("courier") || s.includes("booked") ? 2 : 3,
     };
   }
@@ -196,10 +269,10 @@ function FullPageCustomerPortal({
   orders,
   loadingOrders,
   wishlistCount,
-  dataVersion,
   authMode,
   setAuthMode,
   authError,
+  setAuthError,
   authMessage,
   authIdentifier,
   setAuthIdentifier,
@@ -211,10 +284,25 @@ function FullPageCustomerPortal({
   setRegEmail,
   regPhone,
   setRegPhone,
+  regAltPhone,
+  setRegAltPhone,
+  regWhatsapp,
+  setRegWhatsapp,
+  regDistrict,
+  setRegDistrict,
   regAddress,
   setRegAddress,
   regPassword,
   setRegPassword,
+  otpInput,
+  setOtpInput,
+  otpSent,
+  otpVerified,
+  setOtpVerified,
+  otpStatusMsg,
+  otpBusy,
+  onSendWhatsappOtp,
+  onVerifyWhatsappOtp,
   onRegisterSubmit,
   onLoginSubmit,
   onLogout,
@@ -237,10 +325,10 @@ function FullPageCustomerPortal({
   orders: any[];
   loadingOrders: boolean;
   wishlistCount: number;
-  dataVersion: number;
   authMode: "login" | "register";
   setAuthMode: (mode: "login" | "register") => void;
   authError: string;
+  setAuthError: (v: string) => void;
   authMessage: string;
   authIdentifier: string;
   setAuthIdentifier: (v: string) => void;
@@ -252,11 +340,26 @@ function FullPageCustomerPortal({
   setRegEmail: (v: string) => void;
   regPhone: string;
   setRegPhone: (v: string) => void;
+  regAltPhone: string;
+  setRegAltPhone: (v: string) => void;
+  regWhatsapp: string;
+  setRegWhatsapp: (v: string) => void;
+  regDistrict: string;
+  setRegDistrict: (v: string) => void;
   regAddress: string;
   setRegAddress: (v: string) => void;
   regPassword: string;
   setRegPassword: (v: string) => void;
-  onRegisterSubmit: (e: React.FormEvent) => void;
+  otpInput: string;
+  setOtpInput: (v: string) => void;
+  otpSent: boolean;
+  otpVerified: boolean;
+  setOtpVerified: (v: boolean) => void;
+  otpStatusMsg: string;
+  otpBusy: boolean;
+  onSendWhatsappOtp: () => void;
+  onVerifyWhatsappOtp: () => void;
+  onRegisterSubmit: (e: React.FormEvent, finalAddress?: string) => void;
   onLoginSubmit: (e: React.FormEvent) => void;
   onLogout: () => void;
   editName: string;
@@ -276,6 +379,8 @@ function FullPageCustomerPortal({
 }) {
   const [activeTab, setActiveTab] = useState<ProfileWorkspaceTab>("dashboard");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [selectedOrderFilter, setSelectedOrderFilter] = useState<
     "all" | OrderCategoryKey
   >("all");
@@ -287,7 +392,7 @@ function FullPageCustomerPortal({
   const [addrLabel, setAddrLabel] = useState("Home");
   const [addrRecipient, setAddrRecipient] = useState("");
   const [addrPhone, setAddrPhone] = useState("");
-  const [addrDistrict, setAddrDistrict] = useState("");
+  const [addrDistrict, setAddrDistrict] = useState("Dhaka");
   const [addrThana, setAddrThana] = useState("");
   const [addrFull, setAddrFull] = useState("");
   const [addrNotice, setAddrNotice] = useState("");
@@ -435,7 +540,7 @@ function FullPageCustomerPortal({
       label: addrLabel || "Home",
       recipient_name: addrRecipient.trim(),
       phone: addrPhone.trim(),
-      district: addrDistrict.trim() || "Dhaka",
+      district: addrDistrict || "Dhaka",
       upazila_thana: addrThana.trim() || "",
       full_address: addrFull.trim(),
       is_default: addresses.length === 0,
@@ -457,7 +562,6 @@ function FullPageCustomerPortal({
       .filter(Boolean)
       .join(", ");
     onSelectAddressForCheckout(joined);
-    setAddrDistrict("");
     setAddrThana("");
     setAddrFull("");
     setAddrNotice("নতুন ঠিকানা সংরক্ষণ করা হয়েছে।");
@@ -514,26 +618,91 @@ function FullPageCustomerPortal({
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
+  const inputStyle: React.CSSProperties = {
+    width: "100%",
+    padding: "11px 14px",
+    borderRadius: "10px",
+    backgroundColor: "#0B0E17",
+    border: "1px solid #2A3142",
+    color: "#FFFFFF",
+    fontSize: "14px",
+    outline: "none",
+    boxSizing: "border-box",
+  };
+
+  const labelStyle: React.CSSProperties = {
+    display: "block",
+    fontSize: "12px",
+    fontWeight: 600,
+    color: "#CBD5E1",
+    marginBottom: "6px",
+  };
+
   return (
-    <section className="min-h-[calc(100vh-100px)] w-full bg-[#090B10] text-slate-100 py-6 px-4 sm:px-6 lg:px-10">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+    <section
+      style={{
+        minHeight: "calc(100vh - 64px)",
+        width: "100%",
+        backgroundColor: "#090B10",
+        color: "#F1F5F9",
+        padding: "28px 16px",
+        boxSizing: "border-box",
+        fontFamily: "system-ui, -apple-system, sans-serif",
+      }}
+    >
+      <div style={{ maxWidth: "1120px", margin: "0 auto" }}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            borderBottom: "1px solid #1E2535",
+            paddingBottom: "16px",
+            marginBottom: "24px",
+          }}
+        >
           <div>
-            <p className="text-[11px] uppercase tracking-[0.22em] text-slate-400">
+            <p
+              style={{
+                fontSize: "11px",
+                letterSpacing: "0.18em",
+                textTransform: "uppercase",
+                color: "#94A3B8",
+                margin: 0,
+              }}
+            >
               IBRO FASHION HOUSE · CUSTOMER WORKSPACE
             </p>
-            <h1 className="text-xl sm:text-2xl font-semibold text-white mt-0.5">
+            <h1
+              style={{
+                fontSize: "24px",
+                fontWeight: 700,
+                color: "#FFFFFF",
+                margin: "4px 0 0 0",
+              }}
+            >
               {currentUser
                 ? "Customer Profile & Parcel Hub"
                 : "Customer Registration & Account"}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <button
               type="button"
               onClick={onBackToStore}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-white transition cursor-pointer"
+              style={{
+                padding: "9px 16px",
+                borderRadius: "10px",
+                backgroundColor: "#1A2030",
+                border: "1px solid #2E374D",
+                color: "#FFFFFF",
+                fontSize: "12px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
             >
               ← Back to Storefront
             </button>
@@ -541,7 +710,16 @@ function FullPageCustomerPortal({
               <button
                 type="button"
                 onClick={onLogout}
-                className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-medium text-rose-200 transition cursor-pointer"
+                style={{
+                  padding: "9px 16px",
+                  borderRadius: "10px",
+                  backgroundColor: "rgba(244,63,94,0.15)",
+                  border: "1px solid rgba(244,63,94,0.4)",
+                  color: "#FDA4AF",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
               >
                 Logout
               </button>
@@ -550,196 +728,596 @@ function FullPageCustomerPortal({
         </div>
 
         {!currentUser ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-5 rounded-3xl bg-[#111520] border border-white/10 p-6 sm:p-8 space-y-5">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-medium border border-emerald-400/25">
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+              gap: "24px",
+              alignItems: "start",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: "#111622",
+                border: "1px solid #1E2535",
+                borderRadius: "20px",
+                padding: "28px",
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-block",
+                  padding: "6px 12px",
+                  borderRadius: "999px",
+                  backgroundColor: "rgba(16,185,129,0.14)",
+                  border: "1px solid rgba(16,185,129,0.35)",
+                  color: "#34D399",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                }}
+              >
                 ✦ Full-Screen Customer Portal
               </span>
-              <h2 className="text-2xl sm:text-3xl font-semibold text-white leading-snug">
+
+              <h2
+                style={{
+                  fontSize: "26px",
+                  fontWeight: 700,
+                  color: "#FFFFFF",
+                  lineHeight: 1.35,
+                  margin: "18px 0 12px 0",
+                }}
+              >
                 আপনার অর্ডার, লাইভ পার্সেল ট্র্যাকিং ও ঠিকানা এক জায়গায়
               </h2>
-              <p className="text-sm text-slate-400 leading-relaxed">
+              <p
+                style={{
+                  fontSize: "14px",
+                  color: "#94A3B8",
+                  lineHeight: 1.6,
+                  margin: 0,
+                }}
+              >
                 প্রোফাইল তৈরি বা লগইন করলে পুরো স্ক্রিনজুড়ে ড্যাশবোর্ড, ডেলিভারি
                 পারফরম্যান্স, কুরিয়ার ট্র্যাকিং ও অর্ডার হিস্ট্রি দেখতে পারবেন।
               </p>
 
-              <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
-                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                  <strong className="text-white block text-sm">
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "12px",
+                  marginTop: "22px",
+                }}
+              >
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "14px",
+                    backgroundColor: "#0B0E17",
+                    border: "1px solid #1E2535",
+                  }}
+                >
+                  <strong
+                    style={{
+                      display: "block",
+                      color: "#FFFFFF",
+                      fontSize: "14px",
+                      marginBottom: "4px",
+                    }}
+                  >
                     6 Status Counters
                   </strong>
-                  <span className="text-slate-400">
+                  <span style={{ color: "#94A3B8", fontSize: "12px" }}>
                     Total, Delivered, Returned &amp; more
                   </span>
                 </div>
-                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                  <strong className="text-white block text-sm">
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "14px",
+                    backgroundColor: "#0B0E17",
+                    border: "1px solid #1E2535",
+                  }}
+                >
+                  <strong
+                    style={{
+                      display: "block",
+                      color: "#FFFFFF",
+                      fontSize: "14px",
+                      marginBottom: "4px",
+                    }}
+                  >
                     Live Parcel Track
                   </strong>
-                  <span className="text-slate-400">
+                  <span style={{ color: "#94A3B8", fontSize: "12px" }}>
                     Steadfast / Pathao ID &amp; steps
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="lg:col-span-7 rounded-3xl bg-[#111520] border border-white/10 p-6 sm:p-8">
+            <div
+              style={{
+                backgroundColor: "#111622",
+                border: "1px solid #1E2535",
+                borderRadius: "20px",
+                padding: "28px",
+              }}
+            >
               {authMessage && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-amber-200 text-xs">
+                <div
+                  style={{
+                    marginBottom: "16px",
+                    padding: "12px 14px",
+                    borderRadius: "12px",
+                    backgroundColor: "rgba(245,158,11,0.14)",
+                    border: "1px solid rgba(245,158,11,0.35)",
+                    color: "#FCD34D",
+                    fontSize: "13px",
+                  }}
+                >
                   {authMessage}
                 </div>
               )}
 
-              <div className="flex gap-2 p-1 rounded-2xl bg-black/40 border border-white/10 mb-6">
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "6px",
+                  padding: "5px",
+                  borderRadius: "12px",
+                  backgroundColor: "#0B0E17",
+                  border: "1px solid #1E2535",
+                  marginBottom: "22px",
+                }}
+              >
                 <button
                   type="button"
-                  onClick={() => setAuthMode("register")}
-                  className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                    authMode === "register"
-                      ? "bg-white text-slate-950"
-                      : "text-slate-300 hover:text-white"
-                  }`}
+                  onClick={() => {
+                    setAuthError("");
+                    setAuthMode("register");
+                  }}
+                  style={{
+                    padding: "10px",
+                    borderRadius: "9px",
+                    border: "none",
+                    backgroundColor:
+                      authMode === "register" ? "#FFFFFF" : "transparent",
+                    color: authMode === "register" ? "#0F172A" : "#94A3B8",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
                 >
                   Create Customer Profile
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAuthMode("login")}
-                  className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                    authMode === "login"
-                      ? "bg-white text-slate-950"
-                      : "text-slate-300 hover:text-white"
-                  }`}
+                  onClick={() => {
+                    setAuthError("");
+                    setAuthMode("login");
+                  }}
+                  style={{
+                    padding: "10px",
+                    borderRadius: "9px",
+                    border: "none",
+                    backgroundColor:
+                      authMode === "login" ? "#FFFFFF" : "transparent",
+                    color: authMode === "login" ? "#0F172A" : "#94A3B8",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
                 >
                   Login to Account
                 </button>
               </div>
 
               {authMode === "register" ? (
-                <form onSubmit={onRegisterSubmit} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <form
+                  onSubmit={(e) => {
+                    const combined = regAddress.trim().includes(regDistrict)
+                      ? regAddress.trim()
+                      : `${regAddress.trim()}${
+                          regAddress.trim() ? ", " : ""
+                        }${regDistrict}`;
+                    onRegisterSubmit(e, combined);
+                  }}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "15px",
+                  }}
+                >
+                  <div>
+                    <label style={labelStyle}>পূর্ণ নাম *</label>
+                    <input
+                      required
+                      type="text"
+                      placeholder="আপনার পূর্ণ নাম লিখুন"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      style={inputStyle}
+                    />
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(175px, 1fr))",
+                      gap: "14px",
+                    }}
+                  >
                     <div>
-                      <label className="block text-xs text-slate-300 mb-1.5">
-                        পূর্ণ নাম *
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        placeholder="Ibrahim Khalil"
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-300 mb-1.5">
-                        মোবাইল নম্বর *
-                      </label>
+                      <label style={labelStyle}>মোবাইল নম্বর *</label>
                       <input
                         required
                         type="tel"
-                        placeholder="01712345678"
+                        placeholder="01XXXXXXXXX"
                         value={regPhone}
                         onChange={(e) => setRegPhone(e.target.value)}
-                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>
+                        Alternative Number (ঐচ্ছিক)
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="বিকল্প মোবাইল নম্বর"
+                        value={regAltPhone}
+                        onChange={(e) => setRegAltPhone(e.target.value)}
+                        style={inputStyle}
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs text-slate-300 mb-1.5">
-                        ইমেইল ঠিকানা *
+                  <div
+                    style={{
+                      padding: "14px",
+                      borderRadius: "14px",
+                      backgroundColor: "#0B0E17",
+                      border: otpVerified
+                        ? "1px solid rgba(16,185,129,0.5)"
+                        : "1px solid #2A3142",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "10px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                      }}
+                    >
+                      <label style={{ ...labelStyle, marginBottom: 0 }}>
+                        WhatsApp নম্বর *{" "}
+                        <span style={{ color: "#F87171", fontWeight: 700 }}>
+                          (WhatsApp নম্বর বাধ্যতামূলক)
+                        </span>
                       </label>
+
+                      {regPhone && !regWhatsapp && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegWhatsapp(regPhone);
+                            setOtpVerified(false);
+                          }}
+                          style={{
+                            padding: "4px 10px",
+                            borderRadius: "8px",
+                            border: "1px solid #2E374D",
+                            backgroundColor: "#151B2B",
+                            color: "#CBD5E1",
+                            fontSize: "11px",
+                            cursor: "pointer",
+                          }}
+                        >
+                          একই নম্বর ব্যবহার করুন
+                        </button>
+                      )}
+                    </div>
+
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      <input
+                        required
+                        type="tel"
+                        placeholder="WhatsApp নম্বর বাধ্যতামূলক (01XXXXXXXXX)"
+                        value={regWhatsapp}
+                        onChange={(e) => {
+                          setRegWhatsapp(e.target.value);
+                          setOtpVerified(false);
+                        }}
+                        style={{ ...inputStyle, flex: "1 1 190px" }}
+                      />
+                      <button
+                        type="button"
+                        disabled={otpBusy || otpVerified}
+                        onClick={onSendWhatsappOtp}
+                        style={{
+                          padding: "0 16px",
+                          height: "42px",
+                          borderRadius: "10px",
+                          border: "none",
+                          backgroundColor: otpVerified ? "#10B981" : "#0EA5E9",
+                          color: "#090B10",
+                          fontSize: "12px",
+                          fontWeight: 700,
+                          cursor: otpVerified ? "default" : "pointer",
+                        }}
+                      >
+                        {otpVerified
+                          ? "✓ Verified"
+                          : otpBusy
+                          ? "Sending..."
+                          : "Send OTP"}
+                      </button>
+                    </div>
+
+                    {otpSent && !otpVerified && (
+                      <div
+                        style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}
+                      >
+                        <input
+                          type="text"
+                          maxLength={6}
+                          placeholder="WhatsApp-এ আসা ৬ ডিজিটের OTP লিখুন"
+                          value={otpInput}
+                          onChange={(e) =>
+                            setOtpInput(e.target.value.replace(/[^0-9]/g, ""))
+                          }
+                          style={{ ...inputStyle, flex: "1 1 160px" }}
+                        />
+                        <button
+                          type="button"
+                          disabled={otpBusy}
+                          onClick={onVerifyWhatsappOtp}
+                          style={{
+                            padding: "0 16px",
+                            height: "42px",
+                            borderRadius: "10px",
+                            border: "none",
+                            backgroundColor: "#22C55E",
+                            color: "#090B10",
+                            fontSize: "12px",
+                            fontWeight: 800,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {otpBusy ? "Verifying..." : "Verify OTP"}
+                        </button>
+                      </div>
+                    )}
+
+                    {otpStatusMsg && (
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: "12px",
+                          color: otpVerified ? "#34D399" : "#FCD34D",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {otpStatusMsg}
+                      </p>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(175px, 1fr))",
+                      gap: "14px",
+                    }}
+                  >
+                    <div>
+                      <label style={labelStyle}>ইমেইল ঠিকানা *</label>
                       <input
                         required
                         type="email"
-                        placeholder="ibrahim@gmail.com"
+                        placeholder="example@gmail.com"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
-                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                        style={inputStyle}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-slate-300 mb-1.5">
-                        পাসওয়ার্ড *
-                      </label>
-                      <input
-                        required
-                        type="password"
-                        placeholder="অন্তত ৪ অক্ষর"
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
-                      />
+                      <label style={labelStyle}>পাসওয়ার্ড *</label>
+                      <div style={{ position: "relative" }}>
+                        <input
+                          required
+                          type={showRegPassword ? "text" : "password"}
+                          placeholder="অন্তত ৪ অক্ষর"
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          style={{ ...inputStyle, paddingRight: "42px" }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPassword((prev) => !prev)}
+                          style={{
+                            position: "absolute",
+                            right: "10px",
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            background: "transparent",
+                            border: "none",
+                            color: "#94A3B8",
+                            cursor: "pointer",
+                            fontSize: "15px",
+                          }}
+                          title={
+                            showRegPassword ? "Hide Password" : "Show Password"
+                          }
+                        >
+                          {showRegPassword ? "🙈" : "👁️"}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs text-slate-300 mb-1.5">
-                      ডিফল্ট ডেলিভারি ঠিকানা
+                    <label style={labelStyle}>
+                      জেলা নির্বাচন করুন (৬৪ জেলা) *
+                    </label>
+                    <select
+                      value={regDistrict}
+                      onChange={(e) => setRegDistrict(e.target.value)}
+                      style={inputStyle}
+                    >
+                      {BANGLADESH_64_DISTRICTS.map((dist) => (
+                        <option key={dist} value={dist}>
+                          {dist}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>
+                      বিস্তারিত ডেলিভারি ঠিকানা (থানা/এলাকা)
                     </label>
                     <input
                       type="text"
-                      placeholder="মাতুয়াইল, যাত্রাবাড়ী, ঢাকা"
+                      placeholder="যেমন: মাতুয়াইল, যাত্রাবাড়ী, বাসা/রোড নম্বর"
                       value={regAddress}
                       onChange={(e) => setRegAddress(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                      style={inputStyle}
                     />
                   </div>
 
                   {authError && (
-                    <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 px-4 py-2.5 rounded-xl">
+                    <p
+                      style={{
+                        fontSize: "13px",
+                        color: "#FDA4AF",
+                        backgroundColor: "rgba(244,63,94,0.14)",
+                        border: "1px solid rgba(244,63,94,0.35)",
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        margin: 0,
+                      }}
+                    >
                       {authError}
                     </p>
                   )}
 
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                    style={{
+                      width: "100%",
+                      padding: "13px",
+                      borderRadius: "12px",
+                      border: "none",
+                      backgroundColor: "#0EA5E9",
+                      color: "#090B10",
+                      fontSize: "13px",
+                      fontWeight: 800,
+                      letterSpacing: "0.06em",
+                      textTransform: "uppercase",
+                      cursor: "pointer",
+                      marginTop: "4px",
+                    }}
                   >
                     Create Profile &amp; Open Dashboard
                   </button>
                 </form>
               ) : (
-                <form onSubmit={onLoginSubmit} className="space-y-4">
+                <form
+                  onSubmit={onLoginSubmit}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "16px",
+                  }}
+                >
                   <div>
-                    <label className="block text-xs text-slate-300 mb-1.5">
-                      Email বা Phone Number
+                    <label style={labelStyle}>
+                      Email, Phone বা WhatsApp Number
                     </label>
                     <input
                       required
                       type="text"
-                      placeholder="ibrahim@gmail.com অথবা 01712345678"
+                      placeholder="example@gmail.com অথবা 01XXXXXXXXX"
                       value={authIdentifier}
                       onChange={(e) => setAuthIdentifier(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                      style={inputStyle}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs text-slate-300 mb-1.5">
-                      Password
-                    </label>
-                    <input
-                      required
-                      type="password"
-                      placeholder="••••••••"
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
-                    />
+                    <label style={labelStyle}>Password</label>
+                    <div style={{ position: "relative" }}>
+                      <input
+                        required
+                        type={showLoginPassword ? "text" : "password"}
+                        placeholder="আপনার পাসওয়ার্ড লিখুন"
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        style={{ ...inputStyle, paddingRight: "42px" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((prev) => !prev)}
+                        style={{
+                          position: "absolute",
+                          right: "10px",
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          background: "transparent",
+                          border: "none",
+                          color: "#94A3B8",
+                          cursor: "pointer",
+                          fontSize: "15px",
+                        }}
+                      >
+                        {showLoginPassword ? "🙈" : "👁️"}
+                      </button>
+                    </div>
                   </div>
 
                   {authError && (
-                    <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 px-4 py-2.5 rounded-xl">
+                    <p
+                      style={{
+                        fontSize: "13px",
+                        color: "#FDA4AF",
+                        backgroundColor: "rgba(244,63,94,0.14)",
+                        border: "1px solid rgba(244,63,94,0.35)",
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        margin: 0,
+                      }}
+                    >
                       {authError}
                     </p>
                   )}
 
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                    style={{
+                      width: "100%",
+                      padding: "13px",
+                      borderRadius: "12px",
+                      border: "none",
+                      backgroundColor: "#0EA5E9",
+                      color: "#090B10",
+                      fontSize: "13px",
+                      fontWeight: 800,
+                      letterSpacing: "0.06em",
+                      textTransform: "uppercase",
+                      cursor: "pointer",
+                      marginTop: "4px",
+                    }}
                   >
                     Login to Dashboard
                   </button>
@@ -748,34 +1326,104 @@ function FullPageCustomerPortal({
             </div>
           </div>
         ) : (
-          <div className="space-y-6">
-            <div className="rounded-3xl bg-[#121622] border border-white/10 p-6 sm:p-7">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
+          <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            <div
+              style={{
+                backgroundColor: "#111622",
+                border: "1px solid #1E2535",
+                borderRadius: "20px",
+                padding: "24px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "16px",
+                }}
+              >
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: "16px" }}
+                >
                   {editAvatarUrl || currentUser.avatar_url ? (
                     <img
                       src={editAvatarUrl || currentUser.avatar_url || ""}
                       alt={currentUser.full_name}
-                      className="w-16 h-16 rounded-full object-cover border border-white/20 shrink-0"
+                      style={{
+                        width: "64px",
+                        height: "64px",
+                        borderRadius: "999px",
+                        objectFit: "cover",
+                        border: "1px solid #334155",
+                      }}
                     />
                   ) : (
-                    <div className="w-16 h-16 rounded-full bg-slate-200 text-slate-900 flex items-center justify-center text-2xl font-semibold shrink-0">
+                    <div
+                      style={{
+                        width: "64px",
+                        height: "64px",
+                        borderRadius: "999px",
+                        backgroundColor: "#E2E8F0",
+                        color: "#0F172A",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: "24px",
+                        fontWeight: 700,
+                      }}
+                    >
                       {(currentUser.full_name || "I").slice(0, 1).toUpperCase()}
                     </div>
                   )}
 
                   <div>
-                    <h2 className="text-xl sm:text-2xl font-semibold text-white">
+                    <h2
+                      style={{
+                        margin: 0,
+                        fontSize: "22px",
+                        fontWeight: 700,
+                        color: "#FFFFFF",
+                      }}
+                    >
                       {currentUser.full_name}
                     </h2>
-                    <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+                    <p
+                      style={{
+                        margin: "3px 0 0 0",
+                        fontSize: "13px",
+                        color: "#CBD5E1",
+                      }}
+                    >
                       {currentUser.phone}
+                      {currentUser.alternative_phone
+                        ? ` · Alt: ${currentUser.alternative_phone}`
+                        : ""}
                     </p>
-                    <p className="text-xs sm:text-sm text-slate-400">
+                    <p
+                      style={{
+                        margin: "2px 0 0 0",
+                        fontSize: "13px",
+                        color: "#94A3B8",
+                      }}
+                    >
                       {currentUser.email}
+                      {currentUser.whatsapp_number
+                        ? ` · WhatsApp: ${currentUser.whatsapp_number}`
+                        : ""}
                     </p>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-medium mt-1">
-                      <span>✓</span> Verified Customer
+                    <span
+                      style={{
+                        display: "inline-block",
+                        marginTop: "6px",
+                        fontSize: "12px",
+                        color: "#34D399",
+                        fontWeight: 600,
+                      }}
+                    >
+                      ✓ Verified Customer
+                      {currentUser.whatsapp_verified ? " & WhatsApp" : ""}
                     </span>
                   </div>
                 </div>
@@ -783,25 +1431,45 @@ function FullPageCustomerPortal({
                 <button
                   type="button"
                   onClick={() => setIsEditingProfile((prev) => !prev)}
-                  aria-label="Edit Profile"
-                  className="self-start sm:self-center w-10 h-10 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/15 flex items-center justify-center text-slate-200 transition cursor-pointer"
+                  style={{
+                    width: "40px",
+                    height: "40px",
+                    borderRadius: "999px",
+                    backgroundColor: "#182032",
+                    border: "1px solid #2E374D",
+                    color: "#E2E8F0",
+                    cursor: "pointer",
+                    fontSize: "16px",
+                  }}
                   title="Edit Profile"
                 >
                   ✎
                 </button>
               </div>
 
-              <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <div
+                style={{
+                  marginTop: "18px",
+                  paddingTop: "14px",
+                  borderTop: "1px solid #1E2535",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  fontSize: "12px",
+                  color: "#94A3B8",
+                }}
+              >
                 <span>
                   CUSTOMER ID:{" "}
-                  <strong className="text-slate-200 font-medium">
+                  <strong style={{ color: "#E2E8F0" }}>
                     {currentUser.customer_code ||
                       `CUS-${String(currentUser.id).slice(-5).toUpperCase()}`}
                   </strong>
                 </span>
                 <span>
                   Member since{" "}
-                  <strong className="text-slate-200 font-medium">
+                  <strong style={{ color: "#E2E8F0" }}>
                     {currentUser.member_since || "2026"}
                   </strong>
                 </span>
@@ -810,72 +1478,113 @@ function FullPageCustomerPortal({
               {isEditingProfile && (
                 <form
                   onSubmit={onSaveProfile}
-                  className="mt-5 pt-5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
+                  style={{
+                    marginTop: "18px",
+                    paddingTop: "18px",
+                    borderTop: "1px solid #1E2535",
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(auto-fit, minmax(180px, 1fr))",
+                    gap: "12px",
+                  }}
                 >
                   <div>
-                    <label className="block text-slate-400 mb-1">Full Name</label>
+                    <label style={labelStyle}>Full Name</label>
                     <input
                       type="text"
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1">Phone</label>
+                    <label style={labelStyle}>Phone</label>
                     <input
                       type="tel"
                       value={editPhone}
                       onChange={(e) => setEditPhone(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1">Address</label>
+                    <label style={labelStyle}>Address</label>
                     <input
                       type="text"
                       value={editAddress}
                       onChange={(e) => setEditAddress(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1">Password</label>
+                    <label style={labelStyle}>Password</label>
                     <input
                       type="text"
                       value={editPassword}
                       onChange={(e) => setEditPassword(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     />
                   </div>
-                  <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <label className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white cursor-pointer">
+                  <div
+                    style={{
+                      gridColumn: "1 / -1",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      marginTop: "4px",
+                    }}
+                  >
+                    <label
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: "10px",
+                        backgroundColor: "#1A2030",
+                        border: "1px solid #2E374D",
+                        color: "#FFFFFF",
+                        fontSize: "12px",
+                        cursor: "pointer",
+                      }}
+                    >
                       {uploadingAvatar ? "Uploading..." : "Change Avatar"}
                       <input
                         type="file"
                         accept="image/*"
                         onChange={onAvatarUpload}
-                        className="hidden"
+                        style={{ display: "none" }}
                       />
                     </label>
-
-                    <div className="flex items-center gap-2">
-                      {authMessage && (
-                        <span className="text-emerald-400">{authMessage}</span>
-                      )}
-                      <button
-                        type="submit"
-                        className="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold cursor-pointer"
-                      >
-                        Save Profile
-                      </button>
-                    </div>
+                    <button
+                      type="submit"
+                      style={{
+                        padding: "9px 20px",
+                        borderRadius: "10px",
+                        border: "none",
+                        backgroundColor: "#0EA5E9",
+                        color: "#090B10",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Save Profile
+                    </button>
                   </div>
                 </form>
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#18181B] border border-white/10 p-2 grid grid-cols-2 sm:grid-cols-6 gap-1.5">
+            <div
+              style={{
+                backgroundColor: "#141824",
+                border: "1px solid #1E2535",
+                borderRadius: "16px",
+                padding: "8px",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
+                gap: "6px",
+              }}
+            >
               {(
                 [
                   { key: "dashboard", label: "Dashboard", icon: "⊞" },
@@ -885,7 +1594,8 @@ function FullPageCustomerPortal({
                   { key: "addresses", label: "Addresses", icon: "📍" },
                   {
                     key: "alerts",
-                    label: unreadCount > 0 ? `Alerts (${unreadCount})` : "Alerts",
+                    label:
+                      unreadCount > 0 ? `Alerts (${unreadCount})` : "Alerts",
                     icon: "🔔",
                   },
                 ] as const
@@ -896,13 +1606,24 @@ function FullPageCustomerPortal({
                     type="button"
                     key={t.key}
                     onClick={() => setActiveTab(t.key)}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-medium flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
-                      active
-                        ? "bg-black text-white border border-white/15 shadow-sm"
-                        : "text-slate-400 hover:text-white hover:bg-white/[0.03]"
-                    }`}
+                    style={{
+                      padding: "10px 8px",
+                      borderRadius: "12px",
+                      border: active
+                        ? "1px solid #334155"
+                        : "1px solid transparent",
+                      backgroundColor: active ? "#090B10" : "transparent",
+                      color: active ? "#FFFFFF" : "#94A3B8",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: "4px",
+                    }}
                   >
-                    <span className="text-sm">{t.icon}</span>
+                    <span>{t.icon}</span>
                     <span>{t.label}</span>
                   </button>
                 );
@@ -910,27 +1631,82 @@ function FullPageCustomerPortal({
             </div>
 
             {activeTab === "dashboard" && (
-              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+              <div
+                style={{
+                  backgroundColor: "#0D1017",
+                  border: "1px solid #1E2535",
+                  borderRadius: "20px",
+                  padding: "24px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "22px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: "12px",
+                  }}
+                >
                   <div>
-                    <h3 className="text-xl font-semibold text-white">
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "20px",
+                        fontWeight: 700,
+                        color: "#FFFFFF",
+                      }}
+                    >
                       My Dashboard
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
+                    <p
+                      style={{
+                        margin: "4px 0 0 0",
+                        fontSize: "12px",
+                        color: "#94A3B8",
+                      }}
+                    >
                       Your shopping &amp; delivery overview · Saved Items:{" "}
                       {wishlistCount}
                     </p>
                   </div>
-                  <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium">
+                  <span
+                    style={{
+                      padding: "5px 12px",
+                      borderRadius: "999px",
+                      backgroundColor: "rgba(16,185,129,0.14)",
+                      border: "1px solid rgba(16,185,129,0.35)",
+                      color: "#34D399",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                    }}
+                  >
                     Active Account
                   </span>
                 </div>
 
-                <div className="space-y-3">
-                  <h4 className="text-xs font-semibold text-slate-300">
+                <div>
+                  <h4
+                    style={{
+                      margin: "0 0 12px 0",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      color: "#CBD5E1",
+                    }}
+                  >
                     Order Statistics
                   </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "14px",
+                    }}
+                  >
                     {(
                       [
                         {
@@ -980,17 +1756,45 @@ function FullPageCustomerPortal({
                           );
                           setActiveTab("orders");
                         }}
-                        className="rounded-2xl bg-[#12151C] hover:bg-[#171B24] border border-white/10 p-4 flex items-center justify-between text-left transition cursor-pointer"
+                        style={{
+                          backgroundColor: "#121622",
+                          border: "1px solid #1E2535",
+                          borderRadius: "16px",
+                          padding: "16px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          textAlign: "left",
+                          cursor: "pointer",
+                        }}
                       >
-                        <div className="space-y-2">
-                          <span className="text-sm text-slate-300 block">
+                        <div>
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: "14px",
+                              marginBottom: "8px",
+                            }}
+                          >
                             {card.icon}
                           </span>
-                          <span className="text-xs text-slate-300 block">
+                          <span
+                            style={{
+                              fontSize: "13px",
+                              color: "#CBD5E1",
+                              fontWeight: 500,
+                            }}
+                          >
                             {card.label}
                           </span>
                         </div>
-                        <strong className="text-xl font-bold text-white">
+                        <strong
+                          style={{
+                            fontSize: "22px",
+                            fontWeight: 800,
+                            color: "#FFFFFF",
+                          }}
+                        >
                           {card.value}
                         </strong>
                       </button>
@@ -998,42 +1802,95 @@ function FullPageCustomerPortal({
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-[#12151C] border border-white/10 p-5 space-y-4">
-                  <h4 className="text-sm font-semibold text-white">
+                <div
+                  style={{
+                    backgroundColor: "#121622",
+                    border: "1px solid #1E2535",
+                    borderRadius: "16px",
+                    padding: "20px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "14px",
+                  }}
+                >
+                  <h4
+                    style={{
+                      margin: 0,
+                      fontSize: "14px",
+                      fontWeight: 700,
+                      color: "#FFFFFF",
+                    }}
+                  >
                     Delivery Performance
                   </h4>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-200">Successful Delivery</span>
-                      <span className="font-semibold text-white">
+                  <div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: "12px",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      <span style={{ color: "#E2E8F0" }}>
+                        Successful Delivery
+                      </span>
+                      <strong style={{ color: "#FFFFFF" }}>
                         {stats.successRate}%
-                      </span>
+                      </strong>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      style={{
+                        height: "8px",
+                        borderRadius: "999px",
+                        backgroundColor: "#1E2535",
+                        overflow: "hidden",
+                      }}
+                    >
                       <div
-                        className="h-full rounded-full bg-emerald-500 transition-all"
-                        style={{ width: `${stats.successRate}%` }}
+                        style={{
+                          width: `${stats.successRate}%`,
+                          height: "100%",
+                          backgroundColor: "#10B981",
+                        }}
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-200">Cancelled</span>
-                      <span className="font-semibold text-white">
+                  <div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: "12px",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      <span style={{ color: "#E2E8F0" }}>Cancelled</span>
+                      <strong style={{ color: "#FFFFFF" }}>
                         {stats.cancelRate}%
-                      </span>
+                      </strong>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      style={{
+                        height: "8px",
+                        borderRadius: "999px",
+                        backgroundColor: "#1E2535",
+                        overflow: "hidden",
+                      }}
+                    >
                       <div
-                        className="h-full rounded-full bg-amber-500 transition-all"
-                        style={{ width: `${stats.cancelRate}%` }}
+                        style={{
+                          width: `${stats.cancelRate}%`,
+                          height: "100%",
+                          backgroundColor: "#F59E0B",
+                        }}
                       />
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-slate-400">
+                  <p style={{ margin: 0, fontSize: "11px", color: "#94A3B8" }}>
                     Calculation: {stats.delivered} delivered and{" "}
                     {stats.cancelled} cancelled out of {stats.finalized}{" "}
                     finalized orders. Returned and partial deliveries are
@@ -1041,30 +1898,66 @@ function FullPageCustomerPortal({
                   </p>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-semibold text-white">
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: "12px",
+                    }}
+                  >
+                    <h4
+                      style={{
+                        margin: 0,
+                        fontSize: "14px",
+                        fontWeight: 700,
+                        color: "#FFFFFF",
+                      }}
+                    >
                       Recent Parcels
                     </h4>
                     <button
                       type="button"
                       onClick={() => setActiveTab("orders")}
-                      className="text-xs text-slate-300 hover:text-white cursor-pointer"
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#CBD5E1",
+                        fontSize: "12px",
+                        cursor: "pointer",
+                      }}
                     >
                       View All →
                     </button>
                   </div>
 
                   {loadingOrders ? (
-                    <p className="text-xs text-slate-400 py-4">
+                    <p style={{ fontSize: "12px", color: "#94A3B8" }}>
                       Loading recent parcels...
                     </p>
                   ) : orders.length === 0 ? (
-                    <div className="rounded-2xl bg-[#12151C] border border-white/10 p-6 text-center text-xs text-slate-400">
+                    <div
+                      style={{
+                        backgroundColor: "#121622",
+                        border: "1px solid #1E2535",
+                        borderRadius: "16px",
+                        padding: "24px",
+                        textAlign: "center",
+                        fontSize: "12px",
+                        color: "#94A3B8",
+                      }}
+                    >
                       এখনো কোনো অর্ডার নেই। শপ থেকে পছন্দের পণ্য অর্ডার করুন।
                     </div>
                   ) : (
-                    <div className="space-y-3">
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "12px",
+                      }}
+                    >
                       {orders.slice(0, 3).map((ord) => {
                         const ordId = String(ord.id || ord.order_number);
                         const raw =
@@ -1076,33 +1969,86 @@ function FullPageCustomerPortal({
                         return (
                           <div
                             key={ordId}
-                            className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-2"
+                            style={{
+                              backgroundColor: "#121622",
+                              border: "1px solid #1E2535",
+                              borderRadius: "16px",
+                              padding: "16px",
+                            }}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <strong className="text-sm font-semibold text-white">
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                              }}
+                            >
+                              <strong
+                                style={{ color: "#FFFFFF", fontSize: "14px" }}
+                              >
                                 {ord.order_number}
                               </strong>
-                              <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 text-[11px] font-medium">
+                              <span
+                                style={{
+                                  padding: "3px 10px",
+                                  borderRadius: "999px",
+                                  backgroundColor: "rgba(14,165,233,0.18)",
+                                  border: "1px solid rgba(14,165,233,0.35)",
+                                  color: "#7DD3FC",
+                                  fontSize: "11px",
+                                  fontWeight: 600,
+                                }}
+                              >
                                 {cls.badgeLabel}
                               </span>
                             </div>
-                            <div className="text-sm font-medium text-slate-200">
+                            <div
+                              style={{
+                                color: "#E2E8F0",
+                                fontSize: "14px",
+                                fontWeight: 500,
+                                marginTop: "6px",
+                              }}
+                            >
                               {getOrderPrimaryTitle(ord)}
                             </div>
-                            <div className="flex items-center justify-between text-xs text-slate-400">
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                marginTop: "8px",
+                                fontSize: "12px",
+                                color: "#94A3B8",
+                              }}
+                            >
                               <span>{formatShortDate(ord.created_at)}</span>
-                              <strong className="text-sm font-bold text-white">
+                              <strong
+                                style={{ color: "#FFFFFF", fontSize: "14px" }}
+                              >
                                 ৳{Number(ord.total || 0).toLocaleString("en-BD")}
                               </strong>
                             </div>
-                            <div className="flex justify-end pt-1">
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "flex-end",
+                                marginTop: "6px",
+                              }}
+                            >
                               <button
                                 type="button"
                                 onClick={() => {
                                   setSelectedTrackingOrderId(ordId);
                                   setActiveTab("tracking");
                                 }}
-                                className="text-xs text-slate-300 hover:text-white cursor-pointer"
+                                style={{
+                                  background: "transparent",
+                                  border: "none",
+                                  color: "#CBD5E1",
+                                  fontSize: "12px",
+                                  cursor: "pointer",
+                                }}
                               >
                                 Track Parcel &gt;
                               </button>
@@ -1117,18 +2063,48 @@ function FullPageCustomerPortal({
             )}
 
             {activeTab === "orders" && (
-              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                style={{
+                  backgroundColor: "#0D1017",
+                  border: "1px solid #1E2535",
+                  borderRadius: "20px",
+                  padding: "24px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "16px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "12px",
+                  }}
+                >
                   <div>
-                    <h3 className="text-xl font-semibold text-white">
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "20px",
+                        fontWeight: 700,
+                        color: "#FFFFFF",
+                      }}
+                    >
                       My Orders
                     </h3>
-                    <p className="text-xs text-slate-400">
-                      অর্ডার নম্বর, পণ্য, মূল্য, তারিখ ও স্ট্যাটাস অনুযায়ী তালিকা
+                    <p
+                      style={{
+                        margin: "4px 0 0 0",
+                        fontSize: "12px",
+                        color: "#94A3B8",
+                      }}
+                    >
+                      অর্ডার নম্বর, পণ্য, মূল্য, তারিখ ও স্ট্যাটাস তালিকা
                     </p>
                   </div>
-
-                  <div className="flex flex-wrap gap-1.5">
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
                     {(
                       [
                         { key: "all", label: "All" },
@@ -1143,11 +2119,22 @@ function FullPageCustomerPortal({
                         type="button"
                         key={f.key}
                         onClick={() => setSelectedOrderFilter(f.key)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer ${
-                          selectedOrderFilter === f.key
-                            ? "bg-white text-slate-950"
-                            : "bg-white/5 text-slate-300 hover:bg-white/10"
-                        }`}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "999px",
+                          border: "none",
+                          backgroundColor:
+                            selectedOrderFilter === f.key
+                              ? "#FFFFFF"
+                              : "#161C2B",
+                          color:
+                            selectedOrderFilter === f.key
+                              ? "#090B10"
+                              : "#CBD5E1",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
                       >
                         {f.label}
                       </button>
@@ -1156,99 +2143,156 @@ function FullPageCustomerPortal({
                 </div>
 
                 {filteredMyOrders.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-8 text-center">
+                  <p
+                    style={{
+                      textAlign: "center",
+                      color: "#94A3B8",
+                      fontSize: "12px",
+                      padding: "24px 0",
+                    }}
+                  >
                     এই ফিল্টারে কোনো অর্ডার পাওয়া যায়নি।
                   </p>
                 ) : (
-                  <div className="space-y-3">
-                    {filteredMyOrders.map((ord) => {
-                      const ordId = String(ord.id || ord.order_number);
-                      const raw =
-                        ord.order_status ||
-                        ord.status ||
-                        ord.courier_status ||
-                        "Order Placed";
-                      const cls = classifyOrder(raw);
-                      const itemsList = Array.isArray(ord.items) ? ord.items : [];
-                      return (
+                  filteredMyOrders.map((ord) => {
+                    const ordId = String(ord.id || ord.order_number);
+                    const raw =
+                      ord.order_status ||
+                      ord.status ||
+                      ord.courier_status ||
+                      "Order Placed";
+                    const cls = classifyOrder(raw);
+                    return (
+                      <div
+                        key={ordId}
+                        style={{
+                          backgroundColor: "#121622",
+                          border: "1px solid #1E2535",
+                          borderRadius: "16px",
+                          padding: "16px",
+                        }}
+                      >
                         <div
-                          key={ordId}
-                          className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-2.5"
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                          }}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <div>
-                              <strong className="text-sm font-semibold text-white">
-                                {ord.order_number}
-                              </strong>
-                              <span className="ml-3 text-xs text-slate-400">
-                                {formatShortDate(ord.created_at)}
-                              </span>
-                            </div>
-                            <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-slate-200 text-xs font-medium">
-                              {cls.badgeLabel}
+                          <div>
+                            <strong style={{ color: "#FFFFFF" }}>
+                              {ord.order_number}
+                            </strong>
+                            <span
+                              style={{
+                                marginLeft: "10px",
+                                fontSize: "12px",
+                                color: "#94A3B8",
+                              }}
+                            >
+                              {formatShortDate(ord.created_at)}
                             </span>
                           </div>
-
-                          <div className="text-sm text-slate-200 font-medium">
-                            {getOrderPrimaryTitle(ord)}
-                          </div>
-
-                          {itemsList.length > 0 && (
-                            <div className="text-xs text-slate-400 space-y-1">
-                              {itemsList.map((it: any, idx: number) => (
-                                <div key={idx}>
-                                  • {it.name || it.product_name || "Item"} (
-                                  {[it.size, it.color]
-                                    .filter(Boolean)
-                                    .join(", ") || "Standard"}
-                                  ) × {it.quantity || it.qty || 1} — ৳
-                                  {Number(it.price || 0).toLocaleString("en-BD")}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          <div className="flex items-center justify-between pt-1 border-t border-white/5 text-xs">
-                            <span className="text-slate-400">
-                              Payment: {ord.payment_method || "Advance/COD"}
-                            </span>
-                            <div className="flex items-center gap-4">
-                              <strong className="text-sm text-white">
-                                ৳{Number(ord.total || 0).toLocaleString("en-BD")}
-                              </strong>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedTrackingOrderId(ordId);
-                                  setActiveTab("tracking");
-                                }}
-                                className="text-sky-400 hover:underline font-medium cursor-pointer"
-                              >
-                                Track Parcel &gt;
-                              </button>
-                            </div>
-                          </div>
+                          <span
+                            style={{
+                              padding: "3px 10px",
+                              borderRadius: "999px",
+                              backgroundColor: "rgba(255,255,255,0.08)",
+                              color: "#E2E8F0",
+                              fontSize: "11px",
+                            }}
+                          >
+                            {cls.badgeLabel}
+                          </span>
                         </div>
-                      );
-                    })}
-                  </div>
+                        <div
+                          style={{
+                            marginTop: "6px",
+                            color: "#E2E8F0",
+                            fontSize: "14px",
+                          }}
+                        >
+                          {getOrderPrimaryTitle(ord)}
+                        </div>
+                        <div
+                          style={{
+                            marginTop: "10px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                          }}
+                        >
+                          <strong style={{ color: "#FFFFFF", fontSize: "14px" }}>
+                            ৳{Number(ord.total || 0).toLocaleString("en-BD")}
+                          </strong>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedTrackingOrderId(ordId);
+                              setActiveTab("tracking");
+                            }}
+                            style={{
+                              background: "transparent",
+                              border: "none",
+                              color: "#38BDF8",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Track Parcel &gt;
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             )}
 
             {activeTab === "tracking" && (
-              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
+              <div
+                style={{
+                  backgroundColor: "#0D1017",
+                  border: "1px solid #1E2535",
+                  borderRadius: "20px",
+                  padding: "24px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "16px",
+                }}
+              >
                 <div>
-                  <h3 className="text-xl font-semibold text-white">
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "20px",
+                      fontWeight: 700,
+                      color: "#FFFFFF",
+                    }}
+                  >
                     Parcel Tracking
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p
+                    style={{
+                      margin: "4px 0 0 0",
+                      fontSize: "12px",
+                      color: "#94A3B8",
+                    }}
+                  >
                     Track your parcel from order to delivery.
                   </p>
                 </div>
 
                 {!activeTrackedOrder ? (
-                  <p className="text-xs text-slate-400 py-8 text-center">
+                  <p
+                    style={{
+                      textAlign: "center",
+                      color: "#94A3B8",
+                      fontSize: "12px",
+                      padding: "24px 0",
+                    }}
+                  >
                     ট্র্যাক করার মতো কোনো অর্ডার পাওয়া যায়নি।
                   </p>
                 ) : (
@@ -1260,7 +2304,7 @@ function FullPageCustomerPortal({
                       onChange={(e) =>
                         setSelectedTrackingOrderId(e.target.value)
                       }
-                      className="w-full px-4 py-3 rounded-xl bg-[#12151C] border border-white/15 text-sm text-white focus:outline-none"
+                      style={inputStyle}
                     >
                       {orders.map((ord) => {
                         const keyVal = String(ord.id || ord.order_number);
@@ -1272,12 +2316,43 @@ function FullPageCustomerPortal({
                       })}
                     </select>
 
-                    <div className="rounded-2xl bg-[#12151C] border border-white/10 p-5 space-y-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                    <div
+                      style={{
+                        backgroundColor: "#121622",
+                        border: "1px solid #1E2535",
+                        borderRadius: "16px",
+                        padding: "20px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "14px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            letterSpacing: "0.08em",
+                            color: "#94A3B8",
+                          }}
+                        >
                           ORDER NUMBER
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 text-xs font-medium">
+                        <span
+                          style={{
+                            padding: "3px 10px",
+                            borderRadius: "999px",
+                            backgroundColor: "rgba(14,165,233,0.18)",
+                            color: "#7DD3FC",
+                            fontSize: "11px",
+                            fontWeight: 600,
+                          }}
+                        >
                           {
                             classifyOrder(
                               activeTrackedOrder.order_status ||
@@ -1289,13 +2364,32 @@ function FullPageCustomerPortal({
                       </div>
 
                       <div>
-                        <div className="text-lg font-bold text-white">
+                        <div
+                          style={{
+                            fontSize: "18px",
+                            fontWeight: 700,
+                            color: "#FFFFFF",
+                          }}
+                        >
                           {activeTrackedOrder.order_number}
                         </div>
-                        <div className="text-sm font-medium text-slate-200 mt-0.5">
+                        <div
+                          style={{
+                            fontSize: "14px",
+                            color: "#E2E8F0",
+                            marginTop: "2px",
+                          }}
+                        >
                           {getOrderPrimaryTitle(activeTrackedOrder)}
                         </div>
-                        <div className="text-sm font-bold text-white mt-1">
+                        <div
+                          style={{
+                            fontSize: "14px",
+                            fontWeight: 700,
+                            color: "#FFFFFF",
+                            marginTop: "4px",
+                          }}
+                        >
                           ৳
                           {Number(activeTrackedOrder.total || 0).toLocaleString(
                             "en-BD"
@@ -1303,24 +2397,52 @@ function FullPageCustomerPortal({
                         </div>
                       </div>
 
-                      <div className="pt-3 border-t border-white/10 space-y-3">
+                      <div
+                        style={{
+                          borderTop: "1px solid #1E2535",
+                          paddingTop: "12px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "10px",
+                        }}
+                      >
                         <div>
-                          <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: "11px",
+                              color: "#94A3B8",
+                            }}
+                          >
                             COURIER COMPANY
                           </span>
-                          <strong className="text-sm text-white mt-0.5 block">
+                          <strong style={{ fontSize: "14px", color: "#FFFFFF" }}>
                             {activeTrackedOrder.courier_provider ||
                               activeTrackedOrder.courier_name ||
                               "Steadfast"}
                           </strong>
                         </div>
 
-                        <div className="flex items-center justify-between gap-3">
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                          }}
+                        >
                           <div>
-                            <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                            <span
+                              style={{
+                                display: "block",
+                                fontSize: "11px",
+                                color: "#94A3B8",
+                              }}
+                            >
                               TRACKING NUMBER
                             </span>
-                            <strong className="text-sm text-white mt-0.5 block">
+                            <strong
+                              style={{ fontSize: "14px", color: "#FFFFFF" }}
+                            >
                               {activeTrackedOrder.tracking_code ||
                                 activeTrackedOrder.tracking_id ||
                                 activeTrackedOrder.consignment_id ||
@@ -1341,9 +2463,20 @@ function FullPageCustomerPortal({
                                 );
                                 navigator.clipboard?.writeText(code);
                                 setCopiedTracking(true);
-                                setTimeout(() => setCopiedTracking(false), 1800);
+                                setTimeout(
+                                  () => setCopiedTracking(false),
+                                  1800
+                                );
                               }}
-                              className="px-3.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/15 text-xs text-slate-200 cursor-pointer"
+                              style={{
+                                padding: "6px 12px",
+                                borderRadius: "10px",
+                                backgroundColor: "#182032",
+                                border: "1px solid #2E374D",
+                                color: "#E2E8F0",
+                                fontSize: "12px",
+                                cursor: "pointer",
+                              }}
                             >
                               {copiedTracking ? "✓ Copied" : "❐ Copy"}
                             </button>
@@ -1351,8 +2484,20 @@ function FullPageCustomerPortal({
                         </div>
                       </div>
 
-                      <div className="pt-4 border-t border-white/10 space-y-2.5">
-                        <div className="text-xs font-semibold text-slate-300">
+                      <div
+                        style={{
+                          borderTop: "1px solid #1E2535",
+                          paddingTop: "12px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            fontWeight: 700,
+                            color: "#CBD5E1",
+                            marginBottom: "8px",
+                          }}
+                        >
                           Delivery Steps
                         </div>
                         {(() => {
@@ -1361,38 +2506,48 @@ function FullPageCustomerPortal({
                               activeTrackedOrder.status ||
                               activeTrackedOrder.courier_status
                           );
-                          return (
-                            <div className="space-y-2">
-                              {TRACKING_STEPS.map((step, idx) => {
-                                const done = idx <= cls.stepIndex;
-                                return (
-                                  <div
-                                    key={step}
-                                    className="flex items-center gap-2.5 text-xs"
-                                  >
-                                    <span
-                                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                                        done
-                                          ? "bg-emerald-500 text-slate-950"
-                                          : "bg-white/10 text-slate-400"
-                                      }`}
-                                    >
-                                      {done ? "✓" : idx + 1}
-                                    </span>
-                                    <span
-                                      className={
-                                        done
-                                          ? "text-white font-medium"
-                                          : "text-slate-400"
-                                      }
-                                    >
-                                      {step}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          );
+                          return TRACKING_STEPS.map((step, idx) => {
+                            const done = idx <= cls.stepIndex;
+                            return (
+                              <div
+                                key={step}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "10px",
+                                  fontSize: "12px",
+                                  marginBottom: "6px",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    width: "20px",
+                                    height: "20px",
+                                    borderRadius: "999px",
+                                    backgroundColor: done
+                                      ? "#10B981"
+                                      : "#1E2535",
+                                    color: done ? "#090B10" : "#94A3B8",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    fontSize: "10px",
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {done ? "✓" : idx + 1}
+                                </span>
+                                <span
+                                  style={{
+                                    color: done ? "#FFFFFF" : "#94A3B8",
+                                    fontWeight: done ? 600 : 400,
+                                  }}
+                                >
+                                  {step}
+                                </span>
+                              </div>
+                            );
+                          });
                         })()}
                       </div>
                     </div>
@@ -1402,88 +2557,192 @@ function FullPageCustomerPortal({
             )}
 
             {activeTab === "history" && (
-              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
+              <div
+                style={{
+                  backgroundColor: "#0D1017",
+                  border: "1px solid #1E2535",
+                  borderRadius: "20px",
+                  padding: "24px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "14px",
+                }}
+              >
                 <div>
-                  <h3 className="text-xl font-semibold text-white">
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "20px",
+                      fontWeight: 700,
+                      color: "#FFFFFF",
+                    }}
+                  >
                     Parcel History
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p
+                    style={{
+                      margin: "4px 0 0 0",
+                      fontSize: "12px",
+                      color: "#94A3B8",
+                    }}
+                  >
                     Your completed, returned and cancelled orders.
                   </p>
                 </div>
 
                 {historyOrders.length === 0 ? (
-                  <div className="rounded-2xl bg-[#12151C] border border-white/10 p-6 text-center text-xs text-slate-400">
+                  <div
+                    style={{
+                      backgroundColor: "#121622",
+                      border: "1px solid #1E2535",
+                      borderRadius: "16px",
+                      padding: "24px",
+                      textAlign: "center",
+                      fontSize: "12px",
+                      color: "#94A3B8",
+                    }}
+                  >
                     এখনো কোনো Delivered, Returned বা Cancelled অর্ডার নেই।
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    {historyOrders.map((ord) => {
-                      const raw =
-                        ord.order_status ||
-                        ord.status ||
-                        ord.courier_status ||
-                        "Order Placed";
-                      const cls = classifyOrder(raw);
-                      const badgeStyle =
-                        cls.category === "delivered"
-                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                          : cls.category === "returned"
-                          ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                          : "bg-rose-500/20 text-rose-300 border-rose-500/30";
-
-                      return (
+                  historyOrders.map((ord) => {
+                    const raw =
+                      ord.order_status ||
+                      ord.status ||
+                      ord.courier_status ||
+                      "Order Placed";
+                    const cls = classifyOrder(raw);
+                    return (
+                      <div
+                        key={String(ord.id || ord.order_number)}
+                        style={{
+                          backgroundColor: "#121622",
+                          border: "1px solid #1E2535",
+                          borderRadius: "16px",
+                          padding: "16px",
+                        }}
+                      >
                         <div
-                          key={String(ord.id || ord.order_number)}
-                          className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-2"
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                          }}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <strong className="text-sm font-semibold text-white">
-                              {ord.order_number}
-                            </strong>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full border text-xs font-medium ${badgeStyle}`}
-                            >
-                              {cls.badgeLabel}
-                            </span>
-                          </div>
-                          <div className="text-sm font-medium text-slate-200">
-                            {getOrderPrimaryTitle(ord)}
-                          </div>
-                          <div className="flex items-center justify-between text-xs text-slate-400">
-                            <span>{formatShortDate(ord.created_at)}</span>
-                            <strong className="text-sm font-bold text-white">
-                              ৳{Number(ord.total || 0).toLocaleString("en-BD")}
-                            </strong>
-                          </div>
+                          <strong style={{ color: "#FFFFFF" }}>
+                            {ord.order_number}
+                          </strong>
+                          <span
+                            style={{
+                              padding: "3px 10px",
+                              borderRadius: "999px",
+                              backgroundColor:
+                                cls.category === "delivered"
+                                  ? "rgba(16,185,129,0.18)"
+                                  : cls.category === "returned"
+                                  ? "rgba(245,158,11,0.18)"
+                                  : "rgba(244,63,94,0.18)",
+                              color:
+                                cls.category === "delivered"
+                                  ? "#34D399"
+                                  : cls.category === "returned"
+                                  ? "#FCD34D"
+                                  : "#FDA4AF",
+                              fontSize: "11px",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {cls.badgeLabel}
+                          </span>
                         </div>
-                      );
-                    })}
-                  </div>
+                        <div
+                          style={{
+                            marginTop: "6px",
+                            color: "#E2E8F0",
+                            fontSize: "14px",
+                          }}
+                        >
+                          {getOrderPrimaryTitle(ord)}
+                        </div>
+                        <div
+                          style={{
+                            marginTop: "8px",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            fontSize: "12px",
+                            color: "#94A3B8",
+                          }}
+                        >
+                          <span>{formatShortDate(ord.created_at)}</span>
+                          <strong style={{ color: "#FFFFFF", fontSize: "14px" }}>
+                            ৳{Number(ord.total || 0).toLocaleString("en-BD")}
+                          </strong>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             )}
 
             {activeTab === "addresses" && (
-              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
+              <div
+                style={{
+                  backgroundColor: "#0D1017",
+                  border: "1px solid #1E2535",
+                  borderRadius: "20px",
+                  padding: "24px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "16px",
+                }}
+              >
                 <div>
-                  <h3 className="text-xl font-semibold text-white">
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "20px",
+                      fontWeight: 700,
+                      color: "#FFFFFF",
+                    }}
+                  >
                     Saved Delivery Addresses
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    একাধিক ঠিকানা যোগ করুন ও চেকআউটের জন্য ডিফল্ট ঠিকানা সেট করুন
+                  <p
+                    style={{
+                      margin: "4px 0 0 0",
+                      fontSize: "12px",
+                      color: "#94A3B8",
+                    }}
+                  >
+                    ৬৪ জেলা সিলেক্ট করে ঠিকানা যুক্ত করুন ও ডিফল্ট ঠিকানা সেট করুন
                   </p>
                 </div>
 
                 <form
                   onSubmit={handleAddAddress}
-                  className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-3 text-xs"
+                  style={{
+                    backgroundColor: "#121622",
+                    border: "1px solid #1E2535",
+                    borderRadius: "16px",
+                    padding: "16px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                  }}
                 >
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(170px, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
                     <select
                       value={addrLabel}
                       onChange={(e) => setAddrLabel(e.target.value)}
-                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     >
                       <option value="Home">Home</option>
                       <option value="Office">Office</option>
@@ -1494,31 +2753,42 @@ function FullPageCustomerPortal({
                       placeholder="প্রাপকের নাম *"
                       value={addrRecipient}
                       onChange={(e) => setAddrRecipient(e.target.value)}
-                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     />
                     <input
                       type="tel"
                       placeholder="মোবাইল নম্বর *"
                       value={addrPhone}
                       onChange={(e) => setAddrPhone(e.target.value)}
-                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      placeholder="জেলা (District)"
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(180px, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
+                    <select
                       value={addrDistrict}
                       onChange={(e) => setAddrDistrict(e.target.value)}
-                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
-                    />
+                      style={inputStyle}
+                    >
+                      {BANGLADESH_64_DISTRICTS.map((dist) => (
+                        <option key={dist} value={dist}>
+                          {dist}
+                        </option>
+                      ))}
+                    </select>
                     <input
                       type="text"
                       placeholder="থানা / এলাকা"
                       value={addrThana}
                       onChange={(e) => setAddrThana(e.target.value)}
-                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                      style={inputStyle}
                     />
                   </div>
 
@@ -1527,42 +2797,76 @@ function FullPageCustomerPortal({
                     placeholder="বাসা/হোল্ডিং, রোড, বিস্তারিত ঠিকানা *"
                     value={addrFull}
                     onChange={(e) => setAddrFull(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                    style={inputStyle}
                   />
 
                   {addrNotice && (
-                    <p className="text-emerald-400">{addrNotice}</p>
+                    <p style={{ margin: 0, fontSize: "12px", color: "#34D399" }}>
+                      {addrNotice}
+                    </p>
                   )}
 
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold cursor-pointer"
+                    style={{
+                      alignSelf: "flex-start",
+                      padding: "10px 18px",
+                      borderRadius: "10px",
+                      border: "none",
+                      backgroundColor: "#0EA5E9",
+                      color: "#090B10",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
                   >
                     + Save Address
                   </button>
                 </form>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+                    gap: "12px",
+                  }}
+                >
                   {addresses.map((addr) => (
                     <div
                       key={addr.id}
-                      className="rounded-2xl bg-[#12151C] border border-white/10 p-4 flex items-start justify-between gap-3 text-xs"
+                      style={{
+                        backgroundColor: "#121622",
+                        border: "1px solid #1E2535",
+                        borderRadius: "16px",
+                        padding: "14px",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: "10px",
+                      }}
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <strong className="text-white text-sm">
-                            {addr.label}
-                          </strong>
-                          {addr.is_default && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px]">
-                              Default
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-slate-200">
+                      <div style={{ fontSize: "12px" }}>
+                        <strong style={{ color: "#FFFFFF", fontSize: "14px" }}>
+                          {addr.label}
+                        </strong>
+                        {addr.is_default && (
+                          <span
+                            style={{
+                              marginLeft: "8px",
+                              padding: "2px 8px",
+                              borderRadius: "999px",
+                              backgroundColor: "rgba(16,185,129,0.2)",
+                              color: "#34D399",
+                              fontSize: "10px",
+                            }}
+                          >
+                            Default
+                          </span>
+                        )}
+                        <p style={{ margin: "6px 0 2px 0", color: "#E2E8F0" }}>
                           {addr.recipient_name} · {addr.phone}
                         </p>
-                        <p className="text-slate-400">
+                        <p style={{ margin: 0, color: "#94A3B8" }}>
                           {[addr.full_address, addr.upazila_thana, addr.district]
                             .filter(Boolean)
                             .join(", ")}
@@ -1573,7 +2877,15 @@ function FullPageCustomerPortal({
                         <button
                           type="button"
                           onClick={() => handleSetDefaultAddress(addr)}
-                          className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] cursor-pointer"
+                          style={{
+                            padding: "6px 10px",
+                            borderRadius: "8px",
+                            border: "1px solid #2E374D",
+                            backgroundColor: "#182032",
+                            color: "#FFFFFF",
+                            fontSize: "11px",
+                            cursor: "pointer",
+                          }}
                         >
                           Set Default
                         </button>
@@ -1585,49 +2897,60 @@ function FullPageCustomerPortal({
             )}
 
             {activeTab === "alerts" && (
-              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-4">
-                <div>
-                  <h3 className="text-xl font-semibold text-white">
-                    Notifications &amp; Alerts
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    অর্ডার প্লেস ও কুরিয়ার স্ট্যাটাস আপডেটসমূহ
-                  </p>
-                </div>
-
+              <div
+                style={{
+                  backgroundColor: "#0D1017",
+                  border: "1px solid #1E2535",
+                  borderRadius: "20px",
+                  padding: "24px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: "20px",
+                    fontWeight: 700,
+                    color: "#FFFFFF",
+                  }}
+                >
+                  Notifications &amp; Alerts
+                </h3>
                 {notifications.length === 0 ? (
-                  <div className="rounded-2xl bg-[#12151C] border border-white/10 p-6 text-center text-xs text-slate-400">
+                  <p style={{ fontSize: "12px", color: "#94A3B8" }}>
                     এখনো কোনো নোটিফিকেশন আসেনি।
-                  </div>
+                  </p>
                 ) : (
-                  <div className="space-y-2.5">
-                    {notifications.map((n) => (
-                      <div
-                        key={n.id}
-                        onClick={() => !n.is_read && handleMarkNotifRead(n.id)}
-                        className={`rounded-2xl border p-4 text-xs cursor-pointer ${
-                          n.is_read
-                            ? "bg-[#12151C]/60 border-white/5 text-slate-400"
-                            : "bg-[#12151C] border-sky-400/30 text-white"
-                        }`}
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => !n.is_read && handleMarkNotifRead(n.id)}
+                      style={{
+                        padding: "14px",
+                        borderRadius: "14px",
+                        backgroundColor: n.is_read ? "#10141E" : "#141B2D",
+                        border: n.is_read
+                          ? "1px solid #1E2535"
+                          : "1px solid rgba(14,165,233,0.4)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <strong style={{ color: "#FFFFFF", fontSize: "13px" }}>
+                        {n.title}
+                      </strong>
+                      <p
+                        style={{
+                          margin: "4px 0 0 0",
+                          color: "#CBD5E1",
+                          fontSize: "12px",
+                        }}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <strong className="text-sm">{n.title}</strong>
-                          {!n.is_read && (
-                            <span className="px-2 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-bold">
-                              New
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-slate-300 mt-1">{n.message}</p>
-                        {n.order_number && (
-                          <span className="inline-block mt-1.5 text-[11px] text-slate-400">
-                            Order #{n.order_number}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                        {n.message}
+                      </p>
+                    </div>
+                  ))
                 )}
               </div>
             )}
@@ -1661,7 +2984,6 @@ export default function Home() {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [showSearchBar, setShowSearchBar] = useState(false);
   const [selectedVariants, setSelectedVariants] = useState<
     Record<string, { size: string; color: string }>
   >({});
@@ -1669,7 +2991,6 @@ export default function Home() {
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [dataVersion, setDataVersion] = useState<number>(Date.now());
-
   const [fullPageProfileOpen, setFullPageProfileOpen] = useState(false);
 
   const [heroBanner, setHeroBanner] = useState<BannerConfig>({
@@ -1686,19 +3007,6 @@ export default function Home() {
     is_active: true,
   });
 
-  const [discountBanner, setDiscountBanner] = useState<BannerConfig>({
-    id: "discount_banner",
-    media_type: "image",
-    media_url: "",
-    subtitle: "SPECIAL OFFER",
-    title: "Up to 50% Off",
-    description:
-      "Refresh your wardrobe with our exclusive seasonal sale across curated essentials.",
-    button_text: "Shop Sale",
-    button_link: "#shop",
-    is_active: false,
-  });
-
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [pendingProductAfterAuth, setPendingProductAfterAuth] =
@@ -1712,8 +3020,19 @@ export default function Home() {
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPhone, setRegPhone] = useState("");
+  const [regAltPhone, setRegAltPhone] = useState("");
+  const [regWhatsapp, setRegWhatsapp] = useState("");
+  const [regDistrict, setRegDistrict] = useState("Dhaka");
   const [regAddress, setRegAddress] = useState("");
   const [regPassword, setRegPassword] = useState("");
+
+  const [otpInput, setOtpInput] = useState("");
+  const [otpToken, setOtpToken] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [otpStatusMsg, setOtpStatusMsg] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editAddress, setEditAddress] = useState("");
@@ -1940,16 +3259,6 @@ export default function Home() {
 
         const supabase = getSupabaseClient();
         if (supabase) {
-          const { data: bannerRows } = await supabase
-            .from("site_banners")
-            .select("*");
-          if (Array.isArray(bannerRows) && active) {
-            const heroRow = bannerRows.find((b) => b.id === "hero_banner");
-            const discRow = bannerRows.find((b) => b.id === "discount_banner");
-            if (heroRow) setHeroBanner(heroRow);
-            if (discRow) setDiscountBanner(discRow);
-          }
-
           const { data: reviewRows, error: revErr } = await supabase
             .from("product_reviews")
             .select(
@@ -2092,24 +3401,6 @@ export default function Home() {
       description: settings.heroDescription || prev.description,
       is_active: sAny.showHeroBanner !== false,
     }));
-
-    if (
-      sAny.discountBannerUrl ||
-      typeof sAny.showDiscountBanner === "boolean"
-    ) {
-      const isDiscVideo =
-        sAny.discountMediaType === "video" ||
-        /\.(mp4|webm|ogg)(\?|$)/i.test(sAny.discountBannerUrl || "");
-      setDiscountBanner((prev) => ({
-        ...prev,
-        media_type: isDiscVideo ? "video" : "image",
-        media_url: sAny.discountBannerUrl || prev.media_url,
-        title: sAny.discountBannerTitle || prev.title,
-        subtitle: sAny.discountBannerSubtitle || prev.subtitle,
-        description: sAny.discountBannerDescription || prev.description,
-        is_active: Boolean(sAny.showDiscountBanner),
-      }));
-    }
   }, [settings]);
 
   const activeProducts = products.filter((p) => Boolean(p.active));
@@ -2287,7 +3578,82 @@ export default function Home() {
     );
   };
 
-  const handleCustomerRegister = async (e: React.FormEvent) => {
+  const handleSendWhatsappOtp = async () => {
+    setAuthError("");
+    setOtpStatusMsg("");
+    const targetWa = (regWhatsapp || regPhone).trim();
+    if (!targetWa) {
+      setAuthError("প্রথমে বাধ্যতামূলক WhatsApp নম্বর লিখুন।");
+      return;
+    }
+    if (!regWhatsapp.trim()) {
+      setRegWhatsapp(targetWa);
+    }
+
+    setOtpBusy(true);
+    try {
+      const res = await fetch("/api/whatsapp-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send", whatsapp_number: targetWa }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "OTP পাঠানো যায়নি।");
+      }
+      setOtpToken(data.otpToken || "");
+      setOtpSent(true);
+      setOtpVerified(false);
+      setOtpStatusMsg(
+        data.debugCode
+          ? `WhatsApp OTP পাঠানো হয়েছে (Verification Code: ${data.debugCode})`
+          : "আপনার WhatsApp নম্বরে ৬ ডিজিটের OTP পাঠানো হয়েছে।"
+      );
+    } catch (err: any) {
+      setAuthError(err?.message || "OTP পাঠাতে সমস্যা হয়েছে।");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyWhatsappOtp = async () => {
+    setAuthError("");
+    setOtpStatusMsg("");
+    const targetWa = (regWhatsapp || regPhone).trim();
+    if (!otpInput.trim()) {
+      setAuthError("WhatsApp-এ আসা ৬ ডিজিটের OTP লিখুন।");
+      return;
+    }
+
+    setOtpBusy(true);
+    try {
+      const res = await fetch("/api/whatsapp-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "verify",
+          whatsapp_number: targetWa,
+          otp_code: otpInput.trim(),
+          otp_token: otpToken,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.verified) {
+        throw new Error(data.error || "OTP ভেরিফাই করা যায়নি।");
+      }
+      setOtpVerified(true);
+      setOtpStatusMsg("✓ WhatsApp নম্বর সফলভাবে ভেরিফাই হয়েছে!");
+    } catch (err: any) {
+      setAuthError(err?.message || "OTP মিলছে না।");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleCustomerRegister = async (
+    e: React.FormEvent,
+    finalAddressOverride?: string
+  ) => {
     e.preventDefault();
     setAuthError("");
     setAuthMessage("");
@@ -2302,8 +3668,19 @@ export default function Home() {
       return;
     }
 
+    if (!regWhatsapp.trim()) {
+      setAuthError("WhatsApp নম্বর বাধ্যতামূলক—অনুগ্রহ করে নম্বর দিন।");
+      return;
+    }
+
+    if (!otpVerified) {
+      setAuthError("আগে WhatsApp নম্বরে OTP পাঠিয়ে Verify OTP সম্পন্ন করুন।");
+      return;
+    }
+
     const cleanEmail = regEmail.trim().toLowerCase();
     const cleanPhone = regPhone.trim();
+    const resolvedAddress = (finalAddressOverride ?? regAddress).trim();
 
     const newProfile: CustomerProfile = {
       id:
@@ -2315,7 +3692,10 @@ export default function Home() {
       full_name: regName.trim(),
       email: cleanEmail,
       phone: cleanPhone,
-      address: regAddress.trim(),
+      alternative_phone: regAltPhone.trim(),
+      whatsapp_number: regWhatsapp.trim(),
+      whatsapp_verified: true,
+      address: resolvedAddress,
       role: "customer",
       password_text: regPassword,
       avatar_url: "",
@@ -2327,8 +3707,15 @@ export default function Home() {
       setRegName("");
       setRegEmail("");
       setRegPhone("");
+      setRegAltPhone("");
+      setRegWhatsapp("");
       setRegAddress("");
       setRegPassword("");
+      setOtpInput("");
+      setOtpToken("");
+      setOtpSent(false);
+      setOtpVerified(false);
+      setOtpStatusMsg("");
       completePendingRedirectAfterAuth(newProfile);
     } catch (err: any) {
       setAuthError(err?.message || "প্রোফাইল তৈরি করতে সমস্যা হয়েছে।");
@@ -2362,7 +3749,8 @@ export default function Home() {
         existing.find(
           (c) =>
             (c.email.toLowerCase() === idVal ||
-              c.phone === authIdentifier.trim()) &&
+              c.phone === authIdentifier.trim() ||
+              c.whatsapp_number === authIdentifier.trim()) &&
             c.password_text === authPassword
         ) || null;
     }
@@ -2618,26 +4006,6 @@ export default function Home() {
     ""
   );
 
-  const colorDotMap: Record<string, string> = {
-    Black: "#1E1E1E",
-    White: "#F4F4F4",
-    Navy: "#1D3557",
-    Blue: "#3B6E8C",
-    "Sky Blue": "#69A7C9",
-    Red: "#B84A4A",
-    Pink: "#D49A9A",
-    Beige: "#D8C7B8",
-    Brown: "#6E4F3A",
-    Green: "#3A6B5C",
-    Sage: "#8FA89B",
-    Olive: "#6B705C",
-    Cream: "#F3ECE0",
-    Charcoal: "#36454F",
-    Sand: "#C2B280",
-    Khaki: "#C3B091",
-    Grey: "#8E9299",
-  };
-
   return (
     <main className="min-h-screen bg-[#FCF9F7] text-[#26211F]">
       <div className="w-full bg-[#F6EFEA] border-b border-[#ECE2DA] py-2 px-4 text-[11px] md:text-xs text-[#5B504A]">
@@ -2780,10 +4148,10 @@ export default function Home() {
           orders={customerOrders}
           loadingOrders={loadingOrders}
           wishlistCount={wishlist.length}
-          dataVersion={dataVersion}
           authMode={authMode}
           setAuthMode={setAuthMode}
           authError={authError}
+          setAuthError={setAuthError}
           authMessage={authMessage}
           authIdentifier={authIdentifier}
           setAuthIdentifier={setAuthIdentifier}
@@ -2795,10 +4163,25 @@ export default function Home() {
           setRegEmail={setRegEmail}
           regPhone={regPhone}
           setRegPhone={setRegPhone}
+          regAltPhone={regAltPhone}
+          setRegAltPhone={setRegAltPhone}
+          regWhatsapp={regWhatsapp}
+          setRegWhatsapp={setRegWhatsapp}
+          regDistrict={regDistrict}
+          setRegDistrict={setRegDistrict}
           regAddress={regAddress}
           setRegAddress={setRegAddress}
           regPassword={regPassword}
           setRegPassword={setRegPassword}
+          otpInput={otpInput}
+          setOtpInput={setOtpInput}
+          otpSent={otpSent}
+          otpVerified={otpVerified}
+          setOtpVerified={setOtpVerified}
+          otpStatusMsg={otpStatusMsg}
+          otpBusy={otpBusy}
+          onSendWhatsappOtp={handleSendWhatsappOtp}
+          onVerifyWhatsappOtp={handleVerifyWhatsappOtp}
           onRegisterSubmit={handleCustomerRegister}
           onLoginSubmit={handleCustomerLogin}
           onLogout={handleLogout}
@@ -2977,7 +4360,7 @@ export default function Home() {
                   const sel = getProductSelection(p);
                   const isOut = p.stock <= 0;
                   const isWished = wishlist.includes(p.id);
-                  const stats = getProductRatingStats(p.id);
+                  const ratingInfo = getProductRatingStats(p.id);
                   const imgSrc = withCacheBust(
                     p.image_urls?.[0] || "",
                     dataVersion
@@ -3029,8 +4412,8 @@ export default function Home() {
                             className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
                           >
                             <span>
-                              {stats.count > 0
-                                ? `★ ${stats.avg} (${stats.count})`
+                              {ratingInfo.count > 0
+                                ? `★ ${ratingInfo.avg} (${ratingInfo.count})`
                                 : "☆☆☆☆☆ Rate & Review"}
                             </span>
                           </button>
