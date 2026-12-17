@@ -3,6 +3,17 @@ import crypto from "crypto";
 
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
 
+function normalizeBdPhoneToE164(raw: string): string {
+  const digits = raw.replace(/[^0-9]/g, "");
+  if (digits.startsWith("880") && digits.length >= 13) {
+    return digits;
+  }
+  if (digits.startsWith("01") && digits.length === 11) {
+    return `880${digits}`;
+  }
+  return digits;
+}
+
 function signOtpToken(phone: string, code: string, expiresAt: number): string {
   const secret =
     process.env.OTP_SIGNING_SECRET || "ibro-fashion-house-otp-secret";
@@ -36,6 +47,77 @@ function verifyOtpToken(token: string, phone: string, code: string): boolean {
   }
 }
 
+async function sendViaMetaCloudApi(toPhone: string, otpCode: string) {
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  const graphVersion = process.env.WHATSAPP_GRAPH_VERSION || "v26.0";
+  const templateName = process.env.WHATSAPP_AUTH_TEMPLATE_NAME;
+  const templateLang = process.env.WHATSAPP_AUTH_TEMPLATE_LANG || "en_US";
+
+  if (!phoneNumberId || !accessToken) {
+    return {
+      ok: false,
+      error:
+        "Vercel Environment Variables-এ WHATSAPP_PHONE_NUMBER_ID এবং WHATSAPP_ACCESS_TOKEN সেট করা নেই।",
+    };
+  }
+
+  const endpoint = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
+
+  const payload = templateName
+    ? {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: toPhone,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: templateLang },
+          components: [
+            {
+              type: "body",
+              parameters: [{ type: "text", text: otpCode }],
+            },
+            {
+              type: "button",
+              sub_type: "url",
+              index: "0",
+              parameters: [{ type: "text", text: otpCode }],
+            },
+          ],
+        },
+      }
+    : {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: toPhone,
+        type: "text",
+        text: {
+          preview_url: false,
+          body: `IBRO Fashion House verification code: ${otpCode}. Valid for 5 minutes.`,
+        },
+      };
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const metaMsg =
+      data?.error?.message ||
+      "Meta WhatsApp Cloud API থেকে OTP পাঠানো যায়নি। নম্বর বা টেমপ্লেট যাচাই করুন।";
+    return { ok: false, error: metaMsg };
+  }
+
+  return { ok: true, messageId: data?.messages?.[0]?.id || null };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -43,59 +125,46 @@ export async function POST(req: NextRequest) {
 
     if (action === "send") {
       const rawPhone = String(body?.whatsapp_number || "").trim();
-      const digits = rawPhone.replace(/[^0-9]/g, "");
-      if (digits.length < 10) {
+      const normalizedPhone = normalizeBdPhoneToE164(rawPhone);
+
+      if (normalizedPhone.length < 11) {
         return NextResponse.json(
-          { error: "সঠিক WhatsApp নম্বর দিন।" },
+          { error: "সঠিক WhatsApp নম্বর দিন (যেমন: 017XXXXXXXX বা 88017XXXXXXXX)।" },
           { status: 400 }
         );
       }
 
       const code = String(Math.floor(100000 + Math.random() * 900000));
       const expiresAt = Date.now() + 5 * 60 * 1000;
-      otpStore.set(digits, { code, expiresAt });
-      const otpToken = signOtpToken(digits, code, expiresAt);
+      otpStore.set(normalizedPhone, { code, expiresAt });
+      const otpToken = signOtpToken(normalizedPhone, code, expiresAt);
 
-      const webhookUrl = process.env.WHATSAPP_OTP_WEBHOOK_URL;
-      if (webhookUrl) {
-        const waRes = await fetch(webhookUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            phone: digits,
-            message: `IBRO Fashion House WhatsApp OTP: ${code} (Valid for 5 minutes)`,
-          }),
-        }).catch(() => null);
-
-        if (!waRes || !waRes.ok) {
-          return NextResponse.json(
-            {
-              error:
-                "এই নম্বরে WhatsApp OTP পাঠানো যায়নি। নম্বরটি WhatsApp-এ সক্রিয় কি না যাচাই করুন।",
-            },
-            { status: 400 }
-          );
-        }
+      const metaResult = await sendViaMetaCloudApi(normalizedPhone, code);
+      if (!metaResult.ok) {
+        return NextResponse.json(
+          { error: metaResult.error },
+          { status: 400 }
+        );
       }
 
       return NextResponse.json({
         ok: true,
         otpToken,
-        sentViaGateway: Boolean(webhookUrl),
+        messageId: metaResult.messageId,
       });
     }
 
     if (action === "verify") {
       const rawPhone = String(body?.whatsapp_number || "").trim();
-      const digits = rawPhone.replace(/[^0-9]/g, "");
+      const normalizedPhone = normalizeBdPhoneToE164(rawPhone);
       const code = String(body?.otp_code || "").trim();
       const otpToken = String(body?.otp_token || "").trim();
 
-      const mem = otpStore.get(digits);
+      const mem = otpStore.get(normalizedPhone);
       const validMem =
         mem && mem.code === code && Date.now() <= mem.expiresAt;
       const validTok = otpToken
-        ? verifyOtpToken(otpToken, digits, code)
+        ? verifyOtpToken(otpToken, normalizedPhone, code)
         : false;
 
       if (!validMem && !validTok) {
@@ -105,7 +174,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      otpStore.delete(digits);
+      otpStore.delete(normalizedPhone);
       return NextResponse.json({ ok: true, verified: true });
     }
 
