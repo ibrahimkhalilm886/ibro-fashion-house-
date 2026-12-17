@@ -17,7 +17,6 @@ interface CustomerProfile {
   full_name: string;
   email: string;
   phone: string;
-  alternative_phone?: string;
   whatsapp_number?: string;
   whatsapp_verified?: boolean;
   password_text: string;
@@ -284,10 +283,10 @@ function FullPageCustomerPortal({
   setRegEmail,
   regPhone,
   setRegPhone,
-  regAltPhone,
-  setRegAltPhone,
   regWhatsapp,
   setRegWhatsapp,
+  hasWhatsappAccount,
+  setHasWhatsappAccount,
   regDistrict,
   setRegDistrict,
   regAddress,
@@ -340,10 +339,10 @@ function FullPageCustomerPortal({
   setRegEmail: (v: string) => void;
   regPhone: string;
   setRegPhone: (v: string) => void;
-  regAltPhone: string;
-  setRegAltPhone: (v: string) => void;
   regWhatsapp: string;
   setRegWhatsapp: (v: string) => void;
+  hasWhatsappAccount: boolean;
+  setHasWhatsappAccount: (v: boolean) => void;
   regDistrict: string;
   setRegDistrict: (v: string) => void;
   regAddress: string;
@@ -621,10 +620,10 @@ function FullPageCustomerPortal({
   const inputStyle: React.CSSProperties = {
     width: "100%",
     padding: "11px 14px",
-    borderRadius: "10px",
-    backgroundColor: "#0B0E17",
-    border: "1px solid #2A3142",
-    color: "#FFFFFF",
+    borderRadius: "12px",
+    backgroundColor: "#FCF9F7",
+    border: "1px solid #DFD1C7",
+    color: "#26211F",
     fontSize: "14px",
     outline: "none",
     boxSizing: "border-box",
@@ -634,8 +633,23 @@ function FullPageCustomerPortal({
     display: "block",
     fontSize: "12px",
     fontWeight: 600,
-    color: "#CBD5E1",
+    color: "#4B413C",
     marginBottom: "6px",
+  };
+
+  const cardStyle: React.CSSProperties = {
+    backgroundColor: "#FFFFFF",
+    border: "1px solid #EFE6DF",
+    borderRadius: "20px",
+    padding: "24px",
+    boxShadow: "0 4px 18px rgba(38, 33, 31, 0.04)",
+  };
+
+  const subCardStyle: React.CSSProperties = {
+    backgroundColor: "#FCF9F7",
+    border: "1px solid #EFE6DF",
+    borderRadius: "16px",
+    padding: "16px",
   };
 
   return (
@@ -643,14 +657,14 @@ function FullPageCustomerPortal({
       style={{
         minHeight: "calc(100vh - 64px)",
         width: "100%",
-        backgroundColor: "#090B10",
-        color: "#F1F5F9",
-        padding: "28px 16px",
+        backgroundColor: "#FCF9F7",
+        color: "#26211F",
+        padding: "28px 16px 56px",
         boxSizing: "border-box",
-        fontFamily: "system-ui, -apple-system, sans-serif",
       }}
     >
       <div style={{ maxWidth: "1120px", margin: "0 auto" }}>
+        {/* Header Bar */}
         <div
           style={{
             display: "flex",
@@ -658,7 +672,7 @@ function FullPageCustomerPortal({
             alignItems: "center",
             justifyContent: "space-between",
             gap: "12px",
-            borderBottom: "1px solid #1E2535",
+            borderBottom: "1px solid #EFE6DF",
             paddingBottom: "16px",
             marginBottom: "24px",
           }}
@@ -669,17 +683,19 @@ function FullPageCustomerPortal({
                 fontSize: "11px",
                 letterSpacing: "0.18em",
                 textTransform: "uppercase",
-                color: "#94A3B8",
+                color: "#8A6A62",
+                fontWeight: 600,
                 margin: 0,
               }}
             >
               IBRO FASHION HOUSE · CUSTOMER WORKSPACE
             </p>
             <h1
+              className="font-serif"
               style={{
-                fontSize: "24px",
-                fontWeight: 700,
-                color: "#FFFFFF",
+                fontSize: "26px",
+                fontWeight: 600,
+                color: "#26211F",
                 margin: "4px 0 0 0",
               }}
             >
@@ -695,10 +711,10 @@ function FullPageCustomerPortal({
               onClick={onBackToStore}
               style={{
                 padding: "9px 16px",
-                borderRadius: "10px",
-                backgroundColor: "#1A2030",
-                border: "1px solid #2E374D",
-                color: "#FFFFFF",
+                borderRadius: "999px",
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #DFD1C7",
+                color: "#26211F",
                 fontSize: "12px",
                 fontWeight: 600,
                 cursor: "pointer",
@@ -712,10 +728,10 @@ function FullPageCustomerPortal({
                 onClick={onLogout}
                 style={{
                   padding: "9px 16px",
-                  borderRadius: "10px",
-                  backgroundColor: "rgba(244,63,94,0.15)",
-                  border: "1px solid rgba(244,63,94,0.4)",
-                  color: "#FDA4AF",
+                  borderRadius: "999px",
+                  backgroundColor: "#FBE9E7",
+                  border: "1px solid #E8C5C0",
+                  color: "#9E3B3B",
                   fontSize: "12px",
                   fontWeight: 600,
                   cursor: "pointer",
@@ -736,22 +752,16 @@ function FullPageCustomerPortal({
               alignItems: "start",
             }}
           >
-            <div
-              style={{
-                backgroundColor: "#111622",
-                border: "1px solid #1E2535",
-                borderRadius: "20px",
-                padding: "28px",
-              }}
-            >
+            {/* Left Info Card */}
+            <div style={cardStyle}>
               <span
                 style={{
                   display: "inline-block",
                   padding: "6px 12px",
                   borderRadius: "999px",
-                  backgroundColor: "rgba(16,185,129,0.14)",
-                  border: "1px solid rgba(16,185,129,0.35)",
-                  color: "#34D399",
+                  backgroundColor: "#F5EAE7",
+                  border: "1px solid #EBDAD5",
+                  color: "#9E6B6B",
                   fontSize: "12px",
                   fontWeight: 600,
                 }}
@@ -760,11 +770,12 @@ function FullPageCustomerPortal({
               </span>
 
               <h2
+                className="font-serif"
                 style={{
-                  fontSize: "26px",
-                  fontWeight: 700,
-                  color: "#FFFFFF",
-                  lineHeight: 1.35,
+                  fontSize: "28px",
+                  fontWeight: 600,
+                  color: "#26211F",
+                  lineHeight: 1.3,
                   margin: "18px 0 12px 0",
                 }}
               >
@@ -773,8 +784,8 @@ function FullPageCustomerPortal({
               <p
                 style={{
                   fontSize: "14px",
-                  color: "#94A3B8",
-                  lineHeight: 1.6,
+                  color: "#594E48",
+                  lineHeight: 1.65,
                   margin: 0,
                 }}
               >
@@ -790,86 +801,68 @@ function FullPageCustomerPortal({
                   marginTop: "22px",
                 }}
               >
-                <div
-                  style={{
-                    padding: "14px",
-                    borderRadius: "14px",
-                    backgroundColor: "#0B0E17",
-                    border: "1px solid #1E2535",
-                  }}
-                >
+                <div style={subCardStyle}>
                   <strong
                     style={{
                       display: "block",
-                      color: "#FFFFFF",
+                      color: "#26211F",
                       fontSize: "14px",
                       marginBottom: "4px",
                     }}
                   >
                     6 Status Counters
                   </strong>
-                  <span style={{ color: "#94A3B8", fontSize: "12px" }}>
+                  <span style={{ color: "#7E7068", fontSize: "12px" }}>
                     Total, Delivered, Returned &amp; more
                   </span>
                 </div>
-                <div
-                  style={{
-                    padding: "14px",
-                    borderRadius: "14px",
-                    backgroundColor: "#0B0E17",
-                    border: "1px solid #1E2535",
-                  }}
-                >
+                <div style={subCardStyle}>
                   <strong
                     style={{
                       display: "block",
-                      color: "#FFFFFF",
+                      color: "#26211F",
                       fontSize: "14px",
                       marginBottom: "4px",
                     }}
                   >
                     Live Parcel Track
                   </strong>
-                  <span style={{ color: "#94A3B8", fontSize: "12px" }}>
+                  <span style={{ color: "#7E7068", fontSize: "12px" }}>
                     Steadfast / Pathao ID &amp; steps
                   </span>
                 </div>
               </div>
             </div>
 
-            <div
-              style={{
-                backgroundColor: "#111622",
-                border: "1px solid #1E2535",
-                borderRadius: "20px",
-                padding: "28px",
-              }}
-            >
+            {/* Right Form Card */}
+            <div style={cardStyle}>
               {authMessage && (
                 <div
                   style={{
                     marginBottom: "16px",
                     padding: "12px 14px",
                     borderRadius: "12px",
-                    backgroundColor: "rgba(245,158,11,0.14)",
-                    border: "1px solid rgba(245,158,11,0.35)",
-                    color: "#FCD34D",
+                    backgroundColor: "#FDF6E9",
+                    border: "1px solid #EED5A3",
+                    color: "#8A5A14",
                     fontSize: "13px",
+                    fontWeight: 500,
                   }}
                 >
                   {authMessage}
                 </div>
               )}
 
+              {/* Switcher Tabs */}
               <div
                 style={{
                   display: "grid",
                   gridTemplateColumns: "1fr 1fr",
                   gap: "6px",
                   padding: "5px",
-                  borderRadius: "12px",
-                  backgroundColor: "#0B0E17",
-                  border: "1px solid #1E2535",
+                  borderRadius: "999px",
+                  backgroundColor: "#F6EFEA",
+                  border: "1px solid #EFE6DF",
                   marginBottom: "22px",
                 }}
               >
@@ -881,13 +874,13 @@ function FullPageCustomerPortal({
                   }}
                   style={{
                     padding: "10px",
-                    borderRadius: "9px",
+                    borderRadius: "999px",
                     border: "none",
                     backgroundColor:
-                      authMode === "register" ? "#FFFFFF" : "transparent",
-                    color: authMode === "register" ? "#0F172A" : "#94A3B8",
+                      authMode === "register" ? "#9E6B6B" : "transparent",
+                    color: authMode === "register" ? "#FFFFFF" : "#594E48",
                     fontSize: "13px",
-                    fontWeight: 700,
+                    fontWeight: 600,
                     cursor: "pointer",
                   }}
                 >
@@ -901,13 +894,13 @@ function FullPageCustomerPortal({
                   }}
                   style={{
                     padding: "10px",
-                    borderRadius: "9px",
+                    borderRadius: "999px",
                     border: "none",
                     backgroundColor:
-                      authMode === "login" ? "#FFFFFF" : "transparent",
-                    color: authMode === "login" ? "#0F172A" : "#94A3B8",
+                      authMode === "login" ? "#9E6B6B" : "transparent",
+                    color: authMode === "login" ? "#FFFFFF" : "#594E48",
                     fontSize: "13px",
-                    fontWeight: 700,
+                    fontWeight: 600,
                     cursor: "pointer",
                   }}
                 >
@@ -936,54 +929,31 @@ function FullPageCustomerPortal({
                     <input
                       required
                       type="text"
-                      placeholder="আপনার পূর্ণ নাম লিখুন"
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
                       style={inputStyle}
                     />
                   </div>
 
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(175px, 1fr))",
-                      gap: "14px",
-                    }}
-                  >
-                    <div>
-                      <label style={labelStyle}>মোবাইল নম্বর *</label>
-                      <input
-                        required
-                        type="tel"
-                        placeholder="01XXXXXXXXX"
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        style={inputStyle}
-                      />
-                    </div>
-                    <div>
-                      <label style={labelStyle}>
-                        Alternative Number (ঐচ্ছিক)
-                      </label>
-                      <input
-                        type="tel"
-                        placeholder="বিকল্প মোবাইল নম্বর"
-                        value={regAltPhone}
-                        onChange={(e) => setRegAltPhone(e.target.value)}
-                        style={inputStyle}
-                      />
-                    </div>
+                  <div>
+                    <label style={labelStyle}>মোবাইল নম্বর *</label>
+                    <input
+                      required
+                      type="tel"
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value)}
+                      style={inputStyle}
+                    />
                   </div>
 
                   <div
                     style={{
                       padding: "14px",
-                      borderRadius: "14px",
-                      backgroundColor: "#0B0E17",
+                      borderRadius: "16px",
+                      backgroundColor: "#FCF9F7",
                       border: otpVerified
-                        ? "1px solid rgba(16,185,129,0.5)"
-                        : "1px solid #2A3142",
+                        ? "1px solid #86C7A8"
+                        : "1px solid #E5D8CE",
                       display: "flex",
                       flexDirection: "column",
                       gap: "10px",
@@ -1000,12 +970,12 @@ function FullPageCustomerPortal({
                     >
                       <label style={{ ...labelStyle, marginBottom: 0 }}>
                         WhatsApp নম্বর *{" "}
-                        <span style={{ color: "#F87171", fontWeight: 700 }}>
+                        <span style={{ color: "#9E6B6B", fontWeight: 700 }}>
                           (WhatsApp নম্বর বাধ্যতামূলক)
                         </span>
                       </label>
 
-                      {regPhone && !regWhatsapp && (
+                      {regPhone && regWhatsapp !== regPhone && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1014,11 +984,12 @@ function FullPageCustomerPortal({
                           }}
                           style={{
                             padding: "4px 10px",
-                            borderRadius: "8px",
-                            border: "1px solid #2E374D",
-                            backgroundColor: "#151B2B",
-                            color: "#CBD5E1",
+                            borderRadius: "999px",
+                            border: "1px solid #DFD1C7",
+                            backgroundColor: "#FFFFFF",
+                            color: "#4B413C",
                             fontSize: "11px",
+                            fontWeight: 600,
                             cursor: "pointer",
                           }}
                         >
@@ -1031,27 +1002,30 @@ function FullPageCustomerPortal({
                       <input
                         required
                         type="tel"
-                        placeholder="WhatsApp নম্বর বাধ্যতামূলক (01XXXXXXXXX)"
                         value={regWhatsapp}
                         onChange={(e) => {
                           setRegWhatsapp(e.target.value);
                           setOtpVerified(false);
                         }}
-                        style={{ ...inputStyle, flex: "1 1 190px" }}
+                        style={{
+                          ...inputStyle,
+                          backgroundColor: "#FFFFFF",
+                          flex: "1 1 190px",
+                        }}
                       />
                       <button
                         type="button"
                         disabled={otpBusy || otpVerified}
                         onClick={onSendWhatsappOtp}
                         style={{
-                          padding: "0 16px",
+                          padding: "0 18px",
                           height: "42px",
-                          borderRadius: "10px",
+                          borderRadius: "999px",
                           border: "none",
-                          backgroundColor: otpVerified ? "#10B981" : "#0EA5E9",
-                          color: "#090B10",
+                          backgroundColor: otpVerified ? "#2E7D5B" : "#9E6B6B",
+                          color: "#FFFFFF",
                           fontSize: "12px",
-                          fontWeight: 700,
+                          fontWeight: 600,
                           cursor: otpVerified ? "default" : "pointer",
                         }}
                       >
@@ -1063,6 +1037,27 @@ function FullPageCustomerPortal({
                       </button>
                     </div>
 
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        fontSize: "12px",
+                        color: "#4B413C",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={hasWhatsappAccount}
+                        onChange={(e) => {
+                          setHasWhatsappAccount(e.target.checked);
+                          setAuthError("");
+                        }}
+                      />
+                      <span>এই নম্বরে সক্রিয় WhatsApp অ্যাকাউন্ট রয়েছে</span>
+                    </label>
+
                     {otpSent && !otpVerified && (
                       <div
                         style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}
@@ -1070,26 +1065,29 @@ function FullPageCustomerPortal({
                         <input
                           type="text"
                           maxLength={6}
-                          placeholder="WhatsApp-এ আসা ৬ ডিজিটের OTP লিখুন"
                           value={otpInput}
                           onChange={(e) =>
                             setOtpInput(e.target.value.replace(/[^0-9]/g, ""))
                           }
-                          style={{ ...inputStyle, flex: "1 1 160px" }}
+                          style={{
+                            ...inputStyle,
+                            backgroundColor: "#FFFFFF",
+                            flex: "1 1 160px",
+                          }}
                         />
                         <button
                           type="button"
                           disabled={otpBusy}
                           onClick={onVerifyWhatsappOtp}
                           style={{
-                            padding: "0 16px",
+                            padding: "0 18px",
                             height: "42px",
-                            borderRadius: "10px",
+                            borderRadius: "999px",
                             border: "none",
-                            backgroundColor: "#22C55E",
-                            color: "#090B10",
+                            backgroundColor: "#26211F",
+                            color: "#FFFFFF",
                             fontSize: "12px",
-                            fontWeight: 800,
+                            fontWeight: 600,
                             cursor: "pointer",
                           }}
                         >
@@ -1103,7 +1101,7 @@ function FullPageCustomerPortal({
                         style={{
                           margin: 0,
                           fontSize: "12px",
-                          color: otpVerified ? "#34D399" : "#FCD34D",
+                          color: otpVerified ? "#2E7D5B" : "#8A5A14",
                           fontWeight: 600,
                         }}
                       >
@@ -1125,7 +1123,6 @@ function FullPageCustomerPortal({
                       <input
                         required
                         type="email"
-                        placeholder="example@gmail.com"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
                         style={inputStyle}
@@ -1137,7 +1134,6 @@ function FullPageCustomerPortal({
                         <input
                           required
                           type={showRegPassword ? "text" : "password"}
-                          placeholder="অন্তত ৪ অক্ষর"
                           value={regPassword}
                           onChange={(e) => setRegPassword(e.target.value)}
                           style={{ ...inputStyle, paddingRight: "42px" }}
@@ -1152,7 +1148,7 @@ function FullPageCustomerPortal({
                             transform: "translateY(-50%)",
                             background: "transparent",
                             border: "none",
-                            color: "#94A3B8",
+                            color: "#6E6058",
                             cursor: "pointer",
                             fontSize: "15px",
                           }}
@@ -1189,7 +1185,6 @@ function FullPageCustomerPortal({
                     </label>
                     <input
                       type="text"
-                      placeholder="যেমন: মাতুয়াইল, যাত্রাবাড়ী, বাসা/রোড নম্বর"
                       value={regAddress}
                       onChange={(e) => setRegAddress(e.target.value)}
                       style={inputStyle}
@@ -1200,12 +1195,13 @@ function FullPageCustomerPortal({
                     <p
                       style={{
                         fontSize: "13px",
-                        color: "#FDA4AF",
-                        backgroundColor: "rgba(244,63,94,0.14)",
-                        border: "1px solid rgba(244,63,94,0.35)",
+                        color: "#9E3B3B",
+                        backgroundColor: "#FBE9E7",
+                        border: "1px solid #E8C5C0",
                         padding: "10px 12px",
-                        borderRadius: "10px",
+                        borderRadius: "12px",
                         margin: 0,
+                        fontWeight: 500,
                       }}
                     >
                       {authError}
@@ -1217,14 +1213,13 @@ function FullPageCustomerPortal({
                     style={{
                       width: "100%",
                       padding: "13px",
-                      borderRadius: "12px",
+                      borderRadius: "999px",
                       border: "none",
-                      backgroundColor: "#0EA5E9",
-                      color: "#090B10",
+                      backgroundColor: "#9E6B6B",
+                      color: "#FFFFFF",
                       fontSize: "13px",
-                      fontWeight: 800,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
+                      fontWeight: 600,
+                      letterSpacing: "0.04em",
                       cursor: "pointer",
                       marginTop: "4px",
                     }}
@@ -1248,7 +1243,6 @@ function FullPageCustomerPortal({
                     <input
                       required
                       type="text"
-                      placeholder="example@gmail.com অথবা 01XXXXXXXXX"
                       value={authIdentifier}
                       onChange={(e) => setAuthIdentifier(e.target.value)}
                       style={inputStyle}
@@ -1261,7 +1255,6 @@ function FullPageCustomerPortal({
                       <input
                         required
                         type={showLoginPassword ? "text" : "password"}
-                        placeholder="আপনার পাসওয়ার্ড লিখুন"
                         value={authPassword}
                         onChange={(e) => setAuthPassword(e.target.value)}
                         style={{ ...inputStyle, paddingRight: "42px" }}
@@ -1276,7 +1269,7 @@ function FullPageCustomerPortal({
                           transform: "translateY(-50%)",
                           background: "transparent",
                           border: "none",
-                          color: "#94A3B8",
+                          color: "#6E6058",
                           cursor: "pointer",
                           fontSize: "15px",
                         }}
@@ -1290,12 +1283,13 @@ function FullPageCustomerPortal({
                     <p
                       style={{
                         fontSize: "13px",
-                        color: "#FDA4AF",
-                        backgroundColor: "rgba(244,63,94,0.14)",
-                        border: "1px solid rgba(244,63,94,0.35)",
+                        color: "#9E3B3B",
+                        backgroundColor: "#FBE9E7",
+                        border: "1px solid #E8C5C0",
                         padding: "10px 12px",
-                        borderRadius: "10px",
+                        borderRadius: "12px",
                         margin: 0,
+                        fontWeight: 500,
                       }}
                     >
                       {authError}
@@ -1307,14 +1301,13 @@ function FullPageCustomerPortal({
                     style={{
                       width: "100%",
                       padding: "13px",
-                      borderRadius: "12px",
+                      borderRadius: "999px",
                       border: "none",
-                      backgroundColor: "#0EA5E9",
-                      color: "#090B10",
+                      backgroundColor: "#9E6B6B",
+                      color: "#FFFFFF",
                       fontSize: "13px",
-                      fontWeight: 800,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
+                      fontWeight: 600,
+                      letterSpacing: "0.04em",
                       cursor: "pointer",
                       marginTop: "4px",
                     }}
@@ -1327,14 +1320,7 @@ function FullPageCustomerPortal({
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-            <div
-              style={{
-                backgroundColor: "#111622",
-                border: "1px solid #1E2535",
-                borderRadius: "20px",
-                padding: "24px",
-              }}
-            >
+            <div style={cardStyle}>
               <div
                 style={{
                   display: "flex",
@@ -1356,7 +1342,7 @@ function FullPageCustomerPortal({
                         height: "64px",
                         borderRadius: "999px",
                         objectFit: "cover",
-                        border: "1px solid #334155",
+                        border: "1px solid #DFD1C7",
                       }}
                     />
                   ) : (
@@ -1365,8 +1351,8 @@ function FullPageCustomerPortal({
                         width: "64px",
                         height: "64px",
                         borderRadius: "999px",
-                        backgroundColor: "#E2E8F0",
-                        color: "#0F172A",
+                        backgroundColor: "#F5EAE7",
+                        color: "#9E6B6B",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -1380,11 +1366,12 @@ function FullPageCustomerPortal({
 
                   <div>
                     <h2
+                      className="font-serif"
                       style={{
                         margin: 0,
                         fontSize: "22px",
-                        fontWeight: 700,
-                        color: "#FFFFFF",
+                        fontWeight: 600,
+                        color: "#26211F",
                       }}
                     >
                       {currentUser.full_name}
@@ -1393,32 +1380,29 @@ function FullPageCustomerPortal({
                       style={{
                         margin: "3px 0 0 0",
                         fontSize: "13px",
-                        color: "#CBD5E1",
+                        color: "#4B413C",
                       }}
                     >
                       {currentUser.phone}
-                      {currentUser.alternative_phone
-                        ? ` · Alt: ${currentUser.alternative_phone}`
+                      {currentUser.whatsapp_number
+                        ? ` · WhatsApp: ${currentUser.whatsapp_number}`
                         : ""}
                     </p>
                     <p
                       style={{
                         margin: "2px 0 0 0",
                         fontSize: "13px",
-                        color: "#94A3B8",
+                        color: "#7E7068",
                       }}
                     >
                       {currentUser.email}
-                      {currentUser.whatsapp_number
-                        ? ` · WhatsApp: ${currentUser.whatsapp_number}`
-                        : ""}
                     </p>
                     <span
                       style={{
                         display: "inline-block",
                         marginTop: "6px",
                         fontSize: "12px",
-                        color: "#34D399",
+                        color: "#2E7D5B",
                         fontWeight: 600,
                       }}
                     >
@@ -1435,9 +1419,9 @@ function FullPageCustomerPortal({
                     width: "40px",
                     height: "40px",
                     borderRadius: "999px",
-                    backgroundColor: "#182032",
-                    border: "1px solid #2E374D",
-                    color: "#E2E8F0",
+                    backgroundColor: "#F6EFEA",
+                    border: "1px solid #E5D8CE",
+                    color: "#26211F",
                     cursor: "pointer",
                     fontSize: "16px",
                   }}
@@ -1451,25 +1435,25 @@ function FullPageCustomerPortal({
                 style={{
                   marginTop: "18px",
                   paddingTop: "14px",
-                  borderTop: "1px solid #1E2535",
+                  borderTop: "1px solid #EFE6DF",
                   display: "flex",
                   flexWrap: "wrap",
                   justifyContent: "space-between",
                   gap: "10px",
                   fontSize: "12px",
-                  color: "#94A3B8",
+                  color: "#7E7068",
                 }}
               >
                 <span>
                   CUSTOMER ID:{" "}
-                  <strong style={{ color: "#E2E8F0" }}>
+                  <strong style={{ color: "#26211F" }}>
                     {currentUser.customer_code ||
                       `CUS-${String(currentUser.id).slice(-5).toUpperCase()}`}
                   </strong>
                 </span>
                 <span>
                   Member since{" "}
-                  <strong style={{ color: "#E2E8F0" }}>
+                  <strong style={{ color: "#26211F" }}>
                     {currentUser.member_since || "2026"}
                   </strong>
                 </span>
@@ -1481,7 +1465,7 @@ function FullPageCustomerPortal({
                   style={{
                     marginTop: "18px",
                     paddingTop: "18px",
-                    borderTop: "1px solid #1E2535",
+                    borderTop: "1px solid #EFE6DF",
                     display: "grid",
                     gridTemplateColumns:
                       "repeat(auto-fit, minmax(180px, 1fr))",
@@ -1538,11 +1522,12 @@ function FullPageCustomerPortal({
                     <label
                       style={{
                         padding: "8px 14px",
-                        borderRadius: "10px",
-                        backgroundColor: "#1A2030",
-                        border: "1px solid #2E374D",
-                        color: "#FFFFFF",
+                        borderRadius: "999px",
+                        backgroundColor: "#F6EFEA",
+                        border: "1px solid #DFD1C7",
+                        color: "#26211F",
                         fontSize: "12px",
+                        fontWeight: 600,
                         cursor: "pointer",
                       }}
                     >
@@ -1558,12 +1543,12 @@ function FullPageCustomerPortal({
                       type="submit"
                       style={{
                         padding: "9px 20px",
-                        borderRadius: "10px",
+                        borderRadius: "999px",
                         border: "none",
-                        backgroundColor: "#0EA5E9",
-                        color: "#090B10",
+                        backgroundColor: "#9E6B6B",
+                        color: "#FFFFFF",
                         fontSize: "12px",
-                        fontWeight: 700,
+                        fontWeight: 600,
                         cursor: "pointer",
                       }}
                     >
@@ -1576,9 +1561,9 @@ function FullPageCustomerPortal({
 
             <div
               style={{
-                backgroundColor: "#141824",
-                border: "1px solid #1E2535",
-                borderRadius: "16px",
+                backgroundColor: "#F6EFEA",
+                border: "1px solid #EFE6DF",
+                borderRadius: "18px",
                 padding: "8px",
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
@@ -1610,10 +1595,10 @@ function FullPageCustomerPortal({
                       padding: "10px 8px",
                       borderRadius: "12px",
                       border: active
-                        ? "1px solid #334155"
+                        ? "1px solid #DFD1C7"
                         : "1px solid transparent",
-                      backgroundColor: active ? "#090B10" : "transparent",
-                      color: active ? "#FFFFFF" : "#94A3B8",
+                      backgroundColor: active ? "#FFFFFF" : "transparent",
+                      color: active ? "#26211F" : "#6E6058",
                       fontSize: "12px",
                       fontWeight: 600,
                       cursor: "pointer",
@@ -1633,10 +1618,7 @@ function FullPageCustomerPortal({
             {activeTab === "dashboard" && (
               <div
                 style={{
-                  backgroundColor: "#0D1017",
-                  border: "1px solid #1E2535",
-                  borderRadius: "20px",
-                  padding: "24px",
+                  ...cardStyle,
                   display: "flex",
                   flexDirection: "column",
                   gap: "22px",
@@ -1653,11 +1635,12 @@ function FullPageCustomerPortal({
                 >
                   <div>
                     <h3
+                      className="font-serif"
                       style={{
                         margin: 0,
-                        fontSize: "20px",
-                        fontWeight: 700,
-                        color: "#FFFFFF",
+                        fontSize: "22px",
+                        fontWeight: 600,
+                        color: "#26211F",
                       }}
                     >
                       My Dashboard
@@ -1666,7 +1649,7 @@ function FullPageCustomerPortal({
                       style={{
                         margin: "4px 0 0 0",
                         fontSize: "12px",
-                        color: "#94A3B8",
+                        color: "#7E7068",
                       }}
                     >
                       Your shopping &amp; delivery overview · Saved Items:{" "}
@@ -1677,9 +1660,9 @@ function FullPageCustomerPortal({
                     style={{
                       padding: "5px 12px",
                       borderRadius: "999px",
-                      backgroundColor: "rgba(16,185,129,0.14)",
-                      border: "1px solid rgba(16,185,129,0.35)",
-                      color: "#34D399",
+                      backgroundColor: "#EBF7F1",
+                      border: "1px solid #BDE5D0",
+                      color: "#2E7D5B",
                       fontSize: "12px",
                       fontWeight: 600,
                     }}
@@ -1694,7 +1677,7 @@ function FullPageCustomerPortal({
                       margin: "0 0 12px 0",
                       fontSize: "12px",
                       fontWeight: 700,
-                      color: "#CBD5E1",
+                      color: "#4B413C",
                     }}
                   >
                     Order Statistics
@@ -1757,10 +1740,7 @@ function FullPageCustomerPortal({
                           setActiveTab("orders");
                         }}
                         style={{
-                          backgroundColor: "#121622",
-                          border: "1px solid #1E2535",
-                          borderRadius: "16px",
-                          padding: "16px",
+                          ...subCardStyle,
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
@@ -1781,7 +1761,7 @@ function FullPageCustomerPortal({
                           <span
                             style={{
                               fontSize: "13px",
-                              color: "#CBD5E1",
+                              color: "#4B413C",
                               fontWeight: 500,
                             }}
                           >
@@ -1792,7 +1772,7 @@ function FullPageCustomerPortal({
                           style={{
                             fontSize: "22px",
                             fontWeight: 800,
-                            color: "#FFFFFF",
+                            color: "#26211F",
                           }}
                         >
                           {card.value}
@@ -1804,9 +1784,7 @@ function FullPageCustomerPortal({
 
                 <div
                   style={{
-                    backgroundColor: "#121622",
-                    border: "1px solid #1E2535",
-                    borderRadius: "16px",
+                    ...subCardStyle,
                     padding: "20px",
                     display: "flex",
                     flexDirection: "column",
@@ -1818,7 +1796,7 @@ function FullPageCustomerPortal({
                       margin: 0,
                       fontSize: "14px",
                       fontWeight: 700,
-                      color: "#FFFFFF",
+                      color: "#26211F",
                     }}
                   >
                     Delivery Performance
@@ -1833,10 +1811,10 @@ function FullPageCustomerPortal({
                         marginBottom: "6px",
                       }}
                     >
-                      <span style={{ color: "#E2E8F0" }}>
+                      <span style={{ color: "#26211F" }}>
                         Successful Delivery
                       </span>
-                      <strong style={{ color: "#FFFFFF" }}>
+                      <strong style={{ color: "#26211F" }}>
                         {stats.successRate}%
                       </strong>
                     </div>
@@ -1844,7 +1822,7 @@ function FullPageCustomerPortal({
                       style={{
                         height: "8px",
                         borderRadius: "999px",
-                        backgroundColor: "#1E2535",
+                        backgroundColor: "#E8DDD5",
                         overflow: "hidden",
                       }}
                     >
@@ -1852,7 +1830,7 @@ function FullPageCustomerPortal({
                         style={{
                           width: `${stats.successRate}%`,
                           height: "100%",
-                          backgroundColor: "#10B981",
+                          backgroundColor: "#2E7D5B",
                         }}
                       />
                     </div>
@@ -1867,8 +1845,8 @@ function FullPageCustomerPortal({
                         marginBottom: "6px",
                       }}
                     >
-                      <span style={{ color: "#E2E8F0" }}>Cancelled</span>
-                      <strong style={{ color: "#FFFFFF" }}>
+                      <span style={{ color: "#26211F" }}>Cancelled</span>
+                      <strong style={{ color: "#26211F" }}>
                         {stats.cancelRate}%
                       </strong>
                     </div>
@@ -1876,7 +1854,7 @@ function FullPageCustomerPortal({
                       style={{
                         height: "8px",
                         borderRadius: "999px",
-                        backgroundColor: "#1E2535",
+                        backgroundColor: "#E8DDD5",
                         overflow: "hidden",
                       }}
                     >
@@ -1884,13 +1862,13 @@ function FullPageCustomerPortal({
                         style={{
                           width: `${stats.cancelRate}%`,
                           height: "100%",
-                          backgroundColor: "#F59E0B",
+                          backgroundColor: "#9E6B6B",
                         }}
                       />
                     </div>
                   </div>
 
-                  <p style={{ margin: 0, fontSize: "11px", color: "#94A3B8" }}>
+                  <p style={{ margin: 0, fontSize: "11px", color: "#7E7068" }}>
                     Calculation: {stats.delivered} delivered and{" "}
                     {stats.cancelled} cancelled out of {stats.finalized}{" "}
                     finalized orders. Returned and partial deliveries are
@@ -1912,7 +1890,7 @@ function FullPageCustomerPortal({
                         margin: 0,
                         fontSize: "14px",
                         fontWeight: 700,
-                        color: "#FFFFFF",
+                        color: "#26211F",
                       }}
                     >
                       Recent Parcels
@@ -1923,8 +1901,9 @@ function FullPageCustomerPortal({
                       style={{
                         background: "transparent",
                         border: "none",
-                        color: "#CBD5E1",
+                        color: "#9E6B6B",
                         fontSize: "12px",
+                        fontWeight: 600,
                         cursor: "pointer",
                       }}
                     >
@@ -1933,19 +1912,17 @@ function FullPageCustomerPortal({
                   </div>
 
                   {loadingOrders ? (
-                    <p style={{ fontSize: "12px", color: "#94A3B8" }}>
+                    <p style={{ fontSize: "12px", color: "#7E7068" }}>
                       Loading recent parcels...
                     </p>
                   ) : orders.length === 0 ? (
                     <div
                       style={{
-                        backgroundColor: "#121622",
-                        border: "1px solid #1E2535",
-                        borderRadius: "16px",
+                        ...subCardStyle,
                         padding: "24px",
                         textAlign: "center",
                         fontSize: "12px",
-                        color: "#94A3B8",
+                        color: "#7E7068",
                       }}
                     >
                       এখনো কোনো অর্ডার নেই। শপ থেকে পছন্দের পণ্য অর্ডার করুন।
@@ -1967,15 +1944,7 @@ function FullPageCustomerPortal({
                           "Order Placed";
                         const cls = classifyOrder(raw);
                         return (
-                          <div
-                            key={ordId}
-                            style={{
-                              backgroundColor: "#121622",
-                              border: "1px solid #1E2535",
-                              borderRadius: "16px",
-                              padding: "16px",
-                            }}
-                          >
+                          <div key={ordId} style={subCardStyle}>
                             <div
                               style={{
                                 display: "flex",
@@ -1984,7 +1953,7 @@ function FullPageCustomerPortal({
                               }}
                             >
                               <strong
-                                style={{ color: "#FFFFFF", fontSize: "14px" }}
+                                style={{ color: "#26211F", fontSize: "14px" }}
                               >
                                 {ord.order_number}
                               </strong>
@@ -1992,9 +1961,9 @@ function FullPageCustomerPortal({
                                 style={{
                                   padding: "3px 10px",
                                   borderRadius: "999px",
-                                  backgroundColor: "rgba(14,165,233,0.18)",
-                                  border: "1px solid rgba(14,165,233,0.35)",
-                                  color: "#7DD3FC",
+                                  backgroundColor: "#F5EAE7",
+                                  border: "1px solid #EBDAD5",
+                                  color: "#9E6B6B",
                                   fontSize: "11px",
                                   fontWeight: 600,
                                 }}
@@ -2004,7 +1973,7 @@ function FullPageCustomerPortal({
                             </div>
                             <div
                               style={{
-                                color: "#E2E8F0",
+                                color: "#4B413C",
                                 fontSize: "14px",
                                 fontWeight: 500,
                                 marginTop: "6px",
@@ -2019,12 +1988,12 @@ function FullPageCustomerPortal({
                                 alignItems: "center",
                                 marginTop: "8px",
                                 fontSize: "12px",
-                                color: "#94A3B8",
+                                color: "#7E7068",
                               }}
                             >
                               <span>{formatShortDate(ord.created_at)}</span>
                               <strong
-                                style={{ color: "#FFFFFF", fontSize: "14px" }}
+                                style={{ color: "#26211F", fontSize: "14px" }}
                               >
                                 ৳{Number(ord.total || 0).toLocaleString("en-BD")}
                               </strong>
@@ -2045,8 +2014,9 @@ function FullPageCustomerPortal({
                                 style={{
                                   background: "transparent",
                                   border: "none",
-                                  color: "#CBD5E1",
+                                  color: "#9E6B6B",
                                   fontSize: "12px",
+                                  fontWeight: 600,
                                   cursor: "pointer",
                                 }}
                               >
@@ -2065,10 +2035,7 @@ function FullPageCustomerPortal({
             {activeTab === "orders" && (
               <div
                 style={{
-                  backgroundColor: "#0D1017",
-                  border: "1px solid #1E2535",
-                  borderRadius: "20px",
-                  padding: "24px",
+                  ...cardStyle,
                   display: "flex",
                   flexDirection: "column",
                   gap: "16px",
@@ -2085,11 +2052,12 @@ function FullPageCustomerPortal({
                 >
                   <div>
                     <h3
+                      className="font-serif"
                       style={{
                         margin: 0,
-                        fontSize: "20px",
-                        fontWeight: 700,
-                        color: "#FFFFFF",
+                        fontSize: "22px",
+                        fontWeight: 600,
+                        color: "#26211F",
                       }}
                     >
                       My Orders
@@ -2098,7 +2066,7 @@ function FullPageCustomerPortal({
                       style={{
                         margin: "4px 0 0 0",
                         fontSize: "12px",
-                        color: "#94A3B8",
+                        color: "#7E7068",
                       }}
                     >
                       অর্ডার নম্বর, পণ্য, মূল্য, তারিখ ও স্ট্যাটাস তালিকা
@@ -2125,12 +2093,12 @@ function FullPageCustomerPortal({
                           border: "none",
                           backgroundColor:
                             selectedOrderFilter === f.key
-                              ? "#FFFFFF"
-                              : "#161C2B",
+                              ? "#9E6B6B"
+                              : "#F4ECE7",
                           color:
                             selectedOrderFilter === f.key
-                              ? "#090B10"
-                              : "#CBD5E1",
+                              ? "#FFFFFF"
+                              : "#4B413C",
                           fontSize: "12px",
                           fontWeight: 600,
                           cursor: "pointer",
@@ -2146,7 +2114,7 @@ function FullPageCustomerPortal({
                   <p
                     style={{
                       textAlign: "center",
-                      color: "#94A3B8",
+                      color: "#7E7068",
                       fontSize: "12px",
                       padding: "24px 0",
                     }}
@@ -2163,15 +2131,7 @@ function FullPageCustomerPortal({
                       "Order Placed";
                     const cls = classifyOrder(raw);
                     return (
-                      <div
-                        key={ordId}
-                        style={{
-                          backgroundColor: "#121622",
-                          border: "1px solid #1E2535",
-                          borderRadius: "16px",
-                          padding: "16px",
-                        }}
-                      >
+                      <div key={ordId} style={subCardStyle}>
                         <div
                           style={{
                             display: "flex",
@@ -2180,14 +2140,14 @@ function FullPageCustomerPortal({
                           }}
                         >
                           <div>
-                            <strong style={{ color: "#FFFFFF" }}>
+                            <strong style={{ color: "#26211F" }}>
                               {ord.order_number}
                             </strong>
                             <span
                               style={{
                                 marginLeft: "10px",
                                 fontSize: "12px",
-                                color: "#94A3B8",
+                                color: "#7E7068",
                               }}
                             >
                               {formatShortDate(ord.created_at)}
@@ -2197,9 +2157,10 @@ function FullPageCustomerPortal({
                             style={{
                               padding: "3px 10px",
                               borderRadius: "999px",
-                              backgroundColor: "rgba(255,255,255,0.08)",
-                              color: "#E2E8F0",
+                              backgroundColor: "#F5EAE7",
+                              color: "#9E6B6B",
                               fontSize: "11px",
+                              fontWeight: 600,
                             }}
                           >
                             {cls.badgeLabel}
@@ -2208,7 +2169,7 @@ function FullPageCustomerPortal({
                         <div
                           style={{
                             marginTop: "6px",
-                            color: "#E2E8F0",
+                            color: "#4B413C",
                             fontSize: "14px",
                           }}
                         >
@@ -2222,7 +2183,7 @@ function FullPageCustomerPortal({
                             alignItems: "center",
                           }}
                         >
-                          <strong style={{ color: "#FFFFFF", fontSize: "14px" }}>
+                          <strong style={{ color: "#26211F", fontSize: "14px" }}>
                             ৳{Number(ord.total || 0).toLocaleString("en-BD")}
                           </strong>
                           <button
@@ -2234,7 +2195,7 @@ function FullPageCustomerPortal({
                             style={{
                               background: "transparent",
                               border: "none",
-                              color: "#38BDF8",
+                              color: "#9E6B6B",
                               fontSize: "12px",
                               fontWeight: 600,
                               cursor: "pointer",
@@ -2253,10 +2214,7 @@ function FullPageCustomerPortal({
             {activeTab === "tracking" && (
               <div
                 style={{
-                  backgroundColor: "#0D1017",
-                  border: "1px solid #1E2535",
-                  borderRadius: "20px",
-                  padding: "24px",
+                  ...cardStyle,
                   display: "flex",
                   flexDirection: "column",
                   gap: "16px",
@@ -2264,11 +2222,12 @@ function FullPageCustomerPortal({
               >
                 <div>
                   <h3
+                    className="font-serif"
                     style={{
                       margin: 0,
-                      fontSize: "20px",
-                      fontWeight: 700,
-                      color: "#FFFFFF",
+                      fontSize: "22px",
+                      fontWeight: 600,
+                      color: "#26211F",
                     }}
                   >
                     Parcel Tracking
@@ -2277,7 +2236,7 @@ function FullPageCustomerPortal({
                     style={{
                       margin: "4px 0 0 0",
                       fontSize: "12px",
-                      color: "#94A3B8",
+                      color: "#7E7068",
                     }}
                   >
                     Track your parcel from order to delivery.
@@ -2288,7 +2247,7 @@ function FullPageCustomerPortal({
                   <p
                     style={{
                       textAlign: "center",
-                      color: "#94A3B8",
+                      color: "#7E7068",
                       fontSize: "12px",
                       padding: "24px 0",
                     }}
@@ -2318,9 +2277,7 @@ function FullPageCustomerPortal({
 
                     <div
                       style={{
-                        backgroundColor: "#121622",
-                        border: "1px solid #1E2535",
-                        borderRadius: "16px",
+                        ...subCardStyle,
                         padding: "20px",
                         display: "flex",
                         flexDirection: "column",
@@ -2338,7 +2295,7 @@ function FullPageCustomerPortal({
                           style={{
                             fontSize: "11px",
                             letterSpacing: "0.08em",
-                            color: "#94A3B8",
+                            color: "#7E7068",
                           }}
                         >
                           ORDER NUMBER
@@ -2347,8 +2304,8 @@ function FullPageCustomerPortal({
                           style={{
                             padding: "3px 10px",
                             borderRadius: "999px",
-                            backgroundColor: "rgba(14,165,233,0.18)",
-                            color: "#7DD3FC",
+                            backgroundColor: "#F5EAE7",
+                            color: "#9E6B6B",
                             fontSize: "11px",
                             fontWeight: 600,
                           }}
@@ -2368,7 +2325,7 @@ function FullPageCustomerPortal({
                           style={{
                             fontSize: "18px",
                             fontWeight: 700,
-                            color: "#FFFFFF",
+                            color: "#26211F",
                           }}
                         >
                           {activeTrackedOrder.order_number}
@@ -2376,7 +2333,7 @@ function FullPageCustomerPortal({
                         <div
                           style={{
                             fontSize: "14px",
-                            color: "#E2E8F0",
+                            color: "#4B413C",
                             marginTop: "2px",
                           }}
                         >
@@ -2386,7 +2343,7 @@ function FullPageCustomerPortal({
                           style={{
                             fontSize: "14px",
                             fontWeight: 700,
-                            color: "#FFFFFF",
+                            color: "#26211F",
                             marginTop: "4px",
                           }}
                         >
@@ -2399,7 +2356,7 @@ function FullPageCustomerPortal({
 
                       <div
                         style={{
-                          borderTop: "1px solid #1E2535",
+                          borderTop: "1px solid #EFE6DF",
                           paddingTop: "12px",
                           display: "flex",
                           flexDirection: "column",
@@ -2411,12 +2368,12 @@ function FullPageCustomerPortal({
                             style={{
                               display: "block",
                               fontSize: "11px",
-                              color: "#94A3B8",
+                              color: "#7E7068",
                             }}
                           >
                             COURIER COMPANY
                           </span>
-                          <strong style={{ fontSize: "14px", color: "#FFFFFF" }}>
+                          <strong style={{ fontSize: "14px", color: "#26211F" }}>
                             {activeTrackedOrder.courier_provider ||
                               activeTrackedOrder.courier_name ||
                               "Steadfast"}
@@ -2435,13 +2392,13 @@ function FullPageCustomerPortal({
                               style={{
                                 display: "block",
                                 fontSize: "11px",
-                                color: "#94A3B8",
+                                color: "#7E7068",
                               }}
                             >
                               TRACKING NUMBER
                             </span>
                             <strong
-                              style={{ fontSize: "14px", color: "#FFFFFF" }}
+                              style={{ fontSize: "14px", color: "#26211F" }}
                             >
                               {activeTrackedOrder.tracking_code ||
                                 activeTrackedOrder.tracking_id ||
@@ -2470,10 +2427,10 @@ function FullPageCustomerPortal({
                               }}
                               style={{
                                 padding: "6px 12px",
-                                borderRadius: "10px",
-                                backgroundColor: "#182032",
-                                border: "1px solid #2E374D",
-                                color: "#E2E8F0",
+                                borderRadius: "999px",
+                                backgroundColor: "#FFFFFF",
+                                border: "1px solid #DFD1C7",
+                                color: "#26211F",
                                 fontSize: "12px",
                                 cursor: "pointer",
                               }}
@@ -2486,7 +2443,7 @@ function FullPageCustomerPortal({
 
                       <div
                         style={{
-                          borderTop: "1px solid #1E2535",
+                          borderTop: "1px solid #EFE6DF",
                           paddingTop: "12px",
                         }}
                       >
@@ -2494,7 +2451,7 @@ function FullPageCustomerPortal({
                           style={{
                             fontSize: "12px",
                             fontWeight: 700,
-                            color: "#CBD5E1",
+                            color: "#4B413C",
                             marginBottom: "8px",
                           }}
                         >
@@ -2525,9 +2482,9 @@ function FullPageCustomerPortal({
                                     height: "20px",
                                     borderRadius: "999px",
                                     backgroundColor: done
-                                      ? "#10B981"
-                                      : "#1E2535",
-                                    color: done ? "#090B10" : "#94A3B8",
+                                      ? "#2E7D5B"
+                                      : "#E8DDD5",
+                                    color: done ? "#FFFFFF" : "#7E7068",
                                     display: "inline-flex",
                                     alignItems: "center",
                                     justifyContent: "center",
@@ -2539,7 +2496,7 @@ function FullPageCustomerPortal({
                                 </span>
                                 <span
                                   style={{
-                                    color: done ? "#FFFFFF" : "#94A3B8",
+                                    color: done ? "#26211F" : "#7E7068",
                                     fontWeight: done ? 600 : 400,
                                   }}
                                 >
@@ -2559,10 +2516,7 @@ function FullPageCustomerPortal({
             {activeTab === "history" && (
               <div
                 style={{
-                  backgroundColor: "#0D1017",
-                  border: "1px solid #1E2535",
-                  borderRadius: "20px",
-                  padding: "24px",
+                  ...cardStyle,
                   display: "flex",
                   flexDirection: "column",
                   gap: "14px",
@@ -2570,11 +2524,12 @@ function FullPageCustomerPortal({
               >
                 <div>
                   <h3
+                    className="font-serif"
                     style={{
                       margin: 0,
-                      fontSize: "20px",
-                      fontWeight: 700,
-                      color: "#FFFFFF",
+                      fontSize: "22px",
+                      fontWeight: 600,
+                      color: "#26211F",
                     }}
                   >
                     Parcel History
@@ -2583,7 +2538,7 @@ function FullPageCustomerPortal({
                     style={{
                       margin: "4px 0 0 0",
                       fontSize: "12px",
-                      color: "#94A3B8",
+                      color: "#7E7068",
                     }}
                   >
                     Your completed, returned and cancelled orders.
@@ -2593,13 +2548,11 @@ function FullPageCustomerPortal({
                 {historyOrders.length === 0 ? (
                   <div
                     style={{
-                      backgroundColor: "#121622",
-                      border: "1px solid #1E2535",
-                      borderRadius: "16px",
+                      ...subCardStyle,
                       padding: "24px",
                       textAlign: "center",
                       fontSize: "12px",
-                      color: "#94A3B8",
+                      color: "#7E7068",
                     }}
                   >
                     এখনো কোনো Delivered, Returned বা Cancelled অর্ডার নেই।
@@ -2615,12 +2568,7 @@ function FullPageCustomerPortal({
                     return (
                       <div
                         key={String(ord.id || ord.order_number)}
-                        style={{
-                          backgroundColor: "#121622",
-                          border: "1px solid #1E2535",
-                          borderRadius: "16px",
-                          padding: "16px",
-                        }}
+                        style={subCardStyle}
                       >
                         <div
                           style={{
@@ -2629,7 +2577,7 @@ function FullPageCustomerPortal({
                             alignItems: "center",
                           }}
                         >
-                          <strong style={{ color: "#FFFFFF" }}>
+                          <strong style={{ color: "#26211F" }}>
                             {ord.order_number}
                           </strong>
                           <span
@@ -2638,16 +2586,12 @@ function FullPageCustomerPortal({
                               borderRadius: "999px",
                               backgroundColor:
                                 cls.category === "delivered"
-                                  ? "rgba(16,185,129,0.18)"
-                                  : cls.category === "returned"
-                                  ? "rgba(245,158,11,0.18)"
-                                  : "rgba(244,63,94,0.18)",
+                                  ? "#EBF7F1"
+                                  : "#FBE9E7",
                               color:
                                 cls.category === "delivered"
-                                  ? "#34D399"
-                                  : cls.category === "returned"
-                                  ? "#FCD34D"
-                                  : "#FDA4AF",
+                                  ? "#2E7D5B"
+                                  : "#9E3B3B",
                               fontSize: "11px",
                               fontWeight: 600,
                             }}
@@ -2658,7 +2602,7 @@ function FullPageCustomerPortal({
                         <div
                           style={{
                             marginTop: "6px",
-                            color: "#E2E8F0",
+                            color: "#4B413C",
                             fontSize: "14px",
                           }}
                         >
@@ -2670,11 +2614,11 @@ function FullPageCustomerPortal({
                             display: "flex",
                             justifyContent: "space-between",
                             fontSize: "12px",
-                            color: "#94A3B8",
+                            color: "#7E7068",
                           }}
                         >
                           <span>{formatShortDate(ord.created_at)}</span>
-                          <strong style={{ color: "#FFFFFF", fontSize: "14px" }}>
+                          <strong style={{ color: "#26211F", fontSize: "14px" }}>
                             ৳{Number(ord.total || 0).toLocaleString("en-BD")}
                           </strong>
                         </div>
@@ -2688,10 +2632,7 @@ function FullPageCustomerPortal({
             {activeTab === "addresses" && (
               <div
                 style={{
-                  backgroundColor: "#0D1017",
-                  border: "1px solid #1E2535",
-                  borderRadius: "20px",
-                  padding: "24px",
+                  ...cardStyle,
                   display: "flex",
                   flexDirection: "column",
                   gap: "16px",
@@ -2699,11 +2640,12 @@ function FullPageCustomerPortal({
               >
                 <div>
                   <h3
+                    className="font-serif"
                     style={{
                       margin: 0,
-                      fontSize: "20px",
-                      fontWeight: 700,
-                      color: "#FFFFFF",
+                      fontSize: "22px",
+                      fontWeight: 600,
+                      color: "#26211F",
                     }}
                   >
                     Saved Delivery Addresses
@@ -2712,7 +2654,7 @@ function FullPageCustomerPortal({
                     style={{
                       margin: "4px 0 0 0",
                       fontSize: "12px",
-                      color: "#94A3B8",
+                      color: "#7E7068",
                     }}
                   >
                     ৬৪ জেলা সিলেক্ট করে ঠিকানা যুক্ত করুন ও ডিফল্ট ঠিকানা সেট করুন
@@ -2722,10 +2664,7 @@ function FullPageCustomerPortal({
                 <form
                   onSubmit={handleAddAddress}
                   style={{
-                    backgroundColor: "#121622",
-                    border: "1px solid #1E2535",
-                    borderRadius: "16px",
-                    padding: "16px",
+                    ...subCardStyle,
                     display: "flex",
                     flexDirection: "column",
                     gap: "12px",
@@ -2750,14 +2689,12 @@ function FullPageCustomerPortal({
                     </select>
                     <input
                       type="text"
-                      placeholder="প্রাপকের নাম *"
                       value={addrRecipient}
                       onChange={(e) => setAddrRecipient(e.target.value)}
                       style={inputStyle}
                     />
                     <input
                       type="tel"
-                      placeholder="মোবাইল নম্বর *"
                       value={addrPhone}
                       onChange={(e) => setAddrPhone(e.target.value)}
                       style={inputStyle}
@@ -2785,7 +2722,6 @@ function FullPageCustomerPortal({
                     </select>
                     <input
                       type="text"
-                      placeholder="থানা / এলাকা"
                       value={addrThana}
                       onChange={(e) => setAddrThana(e.target.value)}
                       style={inputStyle}
@@ -2794,14 +2730,13 @@ function FullPageCustomerPortal({
 
                   <input
                     type="text"
-                    placeholder="বাসা/হোল্ডিং, রোড, বিস্তারিত ঠিকানা *"
                     value={addrFull}
                     onChange={(e) => setAddrFull(e.target.value)}
                     style={inputStyle}
                   />
 
                   {addrNotice && (
-                    <p style={{ margin: 0, fontSize: "12px", color: "#34D399" }}>
+                    <p style={{ margin: 0, fontSize: "12px", color: "#2E7D5B" }}>
                       {addrNotice}
                     </p>
                   )}
@@ -2811,12 +2746,12 @@ function FullPageCustomerPortal({
                     style={{
                       alignSelf: "flex-start",
                       padding: "10px 18px",
-                      borderRadius: "10px",
+                      borderRadius: "999px",
                       border: "none",
-                      backgroundColor: "#0EA5E9",
-                      color: "#090B10",
+                      backgroundColor: "#9E6B6B",
+                      color: "#FFFFFF",
                       fontSize: "12px",
-                      fontWeight: 700,
+                      fontWeight: 600,
                       cursor: "pointer",
                     }}
                   >
@@ -2835,10 +2770,7 @@ function FullPageCustomerPortal({
                     <div
                       key={addr.id}
                       style={{
-                        backgroundColor: "#121622",
-                        border: "1px solid #1E2535",
-                        borderRadius: "16px",
-                        padding: "14px",
+                        ...subCardStyle,
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "flex-start",
@@ -2846,7 +2778,7 @@ function FullPageCustomerPortal({
                       }}
                     >
                       <div style={{ fontSize: "12px" }}>
-                        <strong style={{ color: "#FFFFFF", fontSize: "14px" }}>
+                        <strong style={{ color: "#26211F", fontSize: "14px" }}>
                           {addr.label}
                         </strong>
                         {addr.is_default && (
@@ -2855,18 +2787,19 @@ function FullPageCustomerPortal({
                               marginLeft: "8px",
                               padding: "2px 8px",
                               borderRadius: "999px",
-                              backgroundColor: "rgba(16,185,129,0.2)",
-                              color: "#34D399",
+                              backgroundColor: "#EBF7F1",
+                              color: "#2E7D5B",
                               fontSize: "10px",
+                              fontWeight: 600,
                             }}
                           >
                             Default
                           </span>
                         )}
-                        <p style={{ margin: "6px 0 2px 0", color: "#E2E8F0" }}>
+                        <p style={{ margin: "6px 0 2px 0", color: "#4B413C" }}>
                           {addr.recipient_name} · {addr.phone}
                         </p>
-                        <p style={{ margin: 0, color: "#94A3B8" }}>
+                        <p style={{ margin: 0, color: "#7E7068" }}>
                           {[addr.full_address, addr.upazila_thana, addr.district]
                             .filter(Boolean)
                             .join(", ")}
@@ -2879,10 +2812,10 @@ function FullPageCustomerPortal({
                           onClick={() => handleSetDefaultAddress(addr)}
                           style={{
                             padding: "6px 10px",
-                            borderRadius: "8px",
-                            border: "1px solid #2E374D",
-                            backgroundColor: "#182032",
-                            color: "#FFFFFF",
+                            borderRadius: "999px",
+                            border: "1px solid #DFD1C7",
+                            backgroundColor: "#FFFFFF",
+                            color: "#26211F",
                             fontSize: "11px",
                             cursor: "pointer",
                           }}
@@ -2899,27 +2832,25 @@ function FullPageCustomerPortal({
             {activeTab === "alerts" && (
               <div
                 style={{
-                  backgroundColor: "#0D1017",
-                  border: "1px solid #1E2535",
-                  borderRadius: "20px",
-                  padding: "24px",
+                  ...cardStyle,
                   display: "flex",
                   flexDirection: "column",
                   gap: "12px",
                 }}
               >
                 <h3
+                  className="font-serif"
                   style={{
                     margin: 0,
-                    fontSize: "20px",
-                    fontWeight: 700,
-                    color: "#FFFFFF",
+                    fontSize: "22px",
+                    fontWeight: 600,
+                    color: "#26211F",
                   }}
                 >
                   Notifications &amp; Alerts
                 </h3>
                 {notifications.length === 0 ? (
-                  <p style={{ fontSize: "12px", color: "#94A3B8" }}>
+                  <p style={{ fontSize: "12px", color: "#7E7068" }}>
                     এখনো কোনো নোটিফিকেশন আসেনি।
                   </p>
                 ) : (
@@ -2930,20 +2861,20 @@ function FullPageCustomerPortal({
                       style={{
                         padding: "14px",
                         borderRadius: "14px",
-                        backgroundColor: n.is_read ? "#10141E" : "#141B2D",
+                        backgroundColor: n.is_read ? "#FCF9F7" : "#F5EAE7",
                         border: n.is_read
-                          ? "1px solid #1E2535"
-                          : "1px solid rgba(14,165,233,0.4)",
+                          ? "1px solid #EFE6DF"
+                          : "1px solid #E2C5BE",
                         cursor: "pointer",
                       }}
                     >
-                      <strong style={{ color: "#FFFFFF", fontSize: "13px" }}>
+                      <strong style={{ color: "#26211F", fontSize: "13px" }}>
                         {n.title}
                       </strong>
                       <p
                         style={{
                           margin: "4px 0 0 0",
-                          color: "#CBD5E1",
+                          color: "#594E48",
                           fontSize: "12px",
                         }}
                       >
@@ -3020,8 +2951,8 @@ export default function Home() {
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPhone, setRegPhone] = useState("");
-  const [regAltPhone, setRegAltPhone] = useState("");
   const [regWhatsapp, setRegWhatsapp] = useState("");
+  const [hasWhatsappAccount, setHasWhatsappAccount] = useState(true);
   const [regDistrict, setRegDistrict] = useState("Dhaka");
   const [regAddress, setRegAddress] = useState("");
   const [regPassword, setRegPassword] = useState("");
@@ -3581,13 +3512,18 @@ export default function Home() {
   const handleSendWhatsappOtp = async () => {
     setAuthError("");
     setOtpStatusMsg("");
-    const targetWa = (regWhatsapp || regPhone).trim();
+
+    if (!hasWhatsappAccount) {
+      setAuthError(
+        "এই নম্বরে WhatsApp অ্যাকাউন্ট না থাকলে সিস্টেমে গ্রহণ করা হবে না। সক্রিয় WhatsApp নম্বর দিন।"
+      );
+      return;
+    }
+
+    const targetWa = regWhatsapp.trim();
     if (!targetWa) {
       setAuthError("প্রথমে বাধ্যতামূলক WhatsApp নম্বর লিখুন।");
       return;
-    }
-    if (!regWhatsapp.trim()) {
-      setRegWhatsapp(targetWa);
     }
 
     setOtpBusy(true);
@@ -3599,15 +3535,13 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "OTP পাঠানো যায়নি।");
+        throw new Error(data.error || "WhatsApp OTP পাঠানো যায়নি।");
       }
       setOtpToken(data.otpToken || "");
       setOtpSent(true);
       setOtpVerified(false);
       setOtpStatusMsg(
-        data.debugCode
-          ? `WhatsApp OTP পাঠানো হয়েছে (Verification Code: ${data.debugCode})`
-          : "আপনার WhatsApp নম্বরে ৬ ডিজিটের OTP পাঠানো হয়েছে।"
+        "আপনার WhatsApp নম্বরে OTP পাঠানো হয়েছে। WhatsApp চেক করে ৬ ডিজিটের কোডটি লিখুন।"
       );
     } catch (err: any) {
       setAuthError(err?.message || "OTP পাঠাতে সমস্যা হয়েছে।");
@@ -3619,7 +3553,15 @@ export default function Home() {
   const handleVerifyWhatsappOtp = async () => {
     setAuthError("");
     setOtpStatusMsg("");
-    const targetWa = (regWhatsapp || regPhone).trim();
+
+    if (!hasWhatsappAccount) {
+      setAuthError(
+        "WhatsApp অ্যাকাউন্ট ছাড়া এই নম্বরটি ভেরিফাই বা গ্রহণ করা যাবে না।"
+      );
+      return;
+    }
+
+    const targetWa = regWhatsapp.trim();
     if (!otpInput.trim()) {
       setAuthError("WhatsApp-এ আসা ৬ ডিজিটের OTP লিখুন।");
       return;
@@ -3673,6 +3615,13 @@ export default function Home() {
       return;
     }
 
+    if (!hasWhatsappAccount) {
+      setAuthError(
+        "যে নম্বরে WhatsApp নেই সেই নম্বর সিস্টেম নেবে না। সক্রিয় WhatsApp নম্বর দিন।"
+      );
+      return;
+    }
+
     if (!otpVerified) {
       setAuthError("আগে WhatsApp নম্বরে OTP পাঠিয়ে Verify OTP সম্পন্ন করুন।");
       return;
@@ -3692,7 +3641,6 @@ export default function Home() {
       full_name: regName.trim(),
       email: cleanEmail,
       phone: cleanPhone,
-      alternative_phone: regAltPhone.trim(),
       whatsapp_number: regWhatsapp.trim(),
       whatsapp_verified: true,
       address: resolvedAddress,
@@ -3707,8 +3655,8 @@ export default function Home() {
       setRegName("");
       setRegEmail("");
       setRegPhone("");
-      setRegAltPhone("");
       setRegWhatsapp("");
+      setHasWhatsappAccount(true);
       setRegAddress("");
       setRegPassword("");
       setOtpInput("");
@@ -4100,7 +4048,6 @@ export default function Home() {
               <div className="hidden sm:flex items-center bg-white border border-[#E5D8CE] rounded-full px-3 py-1">
                 <input
                   type="text"
-                  placeholder="Search..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-28 md:w-36 text-xs bg-transparent focus:outline-none text-[#26211F]"
@@ -4163,10 +4110,10 @@ export default function Home() {
           setRegEmail={setRegEmail}
           regPhone={regPhone}
           setRegPhone={setRegPhone}
-          regAltPhone={regAltPhone}
-          setRegAltPhone={setRegAltPhone}
           regWhatsapp={regWhatsapp}
           setRegWhatsapp={setRegWhatsapp}
+          hasWhatsappAccount={hasWhatsappAccount}
+          setHasWhatsappAccount={setHasWhatsappAccount}
           regDistrict={regDistrict}
           setRegDistrict={setRegDistrict}
           regAddress={regAddress}
@@ -4324,7 +4271,6 @@ export default function Home() {
                   ))}
                 </div>
                 <input
-                  placeholder="Search products or SKU"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="px-4 py-1.5 rounded-full border border-[#DFD1C7] bg-white text-xs w-52 focus:outline-none focus:border-[#9E6B6B]"
@@ -4505,7 +4451,6 @@ export default function Home() {
               </div>
               <textarea
                 rows={2}
-                placeholder="আপনার কমেন্ট..."
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
@@ -4611,14 +4556,12 @@ export default function Home() {
 
                 <input
                   required
-                  placeholder="কাস্টমারের নাম *"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
                 />
                 <input
                   required
-                  placeholder="মোবাইল নম্বর *"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
@@ -4640,7 +4583,6 @@ export default function Home() {
                 <textarea
                   required
                   rows={2}
-                  placeholder="পূর্ণ ডেলিভারি ঠিকানা *"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
@@ -4672,14 +4614,12 @@ export default function Home() {
                   </div>
                   <input
                     required
-                    placeholder="যে নম্বর থেকে টাকা পাঠিয়েছেন *"
                     value={senderNumber}
                     onChange={(e) => setSenderNumber(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
                   />
                   <input
                     required
-                    placeholder="Transaction ID (TrxID) *"
                     value={transactionId}
                     onChange={(e) => setTransactionId(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
