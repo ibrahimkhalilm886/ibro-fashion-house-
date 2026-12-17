@@ -58,20 +58,30 @@ export async function POST(req: NextRequest) {
 
       const webhookUrl = process.env.WHATSAPP_OTP_WEBHOOK_URL;
       if (webhookUrl) {
-        await fetch(webhookUrl, {
+        const waRes = await fetch(webhookUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             phone: digits,
-            message: `IBRO Fashion House OTP: ${code} (Valid for 5 minutes)`,
+            message: `IBRO Fashion House WhatsApp OTP: ${code} (Valid for 5 minutes)`,
           }),
         }).catch(() => null);
+
+        if (!waRes || !waRes.ok) {
+          return NextResponse.json(
+            {
+              error:
+                "এই নম্বরে WhatsApp OTP পাঠানো যায়নি। নম্বরটি WhatsApp-এ সক্রিয় কি না যাচাই করুন।",
+            },
+            { status: 400 }
+          );
+        }
       }
 
       return NextResponse.json({
         ok: true,
         otpToken,
-        debugCode: webhookUrl ? undefined : code,
+        sentViaGateway: Boolean(webhookUrl),
       });
     }
 
