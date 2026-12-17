@@ -12,6 +12,8 @@ import { getSupabaseClient } from "@/lib/supabase";
 
 interface CustomerProfile {
   id: string;
+  customer_code?: string;
+  member_since?: string;
   full_name: string;
   email: string;
   phone: string;
@@ -67,60 +69,76 @@ interface BannerConfig {
   is_active: boolean;
 }
 
-type DashboardBucket =
-  | "all"
+type OrderCategoryKey =
+  | "total"
   | "delivered"
-  | "processing"
-  | "in_transit"
+  | "cancelled"
   | "returned"
-  | "cancelled";
+  | "in_transit"
+  | "partial";
+
+type ProfileWorkspaceTab =
+  | "dashboard"
+  | "orders"
+  | "tracking"
+  | "history"
+  | "addresses"
+  | "alerts";
 
 const TRACKING_STEPS = [
   "Order Placed",
   "Processing",
-  "In Review / Inquiry",
   "Courier Assigned",
   "In Transit",
   "Out for Delivery",
   "Delivered",
 ] as const;
 
-function normalizeOrderStatus(rawStatus?: string): {
-  bucket: Exclude<DashboardBucket, "all">;
-  label: string;
+function classifyOrder(rawStatus?: string): {
+  category: OrderCategoryKey;
+  badgeLabel: string;
   stepIndex: number;
-  isException?: "returned" | "cancelled";
+  isFinalException?: "Returned" | "Cancelled";
 } {
-  const s = String(rawStatus || "Order Placed").toLowerCase().trim();
+  const s = String(rawStatus || "Order Placed")
+    .toLowerCase()
+    .trim();
 
   if (s.includes("cancel")) {
     return {
-      bucket: "cancelled",
-      label: "Cancelled",
+      category: "cancelled",
+      badgeLabel: "Cancelled",
       stepIndex: 1,
-      isException: "cancelled",
+      isFinalException: "Cancelled",
     };
   }
-  if (s.includes("return") || s.includes("partial")) {
+  if (s.includes("partial")) {
     return {
-      bucket: "returned",
-      label: "Returned",
+      category: "partial",
+      badgeLabel: "Partial Delivery",
+      stepIndex: 5,
+    };
+  }
+  if (s.includes("return")) {
+    return {
+      category: "returned",
+      badgeLabel: "Returned",
       stepIndex: 4,
-      isException: "returned",
+      isFinalException: "Returned",
     };
   }
   if (s.includes("deliver") && !s.includes("out")) {
     return {
-      bucket: "delivered",
-      label: "Delivered",
-      stepIndex: 6,
+      category: "delivered",
+      badgeLabel: "Delivered",
+      stepIndex: 5,
     };
   }
   if (s.includes("out for delivery") || s.includes("out_for_delivery")) {
     return {
-      bucket: "in_transit",
-      label: "Out for Delivery",
-      stepIndex: 5,
+      category: "in_transit",
+      badgeLabel: "Out for Delivery",
+      stepIndex: 4,
     };
   }
   if (
@@ -131,601 +149,360 @@ function normalizeOrderStatus(rawStatus?: string): {
     s.includes("pickup")
   ) {
     return {
-      bucket: "in_transit",
-      label: "In Transit",
-      stepIndex: s.includes("courier") || s.includes("booked") ? 3 : 4,
+      category: "in_transit",
+      badgeLabel: s.includes("courier") || s.includes("booked") ? "Courier Assigned" : "In Transit",
+      stepIndex: s.includes("courier") || s.includes("booked") ? 2 : 3,
     };
   }
-  if (s.includes("review") || s.includes("inquiry") || s.includes("hold")) {
+  if (s.includes("process") || s.includes("confirm") || s.includes("pack")) {
     return {
-      bucket: "processing",
-      label: "In Review / Inquiry",
-      stepIndex: 2,
-    };
-  }
-  if (
-    s.includes("process") ||
-    s.includes("confirm") ||
-    s.includes("pack") ||
-    s.includes("new")
-  ) {
-    return {
-      bucket: "processing",
-      label: "Processing",
+      category: "in_transit",
+      badgeLabel: "Processing",
       stepIndex: 1,
     };
   }
 
   return {
-    bucket: "processing",
-    label: rawStatus || "Order Placed",
+    category: "in_transit",
+    badgeLabel: rawStatus || "Order Placed",
     stepIndex: 0,
   };
 }
 
-function CustomerOrdersTracker({
-  orders,
-  loading,
-}: {
-  orders: any[];
-  loading: boolean;
-}) {
-  const [selectedBucket, setSelectedBucket] =
-    useState<DashboardBucket>("all");
-  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+function formatShortDate(rawDate?: string): string {
+  if (!rawDate) return "17 Dec 2026";
+  const d = new Date(rawDate);
+  if (Number.isNaN(d.getTime())) return String(rawDate);
+  return d.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
 
-  const counts = useMemo(() => {
-    const result = {
-      all: orders.length,
-      delivered: 0,
-      processing: 0,
-      in_transit: 0,
-      returned: 0,
-      cancelled: 0,
-    };
+function getOrderPrimaryTitle(ord: any): string {
+  const items = Array.isArray(ord?.items) ? ord.items : [];
+  if (items.length > 0) {
+    const first = items[0];
+    const name = first?.name || first?.product_name || first?.title || "Item";
+    const extra = items.length > 1 ? ` +${items.length - 1} more` : "";
+    return `${name}${extra}`;
+  }
+  return ord?.product_name || ord?.notes || "Fashion Order";
+}
+
+function FullPageCustomerPortal({
+  currentUser,
+  orders,
+  loadingOrders,
+  wishlistCount,
+  dataVersion,
+  authMode,
+  setAuthMode,
+  authError,
+  authMessage,
+  authIdentifier,
+  setAuthIdentifier,
+  authPassword,
+  setAuthPassword,
+  regName,
+  setRegName,
+  regEmail,
+  setRegEmail,
+  regPhone,
+  setRegPhone,
+  regAddress,
+  setRegAddress,
+  regPassword,
+  setRegPassword,
+  onRegisterSubmit,
+  onLoginSubmit,
+  onLogout,
+  editName,
+  setEditName,
+  editPhone,
+  setEditPhone,
+  editAddress,
+  setEditAddress,
+  editPassword,
+  setEditPassword,
+  editAvatarUrl,
+  uploadingAvatar,
+  onAvatarUpload,
+  onSaveProfile,
+  onSelectAddressForCheckout,
+  onBackToStore,
+}: {
+  currentUser: CustomerProfile | null;
+  orders: any[];
+  loadingOrders: boolean;
+  wishlistCount: number;
+  dataVersion: number;
+  authMode: "login" | "register";
+  setAuthMode: (mode: "login" | "register") => void;
+  authError: string;
+  authMessage: string;
+  authIdentifier: string;
+  setAuthIdentifier: (v: string) => void;
+  authPassword: string;
+  setAuthPassword: (v: string) => void;
+  regName: string;
+  setRegName: (v: string) => void;
+  regEmail: string;
+  setRegEmail: (v: string) => void;
+  regPhone: string;
+  setRegPhone: (v: string) => void;
+  regAddress: string;
+  setRegAddress: (v: string) => void;
+  regPassword: string;
+  setRegPassword: (v: string) => void;
+  onRegisterSubmit: (e: React.FormEvent) => void;
+  onLoginSubmit: (e: React.FormEvent) => void;
+  onLogout: () => void;
+  editName: string;
+  setEditName: (v: string) => void;
+  editPhone: string;
+  setEditPhone: (v: string) => void;
+  editAddress: string;
+  setEditAddress: (v: string) => void;
+  editPassword: string;
+  setEditPassword: (v: string) => void;
+  editAvatarUrl: string;
+  uploadingAvatar: boolean;
+  onAvatarUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onSaveProfile: (e: React.FormEvent) => void;
+  onSelectAddressForCheckout: (addr: string) => void;
+  onBackToStore: () => void;
+}) {
+  const [activeTab, setActiveTab] = useState<ProfileWorkspaceTab>("dashboard");
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [selectedOrderFilter, setSelectedOrderFilter] = useState<
+    "all" | OrderCategoryKey
+  >("all");
+  const [selectedTrackingOrderId, setSelectedTrackingOrderId] =
+    useState<string>("");
+  const [copiedTracking, setCopiedTracking] = useState(false);
+
+  const [addresses, setAddresses] = useState<DeliveryAddressItem[]>([]);
+  const [addrLabel, setAddrLabel] = useState("Home");
+  const [addrRecipient, setAddrRecipient] = useState("");
+  const [addrPhone, setAddrPhone] = useState("");
+  const [addrDistrict, setAddrDistrict] = useState("");
+  const [addrThana, setAddrThana] = useState("");
+  const [addrFull, setAddrFull] = useState("");
+  const [addrNotice, setAddrNotice] = useState("");
+
+  const [notifications, setNotifications] = useState<CustomerNotificationItem[]>(
+    []
+  );
+
+  useEffect(() => {
+    if (!currentUser) return;
+    setAddrRecipient(currentUser.full_name || "");
+    setAddrPhone(currentUser.phone || "");
+
+    const addrKey = `ibro_addresses_${currentUser.id}`;
+    const notifKey = `ibro_notifications_${currentUser.id}`;
+
+    try {
+      const localAddr = JSON.parse(localStorage.getItem(addrKey) || "[]");
+      if (Array.isArray(localAddr)) setAddresses(localAddr);
+    } catch {
+      // ignore
+    }
+
+    try {
+      const localNotif = JSON.parse(localStorage.getItem(notifKey) || "[]");
+      if (Array.isArray(localNotif)) setNotifications(localNotif);
+    } catch {
+      // ignore
+    }
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      supabase
+        .from("customer_addresses")
+        .select("*")
+        .eq("customer_id", currentUser.id)
+        .order("is_default", { ascending: false })
+        .order("created_at", { ascending: false })
+        .then(({ data, error }) => {
+          if (!error && Array.isArray(data)) {
+            setAddresses(data as DeliveryAddressItem[]);
+            localStorage.setItem(addrKey, JSON.stringify(data));
+          }
+        });
+
+      supabase
+        .from("notifications")
+        .select("*")
+        .eq("customer_id", currentUser.id)
+        .order("created_at", { ascending: false })
+        .then(({ data, error }) => {
+          if (!error && Array.isArray(data)) {
+            setNotifications(data as CustomerNotificationItem[]);
+            localStorage.setItem(notifKey, JSON.stringify(data));
+          }
+        });
+    }
+  }, [currentUser]);
+
+  const stats = useMemo(() => {
+    let delivered = 0;
+    let cancelled = 0;
+    let returned = 0;
+    let inTransit = 0;
+    let partial = 0;
+
     for (const ord of orders) {
       const raw =
         ord.order_status || ord.status || ord.courier_status || "Order Placed";
-      const norm = normalizeOrderStatus(raw);
-      result[norm.bucket] += 1;
+      const cls = classifyOrder(raw);
+      if (cls.category === "delivered") delivered += 1;
+      else if (cls.category === "cancelled") cancelled += 1;
+      else if (cls.category === "returned") returned += 1;
+      else if (cls.category === "partial") partial += 1;
+      else inTransit += 1;
     }
-    return result;
+
+    const finalized = delivered + cancelled;
+    const successRate =
+      finalized > 0 ? Math.round((delivered / finalized) * 100) : 0;
+    const cancelRate =
+      finalized > 0 ? Math.round((cancelled / finalized) * 100) : 0;
+
+    return {
+      total: orders.length,
+      delivered,
+      cancelled,
+      returned,
+      inTransit,
+      partial,
+      finalized,
+      successRate,
+      cancelRate,
+    };
   }, [orders]);
 
-  const filteredOrders = useMemo(() => {
-    if (selectedBucket === "all") return orders;
+  const historyOrders = useMemo(() => {
     return orders.filter((ord) => {
       const raw =
         ord.order_status || ord.status || ord.courier_status || "Order Placed";
-      return normalizeOrderStatus(raw).bucket === selectedBucket;
+      const cat = classifyOrder(raw).category;
+      return (
+        cat === "delivered" || cat === "returned" || cat === "cancelled"
+      );
     });
-  }, [orders, selectedBucket]);
+  }, [orders]);
 
-  const counterCards: {
-    key: DashboardBucket;
-    label: string;
-    value: number;
-  }[] = [
-    { key: "all", label: "Total Orders", value: counts.all },
-    { key: "delivered", label: "Delivered", value: counts.delivered },
-    { key: "processing", label: "Processing", value: counts.processing },
-    { key: "in_transit", label: "In Transit", value: counts.in_transit },
-    { key: "returned", label: "Returned", value: counts.returned },
-    { key: "cancelled", label: "Cancelled", value: counts.cancelled },
-  ];
-
-  if (loading) {
-    return (
-      <p className="text-xs text-[#8C7D74] text-center py-6">
-        অর্ডার ও ট্র্যাকিং তথ্য লোড হচ্ছে...
-      </p>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        {counterCards.map((card) => {
-          const active = selectedBucket === card.key;
-          return (
-            <button
-              type="button"
-              key={card.key}
-              onClick={() => setSelectedBucket(card.key)}
-              className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
-                active
-                  ? "bg-[#26211F] text-white border-[#26211F]"
-                  : "bg-[#FAF6F3] text-[#26211F] border-[#EFE6DF] hover:bg-[#F3EAE4]"
-              }`}
-            >
-              <span
-                className={`block text-[10px] uppercase tracking-wider ${
-                  active ? "text-[#E5D8CE]" : "text-[#8C7D74]"
-                }`}
-              >
-                {card.label}
-              </span>
-              <strong className="text-base font-bold">{card.value}</strong>
-            </button>
-          );
-        })}
-      </div>
-
-      {filteredOrders.length === 0 ? (
-        <div className="text-center py-8 bg-[#FAF6F3] rounded-2xl border border-[#EFE6DF] px-4">
-          <p className="text-xs text-[#6E6058]">
-            এই ক্যাটাগরিতে কোনো অর্ডার পাওয়া যায়নি।
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-          {filteredOrders.map((ord) => {
-            const ordKey = String(ord.id || ord.order_number);
-            const rawStatus =
-              ord.order_status ||
-              ord.status ||
-              ord.courier_status ||
-              "Order Placed";
-            const norm = normalizeOrderStatus(rawStatus);
-            const trackingCode =
-              ord.tracking_code || ord.tracking_id || ord.consignment_id || "";
-            const isExpanded = expandedOrderId === ordKey;
-            const itemsList = Array.isArray(ord.items) ? ord.items : [];
-
-            return (
-              <div
-                key={ordKey}
-                className="p-3.5 rounded-2xl bg-[#FAF6F3] border border-[#EFE6DF] text-xs space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <strong className="text-[#26211F] text-sm">
-                      #{ord.order_number}
-                    </strong>
-                    {trackingCode && (
-                      <span className="ml-2 text-[11px] text-[#594E48] bg-white px-2 py-0.5 rounded-md border border-[#E5D8CE]">
-                        Track: {trackingCode}
-                      </span>
-                    )}
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E5D8CE] font-semibold text-[#9E6B6B]">
-                    {norm.label}
-                  </span>
-                </div>
-
-                {itemsList.length > 0 && (
-                  <div className="space-y-1 bg-white/80 p-2 rounded-xl border border-[#EFE6DF]">
-                    {itemsList.map((it: any, i: number) => (
-                      <div
-                        key={i}
-                        className="flex items-center justify-between gap-2 text-[11px] text-[#3E3530]"
-                      >
-                        <span className="truncate font-medium">
-                          {it.name || it.product_name || "Item"}
-                          {(it.size || it.color) && (
-                            <span className="text-[#8C7D74] font-normal">
-                              {" "}
-                              ({[it.size, it.color].filter(Boolean).join(", ")})
-                            </span>
-                          )}
-                        </span>
-                        <span className="shrink-0 font-semibold">
-                          ×{it.quantity || it.qty || 1} · ৳
-                          {Number(it.price || 0).toLocaleString("en-BD")}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[#594E48]">
-                  <span>
-                    Total: <strong>৳{Number(ord.total || 0)}</strong> ·{" "}
-                    {ord.payment_method || "COD"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedOrderId(isExpanded ? null : ordKey)
-                    }
-                    className="text-[11px] font-semibold text-[#9E6B6B] hover:underline cursor-pointer"
-                  >
-                    {isExpanded ? "Hide Timeline ▲" : "Track Parcel ▼"}
-                  </button>
-                </div>
-
-                {isExpanded && (
-                  <div className="pt-2 border-t border-[#E6DBD3] space-y-2">
-                    <div className="text-[11px] font-semibold text-[#26211F]">
-                      Parcel Tracking Timeline
-                    </div>
-                    <div className="space-y-1.5">
-                      {TRACKING_STEPS.map((stepName, idx) => {
-                        const completed = idx <= norm.stepIndex;
-                        const current = idx === norm.stepIndex;
-                        return (
-                          <div
-                            key={stepName}
-                            className="flex items-center gap-2 text-[11px]"
-                          >
-                            <span
-                              className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                                completed
-                                  ? "bg-emerald-600 text-white"
-                                  : "bg-[#E8DFD8] text-[#8C7D74]"
-                              }`}
-                            >
-                              {completed ? "✓" : idx + 1}
-                            </span>
-                            <span
-                              className={
-                                current
-                                  ? "font-bold text-[#26211F]"
-                                  : completed
-                                  ? "text-[#3E3530]"
-                                  : "text-[#8C7D74]"
-                              }
-                            >
-                              {stepName}
-                            </span>
-                          </div>
-                        );
-                      })}
-                      {norm.isException && (
-                        <div className="flex items-center gap-2 text-[11px] font-bold text-red-600 pt-1">
-                          <span>!</span>
-                          <span>
-                            Final Status:{" "}
-                            {norm.isException === "returned"
-                              ? "Returned to Hub / Seller"
-                              : "Order Cancelled"}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-[#7E7068] pt-1">
-                      Delivery Address:{" "}
-                      {ord.delivery_address || ord.shipping_address || "—"}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MultipleAddressBook({
-  customerId,
-  defaultName,
-  defaultPhone,
-  onSelectAddress,
-}: {
-  customerId: string;
-  defaultName: string;
-  defaultPhone: string;
-  onSelectAddress?: (formattedAddress: string) => void;
-}) {
-  const [addresses, setAddresses] = useState<DeliveryAddressItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [label, setLabel] = useState("Home");
-  const [recipientName, setRecipientName] = useState(defaultName);
-  const [phone, setPhone] = useState(defaultPhone);
-  const [district, setDistrict] = useState("");
-  const [upazilaThana, setUpazilaThana] = useState("");
-  const [fullAddress, setFullAddress] = useState("");
-  const [statusMsg, setStatusMsg] = useState("");
-
-  const storageKey = `ibro_addresses_${customerId}`;
-
-  useEffect(() => {
-    setRecipientName(defaultName);
-    setPhone(defaultPhone);
-  }, [defaultName, defaultPhone]);
-
-  useEffect(() => {
-    let active = true;
-    async function loadAddresses() {
-      if (!customerId) return;
-      setLoading(true);
-      try {
-        const supabase = getSupabaseClient();
-        if (supabase) {
-          const { data, error } = await supabase
-            .from("customer_addresses")
-            .select("*")
-            .eq("customer_id", customerId)
-            .order("is_default", { ascending: false })
-            .order("created_at", { ascending: false });
-
-          if (!error && Array.isArray(data) && active) {
-            setAddresses(data as DeliveryAddressItem[]);
-            localStorage.setItem(storageKey, JSON.stringify(data));
-            return;
-          }
-        }
-        const cached = JSON.parse(localStorage.getItem(storageKey) || "[]");
-        if (active && Array.isArray(cached)) {
-          setAddresses(cached);
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
+  const filteredMyOrders = useMemo(() => {
+    if (selectedOrderFilter === "all" || selectedOrderFilter === "total") {
+      return orders;
     }
-    loadAddresses();
-    return () => {
-      active = false;
-    };
-  }, [customerId, storageKey]);
+    return orders.filter((ord) => {
+      const raw =
+        ord.order_status || ord.status || ord.courier_status || "Order Placed";
+      return classifyOrder(raw).category === selectedOrderFilter;
+    });
+  }, [orders, selectedOrderFilter]);
 
-  const persistList = (nextList: DeliveryAddressItem[]) => {
-    setAddresses(nextList);
-    localStorage.setItem(storageKey, JSON.stringify(nextList));
-  };
+  const activeTrackedOrder = useMemo(() => {
+    if (orders.length === 0) return null;
+    if (selectedTrackingOrderId) {
+      const found = orders.find(
+        (o) => String(o.id || o.order_number) === selectedTrackingOrderId
+      );
+      if (found) return found;
+    }
+    return orders[0];
+  }, [orders, selectedTrackingOrderId]);
 
   const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMsg("");
-    if (!recipientName.trim() || !phone.trim() || !fullAddress.trim()) {
-      setStatusMsg("নাম, ফোন এবং পূর্ণ ঠিকানা দিন।");
+    if (!currentUser) return;
+    setAddrNotice("");
+    if (!addrRecipient.trim() || !addrPhone.trim() || !addrFull.trim()) {
+      setAddrNotice("প্রাপকের নাম, ফোন ও ঠিকানা দিন।");
       return;
     }
 
-    const newItem: DeliveryAddressItem = {
+    const item: DeliveryAddressItem = {
       id:
         typeof crypto !== "undefined" && crypto.randomUUID
           ? crypto.randomUUID()
           : `addr-${Date.now()}`,
-      customer_id: customerId,
-      label: label.trim() || "Home",
-      recipient_name: recipientName.trim(),
-      phone: phone.trim(),
-      district: district.trim() || "Dhaka",
-      upazila_thana: upazilaThana.trim() || "",
-      full_address: fullAddress.trim(),
+      customer_id: currentUser.id,
+      label: addrLabel || "Home",
+      recipient_name: addrRecipient.trim(),
+      phone: addrPhone.trim(),
+      district: addrDistrict.trim() || "Dhaka",
+      upazila_thana: addrThana.trim() || "",
+      full_address: addrFull.trim(),
       is_default: addresses.length === 0,
     };
 
+    const next = [item, ...addresses];
+    setAddresses(next);
+    localStorage.setItem(
+      `ibro_addresses_${currentUser.id}`,
+      JSON.stringify(next)
+    );
+
     const supabase = getSupabaseClient();
     if (supabase) {
-      await supabase.from("customer_addresses").insert(newItem);
+      await supabase.from("customer_addresses").insert(item);
     }
 
-    const next = [newItem, ...addresses];
-    persistList(next);
-    setDistrict("");
-    setUpazilaThana("");
-    setFullAddress("");
-    setStatusMsg("নতুন ডেলিভারি ঠিকানা যুক্ত হয়েছে।");
-
-    if (onSelectAddress) {
-      const combined = [
-        newItem.full_address,
-        newItem.upazila_thana,
-        newItem.district,
-      ]
-        .filter(Boolean)
-        .join(", ");
-      onSelectAddress(combined);
-    }
+    const joined = [item.full_address, item.upazila_thana, item.district]
+      .filter(Boolean)
+      .join(", ");
+    onSelectAddressForCheckout(joined);
+    setAddrDistrict("");
+    setAddrThana("");
+    setAddrFull("");
+    setAddrNotice("নতুন ঠিকানা সংরক্ষণ করা হয়েছে।");
   };
 
-  const handleSetDefault = async (addr: DeliveryAddressItem) => {
+  const handleSetDefaultAddress = async (target: DeliveryAddressItem) => {
+    if (!currentUser) return;
     const next = addresses.map((a) => ({
       ...a,
-      is_default: a.id === addr.id,
+      is_default: a.id === target.id,
     }));
-    persistList(next);
+    setAddresses(next);
+    localStorage.setItem(
+      `ibro_addresses_${currentUser.id}`,
+      JSON.stringify(next)
+    );
 
     const supabase = getSupabaseClient();
     if (supabase) {
       await supabase
         .from("customer_addresses")
         .update({ is_default: false })
-        .eq("customer_id", customerId);
+        .eq("customer_id", currentUser.id);
       await supabase
         .from("customer_addresses")
         .update({ is_default: true })
-        .eq("id", addr.id);
+        .eq("id", target.id);
     }
 
-    if (onSelectAddress) {
-      const combined = [addr.full_address, addr.upazila_thana, addr.district]
-        .filter(Boolean)
-        .join(", ");
-      onSelectAddress(combined);
-    }
+    const joined = [target.full_address, target.upazila_thana, target.district]
+      .filter(Boolean)
+      .join(", ");
+    onSelectAddressForCheckout(joined);
   };
 
-  const handleDelete = async (id: string) => {
-    const next = addresses.filter((a) => a.id !== id);
-    persistList(next);
-
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      await supabase.from("customer_addresses").delete().eq("id", id);
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-xs">
-      <form
-        onSubmit={handleAddAddress}
-        className="p-3.5 rounded-2xl bg-[#FAF6F3] border border-[#EFE6DF] space-y-2.5"
-      >
-        <div className="font-semibold text-[#26211F]">
-          নতুন ডেলিভারি ঠিকানা যোগ করুন
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <select
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
-          >
-            <option value="Home">Home</option>
-            <option value="Office">Office</option>
-            <option value="Other">Other</option>
-          </select>
-          <input
-            type="text"
-            placeholder="প্রাপকের নাম *"
-            value={recipientName}
-            onChange={(e) => setRecipientName(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
-          />
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <input
-            type="tel"
-            placeholder="ফোন নম্বর *"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
-          />
-          <input
-            type="text"
-            placeholder="জেলা (District)"
-            value={district}
-            onChange={(e) => setDistrict(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
-          />
-          <input
-            type="text"
-            placeholder="থানা / এলাকা"
-            value={upazilaThana}
-            onChange={(e) => setUpazilaThana(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
-          />
-        </div>
-
-        <input
-          type="text"
-          placeholder="বাসা/হোল্ডিং, রোড, বিস্তারিত ঠিকানা *"
-          value={fullAddress}
-          onChange={(e) => setFullAddress(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl border border-[#DFD1C7] bg-white"
-        />
-
-        {statusMsg && (
-          <p className="text-[11px] font-medium text-[#9E6B6B]">{statusMsg}</p>
-        )}
-
-        <button
-          type="submit"
-          className="w-full py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white font-semibold cursor-pointer"
-        >
-          + Save Delivery Address
-        </button>
-      </form>
-
-      {loading ? (
-        <p className="text-center text-[#8C7D74] py-4">ঠিকানা লোড হচ্ছে...</p>
-      ) : addresses.length === 0 ? (
-        <p className="text-center text-[#8C7D74] py-4">
-          কোনো সংরক্ষিত ঠিকানা নেই।
-        </p>
-      ) : (
-        <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-          {addresses.map((addr) => (
-            <div
-              key={addr.id}
-              className="p-3 rounded-2xl bg-white border border-[#EFE6DF] flex items-start justify-between gap-2"
-            >
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <strong className="text-[#26211F]">{addr.label}</strong>
-                  {addr.is_default && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
-                      Default
-                    </span>
-                  )}
-                </div>
-                <div className="text-[#3E3530]">
-                  {addr.recipient_name} · {addr.phone}
-                </div>
-                <div className="text-[11px] text-[#7E7068]">
-                  {[addr.full_address, addr.upazila_thana, addr.district]
-                    .filter(Boolean)
-                    .join(", ")}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1 shrink-0">
-                {!addr.is_default && (
-                  <button
-                    type="button"
-                    onClick={() => handleSetDefault(addr)}
-                    className="px-2.5 py-1 rounded-lg bg-[#FAF6F3] hover:bg-[#EFE6DF] text-[10px] font-semibold cursor-pointer"
-                  >
-                    Set Default
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleDelete(addr.id)}
-                  className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50 text-[10px] font-semibold cursor-pointer"
-                >
-                  Delete
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CustomerNotificationsList({ customerId }: { customerId: string }) {
-  const [items, setItems] = useState<CustomerNotificationItem[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const storageKey = `ibro_notifications_${customerId}`;
-
-  useEffect(() => {
-    let active = true;
-    async function loadNotifications() {
-      if (!customerId) return;
-      setLoading(true);
-      try {
-        const supabase = getSupabaseClient();
-        if (supabase) {
-          const { data, error } = await supabase
-            .from("notifications")
-            .select("*")
-            .eq("customer_id", customerId)
-            .order("created_at", { ascending: false });
-
-          if (!error && Array.isArray(data) && active) {
-            setItems(data as CustomerNotificationItem[]);
-            localStorage.setItem(storageKey, JSON.stringify(data));
-            return;
-          }
-        }
-        const cached = JSON.parse(localStorage.getItem(storageKey) || "[]");
-        if (active && Array.isArray(cached)) {
-          setItems(cached);
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    loadNotifications();
-    return () => {
-      active = false;
-    };
-  }, [customerId, storageKey]);
-
-  const markAsRead = async (id: string) => {
-    const next = items.map((n) => (n.id === id ? { ...n, is_read: true } : n));
-    setItems(next);
-    localStorage.setItem(storageKey, JSON.stringify(next));
-
+  const handleMarkNotifRead = async (id: string) => {
+    if (!currentUser) return;
+    const next = notifications.map((n) =>
+      n.id === id ? { ...n, is_read: true } : n
+    );
+    setNotifications(next);
+    localStorage.setItem(
+      `ibro_notifications_${currentUser.id}`,
+      JSON.stringify(next)
+    );
     const supabase = getSupabaseClient();
     if (supabase) {
       await supabase
@@ -735,51 +512,1129 @@ function CustomerNotificationsList({ customerId }: { customerId: string }) {
     }
   };
 
-  if (loading) {
-    return (
-      <p className="text-xs text-[#8C7D74] text-center py-6">
-        নোটিফিকেশন লোড হচ্ছে...
-      </p>
-    );
-  }
-
-  if (items.length === 0) {
-    return (
-      <div className="text-center py-8 bg-[#FAF6F3] rounded-2xl border border-[#EFE6DF] px-4 text-xs text-[#6E6058]">
-        এখনো কোনো নোটিফিকেশন আসেনি। অর্ডার বা কুরিয়ার আপডেট হলে এখানে দেখাবে।
-      </div>
-    );
-  }
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   return (
-    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1 text-xs">
-      {items.map((n) => (
-        <div
-          key={n.id}
-          onClick={() => !n.is_read && markAsRead(n.id)}
-          className={`p-3 rounded-2xl border transition cursor-pointer ${
-            n.is_read
-              ? "bg-white border-[#EFE6DF] opacity-80"
-              : "bg-[#FAF6F3] border-[#DFD1C7]"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <strong className="text-[#26211F]">{n.title}</strong>
-            {!n.is_read && (
-              <span className="px-2 py-0.5 rounded-full bg-[#9E6B6B] text-white text-[10px] font-semibold">
-                New
-              </span>
+    <section className="min-h-[calc(100vh-100px)] w-full bg-[#090B10] text-slate-100 py-6 px-4 sm:px-6 lg:px-10">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.22em] text-slate-400">
+              IBRO FASHION HOUSE · CUSTOMER WORKSPACE
+            </p>
+            <h1 className="text-xl sm:text-2xl font-semibold text-white mt-0.5">
+              {currentUser
+                ? "Customer Profile & Parcel Hub"
+                : "Customer Registration & Account"}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onBackToStore}
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-white transition cursor-pointer"
+            >
+              ← Back to Storefront
+            </button>
+            {currentUser && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-medium text-rose-200 transition cursor-pointer"
+              >
+                Logout
+              </button>
             )}
           </div>
-          <p className="text-[#594E48] mt-1 leading-relaxed">{n.message}</p>
-          {n.order_number && (
-            <span className="inline-block mt-1 text-[10px] text-[#8C7D74]">
-              Order #{n.order_number}
-            </span>
-          )}
         </div>
-      ))}
-    </div>
+
+        {!currentUser ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-5 rounded-3xl bg-[#111520] border border-white/10 p-6 sm:p-8 space-y-5">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-medium border border-emerald-400/25">
+                ✦ Full-Screen Customer Portal
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-semibold text-white leading-snug">
+                আপনার অর্ডার, লাইভ পার্সেল ট্র্যাকিং ও ঠিকানা এক জায়গায়
+              </h2>
+              <p className="text-sm text-slate-400 leading-relaxed">
+                প্রোফাইল তৈরি বা লগইন করলে পুরো স্ক্রিনজুড়ে ড্যাশবোর্ড, ডেলিভারি
+                পারফরম্যান্স, কুরিয়ার ট্র্যাকিং ও অর্ডার হিস্ট্রি দেখতে পারবেন।
+              </p>
+
+              <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
+                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
+                  <strong className="text-white block text-sm">
+                    6 Status Counters
+                  </strong>
+                  <span className="text-slate-400">
+                    Total, Delivered, Returned &amp; more
+                  </span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
+                  <strong className="text-white block text-sm">
+                    Live Parcel Track
+                  </strong>
+                  <span className="text-slate-400">
+                    Steadfast / Pathao ID &amp; steps
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 rounded-3xl bg-[#111520] border border-white/10 p-6 sm:p-8">
+              {authMessage && (
+                <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-amber-200 text-xs">
+                  {authMessage}
+                </div>
+              )}
+
+              <div className="flex gap-2 p-1 rounded-2xl bg-black/40 border border-white/10 mb-6">
+                <button
+                  type="button"
+                  onClick={() => setAuthMode("register")}
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    authMode === "register"
+                      ? "bg-white text-slate-950"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  Create Customer Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthMode("login")}
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    authMode === "login"
+                      ? "bg-white text-slate-950"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  Login to Account
+                </button>
+              </div>
+
+              {authMode === "register" ? (
+                <form onSubmit={onRegisterSubmit} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1.5">
+                        পূর্ণ নাম *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        placeholder="Ibrahim Khalil"
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1.5">
+                        মোবাইল নম্বর *
+                      </label>
+                      <input
+                        required
+                        type="tel"
+                        placeholder="01712345678"
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1.5">
+                        ইমেইল ঠিকানা *
+                      </label>
+                      <input
+                        required
+                        type="email"
+                        placeholder="ibrahim@gmail.com"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1.5">
+                        পাসওয়ার্ড *
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        placeholder="অন্তত ৪ অক্ষর"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1.5">
+                      ডিফল্ট ডেলিভারি ঠিকানা
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="মাতুয়াইল, যাত্রাবাড়ী, ঢাকা"
+                      value={regAddress}
+                      onChange={(e) => setRegAddress(e.target.value)}
+                      className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+
+                  {authError && (
+                    <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 px-4 py-2.5 rounded-xl">
+                      {authError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                  >
+                    Create Profile &amp; Open Dashboard
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={onLoginSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1.5">
+                      Email বা Phone Number
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      placeholder="ibrahim@gmail.com অথবা 01712345678"
+                      value={authIdentifier}
+                      onChange={(e) => setAuthIdentifier(e.target.value)}
+                      className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1.5">
+                      Password
+                    </label>
+                    <input
+                      required
+                      type="password"
+                      placeholder="••••••••"
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+
+                  {authError && (
+                    <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 px-4 py-2.5 rounded-xl">
+                      {authError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                  >
+                    Login to Dashboard
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <div className="rounded-3xl bg-[#121622] border border-white/10 p-6 sm:p-7">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  {editAvatarUrl || currentUser.avatar_url ? (
+                    <img
+                      src={editAvatarUrl || currentUser.avatar_url || ""}
+                      alt={currentUser.full_name}
+                      className="w-16 h-16 rounded-full object-cover border border-white/20 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-full bg-slate-200 text-slate-900 flex items-center justify-center text-2xl font-semibold shrink-0">
+                      {(currentUser.full_name || "I").slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+
+                  <div>
+                    <h2 className="text-xl sm:text-2xl font-semibold text-white">
+                      {currentUser.full_name}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+                      {currentUser.phone}
+                    </p>
+                    <p className="text-xs sm:text-sm text-slate-400">
+                      {currentUser.email}
+                    </p>
+                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-medium mt-1">
+                      <span>✓</span> Verified Customer
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsEditingProfile((prev) => !prev)}
+                  aria-label="Edit Profile"
+                  className="self-start sm:self-center w-10 h-10 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/15 flex items-center justify-center text-slate-200 transition cursor-pointer"
+                  title="Edit Profile"
+                >
+                  ✎
+                </button>
+              </div>
+
+              <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span>
+                  CUSTOMER ID:{" "}
+                  <strong className="text-slate-200 font-medium">
+                    {currentUser.customer_code ||
+                      `CUS-${String(currentUser.id).slice(-5).toUpperCase()}`}
+                  </strong>
+                </span>
+                <span>
+                  Member since{" "}
+                  <strong className="text-slate-200 font-medium">
+                    {currentUser.member_since || "2026"}
+                  </strong>
+                </span>
+              </div>
+
+              {isEditingProfile && (
+                <form
+                  onSubmit={onSaveProfile}
+                  className="mt-5 pt-5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
+                >
+                  <div>
+                    <label className="block text-slate-400 mb-1">Full Name</label>
+                    <input
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Phone</label>
+                    <input
+                      type="tel"
+                      value={editPhone}
+                      onChange={(e) => setEditPhone(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Address</label>
+                    <input
+                      type="text"
+                      value={editAddress}
+                      onChange={(e) => setEditAddress(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Password</label>
+                    <input
+                      type="text"
+                      value={editPassword}
+                      onChange={(e) => setEditPassword(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <label className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white cursor-pointer">
+                      {uploadingAvatar ? "Uploading..." : "Change Avatar"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={onAvatarUpload}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <div className="flex items-center gap-2">
+                      {authMessage && (
+                        <span className="text-emerald-400">{authMessage}</span>
+                      )}
+                      <button
+                        type="submit"
+                        className="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold cursor-pointer"
+                      >
+                        Save Profile
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-[#18181B] border border-white/10 p-2 grid grid-cols-2 sm:grid-cols-6 gap-1.5">
+              {(
+                [
+                  { key: "dashboard", label: "Dashboard", icon: "⊞" },
+                  { key: "orders", label: "My Orders", icon: "◫" },
+                  { key: "tracking", label: "Tracking", icon: "🚚" },
+                  { key: "history", label: "History", icon: "↺" },
+                  { key: "addresses", label: "Addresses", icon: "📍" },
+                  {
+                    key: "alerts",
+                    label: unreadCount > 0 ? `Alerts (${unreadCount})` : "Alerts",
+                    icon: "🔔",
+                  },
+                ] as const
+              ).map((t) => {
+                const active = activeTab === t.key;
+                return (
+                  <button
+                    type="button"
+                    key={t.key}
+                    onClick={() => setActiveTab(t.key)}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-medium flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+                      active
+                        ? "bg-black text-white border border-white/15 shadow-sm"
+                        : "text-slate-400 hover:text-white hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <span className="text-sm">{t.icon}</span>
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeTab === "dashboard" && (
+              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xl font-semibold text-white">
+                      My Dashboard
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Your shopping &amp; delivery overview · Saved Items:{" "}
+                      {wishlistCount}
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium">
+                    Active Account
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="text-xs font-semibold text-slate-300">
+                    Order Statistics
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {(
+                      [
+                        {
+                          key: "total",
+                          label: "Total Orders",
+                          value: stats.total,
+                          icon: "🛍️",
+                        },
+                        {
+                          key: "delivered",
+                          label: "Delivered",
+                          value: stats.delivered,
+                          icon: "📦",
+                        },
+                        {
+                          key: "cancelled",
+                          label: "Cancelled",
+                          value: stats.cancelled,
+                          icon: "✕",
+                        },
+                        {
+                          key: "returned",
+                          label: "Returned",
+                          value: stats.returned,
+                          icon: "↩",
+                        },
+                        {
+                          key: "in_transit",
+                          label: "In Transit",
+                          value: stats.inTransit,
+                          icon: "🚚",
+                        },
+                        {
+                          key: "partial",
+                          label: "Partial Delivery",
+                          value: stats.partial,
+                          icon: "◰",
+                        },
+                      ] as const
+                    ).map((card) => (
+                      <button
+                        type="button"
+                        key={card.key}
+                        onClick={() => {
+                          setSelectedOrderFilter(
+                            card.key === "total" ? "all" : card.key
+                          );
+                          setActiveTab("orders");
+                        }}
+                        className="rounded-2xl bg-[#12151C] hover:bg-[#171B24] border border-white/10 p-4 flex items-center justify-between text-left transition cursor-pointer"
+                      >
+                        <div className="space-y-2">
+                          <span className="text-sm text-slate-300 block">
+                            {card.icon}
+                          </span>
+                          <span className="text-xs text-slate-300 block">
+                            {card.label}
+                          </span>
+                        </div>
+                        <strong className="text-xl font-bold text-white">
+                          {card.value}
+                        </strong>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#12151C] border border-white/10 p-5 space-y-4">
+                  <h4 className="text-sm font-semibold text-white">
+                    Delivery Performance
+                  </h4>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-200">Successful Delivery</span>
+                      <span className="font-semibold text-white">
+                        {stats.successRate}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-all"
+                        style={{ width: `${stats.successRate}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-200">Cancelled</span>
+                      <span className="font-semibold text-white">
+                        {stats.cancelRate}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-amber-500 transition-all"
+                        style={{ width: `${stats.cancelRate}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400">
+                    Calculation: {stats.delivered} delivered and{" "}
+                    {stats.cancelled} cancelled out of {stats.finalized}{" "}
+                    finalized orders. Returned and partial deliveries are
+                    separately classified.
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-semibold text-white">
+                      Recent Parcels
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("orders")}
+                      className="text-xs text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      View All →
+                    </button>
+                  </div>
+
+                  {loadingOrders ? (
+                    <p className="text-xs text-slate-400 py-4">
+                      Loading recent parcels...
+                    </p>
+                  ) : orders.length === 0 ? (
+                    <div className="rounded-2xl bg-[#12151C] border border-white/10 p-6 text-center text-xs text-slate-400">
+                      এখনো কোনো অর্ডার নেই। শপ থেকে পছন্দের পণ্য অর্ডার করুন।
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {orders.slice(0, 3).map((ord) => {
+                        const ordId = String(ord.id || ord.order_number);
+                        const raw =
+                          ord.order_status ||
+                          ord.status ||
+                          ord.courier_status ||
+                          "Order Placed";
+                        const cls = classifyOrder(raw);
+                        return (
+                          <div
+                            key={ordId}
+                            className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <strong className="text-sm font-semibold text-white">
+                                {ord.order_number}
+                              </strong>
+                              <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 text-[11px] font-medium">
+                                {cls.badgeLabel}
+                              </span>
+                            </div>
+                            <div className="text-sm font-medium text-slate-200">
+                              {getOrderPrimaryTitle(ord)}
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-slate-400">
+                              <span>{formatShortDate(ord.created_at)}</span>
+                              <strong className="text-sm font-bold text-white">
+                                ৳{Number(ord.total || 0).toLocaleString("en-BD")}
+                              </strong>
+                            </div>
+                            <div className="flex justify-end pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedTrackingOrderId(ordId);
+                                  setActiveTab("tracking");
+                                }}
+                                className="text-xs text-slate-300 hover:text-white cursor-pointer"
+                              >
+                                Track Parcel &gt;
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "orders" && (
+              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-xl font-semibold text-white">
+                      My Orders
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      অর্ডার নম্বর, পণ্য, মূল্য, তারিখ ও স্ট্যাটাস অনুযায়ী তালিকা
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { key: "all", label: "All" },
+                        { key: "in_transit", label: "In Transit" },
+                        { key: "delivered", label: "Delivered" },
+                        { key: "returned", label: "Returned" },
+                        { key: "cancelled", label: "Cancelled" },
+                        { key: "partial", label: "Partial" },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        type="button"
+                        key={f.key}
+                        onClick={() => setSelectedOrderFilter(f.key)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer ${
+                          selectedOrderFilter === f.key
+                            ? "bg-white text-slate-950"
+                            : "bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredMyOrders.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-8 text-center">
+                    এই ফিল্টারে কোনো অর্ডার পাওয়া যায়নি।
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredMyOrders.map((ord) => {
+                      const ordId = String(ord.id || ord.order_number);
+                      const raw =
+                        ord.order_status ||
+                        ord.status ||
+                        ord.courier_status ||
+                        "Order Placed";
+                      const cls = classifyOrder(raw);
+                      const itemsList = Array.isArray(ord.items) ? ord.items : [];
+                      return (
+                        <div
+                          key={ordId}
+                          className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <strong className="text-sm font-semibold text-white">
+                                {ord.order_number}
+                              </strong>
+                              <span className="ml-3 text-xs text-slate-400">
+                                {formatShortDate(ord.created_at)}
+                              </span>
+                            </div>
+                            <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-slate-200 text-xs font-medium">
+                              {cls.badgeLabel}
+                            </span>
+                          </div>
+
+                          <div className="text-sm text-slate-200 font-medium">
+                            {getOrderPrimaryTitle(ord)}
+                          </div>
+
+                          {itemsList.length > 0 && (
+                            <div className="text-xs text-slate-400 space-y-1">
+                              {itemsList.map((it: any, idx: number) => (
+                                <div key={idx}>
+                                  • {it.name || it.product_name || "Item"} (
+                                  {[it.size, it.color]
+                                    .filter(Boolean)
+                                    .join(", ") || "Standard"}
+                                  ) × {it.quantity || it.qty || 1} — ৳
+                                  {Number(it.price || 0).toLocaleString("en-BD")}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between pt-1 border-t border-white/5 text-xs">
+                            <span className="text-slate-400">
+                              Payment: {ord.payment_method || "Advance/COD"}
+                            </span>
+                            <div className="flex items-center gap-4">
+                              <strong className="text-sm text-white">
+                                ৳{Number(ord.total || 0).toLocaleString("en-BD")}
+                              </strong>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedTrackingOrderId(ordId);
+                                  setActiveTab("tracking");
+                                }}
+                                className="text-sky-400 hover:underline font-medium cursor-pointer"
+                              >
+                                Track Parcel &gt;
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === "tracking" && (
+              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
+                <div>
+                  <h3 className="text-xl font-semibold text-white">
+                    Parcel Tracking
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Track your parcel from order to delivery.
+                  </p>
+                </div>
+
+                {!activeTrackedOrder ? (
+                  <p className="text-xs text-slate-400 py-8 text-center">
+                    ট্র্যাক করার মতো কোনো অর্ডার পাওয়া যায়নি।
+                  </p>
+                ) : (
+                  <>
+                    <select
+                      value={String(
+                        activeTrackedOrder.id || activeTrackedOrder.order_number
+                      )}
+                      onChange={(e) =>
+                        setSelectedTrackingOrderId(e.target.value)
+                      }
+                      className="w-full px-4 py-3 rounded-xl bg-[#12151C] border border-white/15 text-sm text-white focus:outline-none"
+                    >
+                      {orders.map((ord) => {
+                        const keyVal = String(ord.id || ord.order_number);
+                        return (
+                          <option key={keyVal} value={keyVal}>
+                            {ord.order_number} · {getOrderPrimaryTitle(ord)}
+                          </option>
+                        );
+                      })}
+                    </select>
+
+                    <div className="rounded-2xl bg-[#12151C] border border-white/10 p-5 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                          ORDER NUMBER
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 text-xs font-medium">
+                          {
+                            classifyOrder(
+                              activeTrackedOrder.order_status ||
+                                activeTrackedOrder.status ||
+                                activeTrackedOrder.courier_status
+                            ).badgeLabel
+                          }
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="text-lg font-bold text-white">
+                          {activeTrackedOrder.order_number}
+                        </div>
+                        <div className="text-sm font-medium text-slate-200 mt-0.5">
+                          {getOrderPrimaryTitle(activeTrackedOrder)}
+                        </div>
+                        <div className="text-sm font-bold text-white mt-1">
+                          ৳
+                          {Number(activeTrackedOrder.total || 0).toLocaleString(
+                            "en-BD"
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/10 space-y-3">
+                        <div>
+                          <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                            COURIER COMPANY
+                          </span>
+                          <strong className="text-sm text-white mt-0.5 block">
+                            {activeTrackedOrder.courier_provider ||
+                              activeTrackedOrder.courier_name ||
+                              "Steadfast"}
+                          </strong>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                              TRACKING NUMBER
+                            </span>
+                            <strong className="text-sm text-white mt-0.5 block">
+                              {activeTrackedOrder.tracking_code ||
+                                activeTrackedOrder.tracking_id ||
+                                activeTrackedOrder.consignment_id ||
+                                "Pending Assignment"}
+                            </strong>
+                          </div>
+
+                          {(activeTrackedOrder.tracking_code ||
+                            activeTrackedOrder.tracking_id ||
+                            activeTrackedOrder.consignment_id) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const code = String(
+                                  activeTrackedOrder.tracking_code ||
+                                    activeTrackedOrder.tracking_id ||
+                                    activeTrackedOrder.consignment_id
+                                );
+                                navigator.clipboard?.writeText(code);
+                                setCopiedTracking(true);
+                                setTimeout(() => setCopiedTracking(false), 1800);
+                              }}
+                              className="px-3.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/15 text-xs text-slate-200 cursor-pointer"
+                            >
+                              {copiedTracking ? "✓ Copied" : "❐ Copy"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-4 border-t border-white/10 space-y-2.5">
+                        <div className="text-xs font-semibold text-slate-300">
+                          Delivery Steps
+                        </div>
+                        {(() => {
+                          const cls = classifyOrder(
+                            activeTrackedOrder.order_status ||
+                              activeTrackedOrder.status ||
+                              activeTrackedOrder.courier_status
+                          );
+                          return (
+                            <div className="space-y-2">
+                              {TRACKING_STEPS.map((step, idx) => {
+                                const done = idx <= cls.stepIndex;
+                                return (
+                                  <div
+                                    key={step}
+                                    className="flex items-center gap-2.5 text-xs"
+                                  >
+                                    <span
+                                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                                        done
+                                          ? "bg-emerald-500 text-slate-950"
+                                          : "bg-white/10 text-slate-400"
+                                      }`}
+                                    >
+                                      {done ? "✓" : idx + 1}
+                                    </span>
+                                    <span
+                                      className={
+                                        done
+                                          ? "text-white font-medium"
+                                          : "text-slate-400"
+                                      }
+                                    >
+                                      {step}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {activeTab === "history" && (
+              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
+                <div>
+                  <h3 className="text-xl font-semibold text-white">
+                    Parcel History
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Your completed, returned and cancelled orders.
+                  </p>
+                </div>
+
+                {historyOrders.length === 0 ? (
+                  <div className="rounded-2xl bg-[#12151C] border border-white/10 p-6 text-center text-xs text-slate-400">
+                    এখনো কোনো Delivered, Returned বা Cancelled অর্ডার নেই।
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {historyOrders.map((ord) => {
+                      const raw =
+                        ord.order_status ||
+                        ord.status ||
+                        ord.courier_status ||
+                        "Order Placed";
+                      const cls = classifyOrder(raw);
+                      const badgeStyle =
+                        cls.category === "delivered"
+                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                          : cls.category === "returned"
+                          ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                          : "bg-rose-500/20 text-rose-300 border-rose-500/30";
+
+                      return (
+                        <div
+                          key={String(ord.id || ord.order_number)}
+                          className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-sm font-semibold text-white">
+                              {ord.order_number}
+                            </strong>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full border text-xs font-medium ${badgeStyle}`}
+                            >
+                              {cls.badgeLabel}
+                            </span>
+                          </div>
+                          <div className="text-sm font-medium text-slate-200">
+                            {getOrderPrimaryTitle(ord)}
+                          </div>
+                          <div className="flex items-center justify-between text-xs text-slate-400">
+                            <span>{formatShortDate(ord.created_at)}</span>
+                            <strong className="text-sm font-bold text-white">
+                              ৳{Number(ord.total || 0).toLocaleString("en-BD")}
+                            </strong>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === "addresses" && (
+              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-5">
+                <div>
+                  <h3 className="text-xl font-semibold text-white">
+                    Saved Delivery Addresses
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    একাধিক ঠিকানা যোগ করুন ও চেকআউটের জন্য ডিফল্ট ঠিকানা সেট করুন
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={handleAddAddress}
+                  className="rounded-2xl bg-[#12151C] border border-white/10 p-4 space-y-3 text-xs"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <select
+                      value={addrLabel}
+                      onChange={(e) => setAddrLabel(e.target.value)}
+                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                    >
+                      <option value="Home">Home</option>
+                      <option value="Office">Office</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="প্রাপকের নাম *"
+                      value={addrRecipient}
+                      onChange={(e) => setAddrRecipient(e.target.value)}
+                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                    <input
+                      type="tel"
+                      placeholder="মোবাইল নম্বর *"
+                      value={addrPhone}
+                      onChange={(e) => setAddrPhone(e.target.value)}
+                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      placeholder="জেলা (District)"
+                      value={addrDistrict}
+                      onChange={(e) => setAddrDistrict(e.target.value)}
+                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="থানা / এলাকা"
+                      value={addrThana}
+                      onChange={(e) => setAddrThana(e.target.value)}
+                      className="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    placeholder="বাসা/হোল্ডিং, রোড, বিস্তারিত ঠিকানা *"
+                    value={addrFull}
+                    onChange={(e) => setAddrFull(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 text-white"
+                  />
+
+                  {addrNotice && (
+                    <p className="text-emerald-400">{addrNotice}</p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold cursor-pointer"
+                  >
+                    + Save Address
+                  </button>
+                </form>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {addresses.map((addr) => (
+                    <div
+                      key={addr.id}
+                      className="rounded-2xl bg-[#12151C] border border-white/10 p-4 flex items-start justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <strong className="text-white text-sm">
+                            {addr.label}
+                          </strong>
+                          {addr.is_default && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px]">
+                              Default
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-slate-200">
+                          {addr.recipient_name} · {addr.phone}
+                        </p>
+                        <p className="text-slate-400">
+                          {[addr.full_address, addr.upazila_thana, addr.district]
+                            .filter(Boolean)
+                            .join(", ")}
+                        </p>
+                      </div>
+
+                      {!addr.is_default && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetDefaultAddress(addr)}
+                          className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] cursor-pointer"
+                        >
+                          Set Default
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "alerts" && (
+              <div className="rounded-3xl bg-[#0D0F14] border border-white/10 p-5 sm:p-7 space-y-4">
+                <div>
+                  <h3 className="text-xl font-semibold text-white">
+                    Notifications &amp; Alerts
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    অর্ডার প্লেস ও কুরিয়ার স্ট্যাটাস আপডেটসমূহ
+                  </p>
+                </div>
+
+                {notifications.length === 0 ? (
+                  <div className="rounded-2xl bg-[#12151C] border border-white/10 p-6 text-center text-xs text-slate-400">
+                    এখনো কোনো নোটিফিকেশন আসেনি।
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        onClick={() => !n.is_read && handleMarkNotifRead(n.id)}
+                        className={`rounded-2xl border p-4 text-xs cursor-pointer ${
+                          n.is_read
+                            ? "bg-[#12151C]/60 border-white/5 text-slate-400"
+                            : "bg-[#12151C] border-sky-400/30 text-white"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="text-sm">{n.title}</strong>
+                          {!n.is_read && (
+                            <span className="px-2 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-bold">
+                              New
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-slate-300 mt-1">{n.message}</p>
+                        {n.order_number && (
+                          <span className="inline-block mt-1.5 text-[11px] text-slate-400">
+                            Order #{n.order_number}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -815,6 +1670,8 @@ export default function Home() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [dataVersion, setDataVersion] = useState<number>(Date.now());
 
+  const [fullPageProfileOpen, setFullPageProfileOpen] = useState(false);
+
   const [heroBanner, setHeroBanner] = useState<BannerConfig>({
     id: "hero_banner",
     media_type: "image",
@@ -843,10 +1700,6 @@ export default function Home() {
   });
 
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
-  const [profileModalOpen, setProfileModalOpen] = useState(false);
-  const [profileTab, setProfileTab] = useState<
-    "details" | "orders" | "addresses" | "notifications"
-  >("details");
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [pendingProductAfterAuth, setPendingProductAfterAuth] =
     useState<ProductItem | null>(null);
@@ -926,7 +1779,7 @@ export default function Home() {
     setPendingProductAfterAuth(options?.productForBag || null);
     setPendingReviewProductAfterAuth(options?.productForReview || null);
     setOpenCheckoutAfterAuth(Boolean(options?.openBag));
-    setProfileModalOpen(true);
+    setFullPageProfileOpen(true);
   };
 
   const completePendingRedirectAfterAuth = (user: CustomerProfile) => {
@@ -937,9 +1790,9 @@ export default function Home() {
     setPendingProductAfterAuth(null);
     setPendingReviewProductAfterAuth(null);
     setOpenCheckoutAfterAuth(false);
-    setProfileModalOpen(false);
 
     if (productToAdd && productToAdd.stock > 0 && productToAdd.active) {
+      setFullPageProfileOpen(false);
       const sel = selectedVariants[productToAdd.id] || {
         size: productToAdd.sizes?.[0] || "M",
         color: productToAdd.colors?.[0] || "Default",
@@ -978,6 +1831,7 @@ export default function Home() {
     }
 
     if (shouldOpenBag) {
+      setFullPageProfileOpen(false);
       setCustomerName(user.full_name || "");
       setPhone(user.phone || "");
       if (user.address) setAddress(user.address);
@@ -986,9 +1840,13 @@ export default function Home() {
     }
 
     if (productToReview) {
+      setFullPageProfileOpen(false);
       setReviewMessage("");
       setReviewModalProduct(productToReview);
+      return;
     }
+
+    setFullPageProfileOpen(true);
   };
 
   useEffect(() => {
@@ -1012,7 +1870,7 @@ export default function Home() {
           }
         }
       } catch {
-        // Ignore storage parse error
+        // ignore
       }
 
       try {
@@ -1142,7 +2000,7 @@ export default function Home() {
           }
         }
       } catch {
-        // Keep clean empty state
+        // ignore
       } finally {
         if (active) {
           setLoadingStore(false);
@@ -1208,7 +2066,7 @@ export default function Home() {
           .map(normalizeOrderRow);
         setCustomerOrders(matchedLocal);
       } catch {
-        // Keep current orders
+        // ignore
       } finally {
         setLoadingOrders(false);
       }
@@ -1251,24 +2109,6 @@ export default function Home() {
         description: sAny.discountBannerDescription || prev.description,
         is_active: Boolean(sAny.showDiscountBanner),
       }));
-    }
-  }, [settings]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.style.setProperty("--primary", settings.primaryColor || "#203746");
-    root.style.setProperty("--accent-bg", settings.accentBgColor || "#dcebf0");
-    root.style.setProperty("--page-bg", settings.pageBgColor || "#fbfcfa");
-
-    if (settings.fontFamily === "Hind Siliguri + Playfair Display") {
-      root.style.setProperty("--font-body", "'Hind Siliguri', sans-serif");
-      root.style.setProperty("--font-heading", "'Playfair Display', serif");
-    } else if (settings.fontFamily === "Inter + Cormorant Garamond") {
-      root.style.setProperty("--font-body", "'Inter', sans-serif");
-      root.style.setProperty("--font-heading", "'Cormorant Garamond', serif");
-    } else {
-      root.style.setProperty("--font-body", "'DM Sans', sans-serif");
-      root.style.setProperty("--font-heading", "'Playfair Display', serif");
     }
   }, [settings]);
 
@@ -1324,7 +2164,7 @@ export default function Home() {
     if (!currentUser) {
       redirectToCreateProfile({
         message:
-          "অর্ডার করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন। প্রোফাইল তৈরি হলেই ব্যাগে প্রোডাক্ট যুক্ত হয়ে অর্ডার করতে পারবেন।",
+          "অর্ডার করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
         productForBag: p,
       });
       return;
@@ -1397,6 +2237,10 @@ export default function Home() {
   const saveCustomerToStore = async (profile: CustomerProfile) => {
     const normalizedProfile: CustomerProfile = {
       ...profile,
+      customer_code:
+        profile.customer_code ||
+        `CUS-${String(profile.id).slice(-5).toUpperCase()}`,
+      member_since: profile.member_since || "2026",
       address: profile.address || "",
       role: profile.role || "customer",
     };
@@ -1458,48 +2302,16 @@ export default function Home() {
       return;
     }
 
-    if (regPassword.length < 4) {
-      setAuthError("পাসওয়ার্ড অন্তত ৪ অক্ষরের হতে হবে।");
-      return;
-    }
-
     const cleanEmail = regEmail.trim().toLowerCase();
     const cleanPhone = regPhone.trim();
-
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      const { data: existingRemote } = await supabase
-        .from("customer_profiles")
-        .select("id, email, phone")
-        .or(`email.eq.${cleanEmail},phone.eq.${cleanPhone}`)
-        .maybeSingle();
-
-      if (existingRemote) {
-        setAuthError(
-          "এই ইমেইল বা ফোন নাম্বার দিয়ে আগেই প্রোফাইল তৈরি করা আছে। অনুগ্রহ করে Login করুন।"
-        );
-        return;
-      }
-    }
-
-    const existing: CustomerProfile[] = JSON.parse(
-      localStorage.getItem("ibro_customers") || "[]"
-    );
-    const duplicate = existing.find(
-      (c) => c.email.toLowerCase() === cleanEmail || c.phone === cleanPhone
-    );
-    if (duplicate) {
-      setAuthError(
-        "এই ইমেইল বা ফোন নাম্বার দিয়ে আগেই প্রোফাইল তৈরি করা আছে। অনুগ্রহ করে Login করুন।"
-      );
-      return;
-    }
 
     const newProfile: CustomerProfile = {
       id:
         typeof crypto !== "undefined" && crypto.randomUUID
           ? crypto.randomUUID()
           : `cust-${Date.now()}`,
+      customer_code: `CUS-${Math.floor(10000 + Math.random() * 89999)}`,
+      member_since: "2026",
       full_name: regName.trim(),
       email: cleanEmail,
       phone: cleanPhone,
@@ -1512,7 +2324,6 @@ export default function Home() {
     try {
       await saveCustomerToStore(newProfile);
       syncProfileForm(newProfile);
-      setProfileTab("details");
       setRegName("");
       setRegEmail("");
       setRegPhone("");
@@ -1520,9 +2331,7 @@ export default function Home() {
       setRegPassword("");
       completePendingRedirectAfterAuth(newProfile);
     } catch (err: any) {
-      setAuthError(
-        err?.message || "Supabase-এ প্রোফাইল সেভ করতে সমস্যা হয়েছে।"
-      );
+      setAuthError(err?.message || "প্রোফাইল তৈরি করতে সমস্যা হয়েছে।");
     }
   };
 
@@ -1565,7 +2374,6 @@ export default function Home() {
 
     syncProfileForm(matched);
     localStorage.setItem("ibro_active_customer", JSON.stringify(matched));
-    setProfileTab("details");
     setAuthIdentifier("");
     setAuthPassword("");
     completePendingRedirectAfterAuth(matched);
@@ -1592,7 +2400,7 @@ export default function Home() {
           if (data.url) finalUrl = withCacheBust(data.url, Date.now());
         }
       } catch {
-        // Fallback below
+        // fallback below
       }
 
       if (!finalUrl) {
@@ -1608,7 +2416,7 @@ export default function Home() {
       setEditAvatarUrl(finalUrl);
       setDataVersion(Date.now());
       await saveCustomerToStore(updated);
-      setAuthMessage("প্রোফাইল পিকচার আপডেট হয়েছে!");
+      setAuthMessage("প্রোফাইল ছবি আপডেট হয়েছে!");
     } catch (err: any) {
       setAuthError(err?.message || "ছবি আপলোড করতে সমস্যা হয়েছে।");
     } finally {
@@ -1622,15 +2430,10 @@ export default function Home() {
     setAuthError("");
     setAuthMessage("");
 
-    if (!editName.trim() || !editPhone.trim()) {
-      setAuthError("নাম এবং ফোন নাম্বার ফাঁকা রাখা যাবে না।");
-      return;
-    }
-
     const updated: CustomerProfile = {
       ...currentUser,
-      full_name: editName.trim(),
-      phone: editPhone.trim(),
+      full_name: editName.trim() || currentUser.full_name,
+      phone: editPhone.trim() || currentUser.phone,
       address: editAddress.trim(),
       password_text: editPassword.trim() || currentUser.password_text,
       avatar_url: editAvatarUrl || currentUser.avatar_url,
@@ -1640,7 +2443,7 @@ export default function Home() {
       await saveCustomerToStore(updated);
       syncProfileForm(updated);
       setDataVersion(Date.now());
-      setAuthMessage("প্রোফাইলের তথ্য সফলভাবে সেভ হয়েছে!");
+      setAuthMessage("প্রোফাইল তথ্য সেভ হয়েছে!");
     } catch (err: any) {
       setAuthError(err?.message || "প্রোফাইল আপডেট করতে সমস্যা হয়েছে।");
     }
@@ -1649,7 +2452,6 @@ export default function Home() {
   const handleLogout = () => {
     setCurrentUser(null);
     setCustomerOrders([]);
-    setProfileTab("details");
     setAuthMode("register");
     localStorage.removeItem("ibro_active_customer");
     setAuthMessage("লগআউট সম্পন্ন হয়েছে।");
@@ -1664,8 +2466,7 @@ export default function Home() {
       const targetProd = reviewModalProduct;
       setReviewModalProduct(null);
       redirectToCreateProfile({
-        message:
-          "রেটিং বা কমেন্ট দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
+        message: "রেটিং বা কমেন্ট দেওয়ার আগে প্রোফাইল তৈরি করুন।",
         productForReview: targetProd,
       });
       return;
@@ -1707,7 +2508,6 @@ export default function Home() {
       "ibro_product_reviews",
       JSON.stringify(updatedReviews)
     );
-
     setCommentInput("");
     setRatingInput(5);
     setReviewMessage("আপনার রেটিং ও কমেন্ট সফলভাবে যুক্ত হয়েছে!");
@@ -1742,8 +2542,7 @@ export default function Home() {
     if (!currentUser) {
       setCheckoutOpen(false);
       redirectToCreateProfile({
-        message:
-          "অর্ডার সম্পন্ন করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
+        message: "অর্ডার সম্পন্ন করার আগে প্রোফাইল তৈরি করুন।",
         openBag: true,
       });
       return;
@@ -1758,9 +2557,7 @@ export default function Home() {
       return;
     }
     if (!senderNumber.trim() || !transactionId.trim()) {
-      setOrderError(
-        "অর্ডার সম্পন্ন করতে যে নম্বর থেকে টাকা পাঠিয়েছেন এবং Transaction ID অবশ্যই দিতে হবে।"
-      );
+      setOrderError("মোবাইল নম্বর এবং Transaction ID অবশ্যই দিতে হবে।");
       return;
     }
 
@@ -1853,7 +2650,14 @@ export default function Home() {
 
       <header className="sticky top-0 z-30 bg-[#FCF9F7]/95 backdrop-blur border-b border-[#EFE6DF]">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
-          <a className="logo flex items-center gap-2.5 shrink-0" href="#">
+          <a
+            className="logo flex items-center gap-2.5 shrink-0"
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              setFullPageProfileOpen(false);
+            }}
+          >
             {settings.logoUrl ? (
               <img
                 src={withCacheBust(settings.logoUrl, dataVersion)}
@@ -1861,10 +2665,6 @@ export default function Home() {
                 style={{
                   width: "36px",
                   height: "36px",
-                  minWidth: "36px",
-                  minHeight: "36px",
-                  maxWidth: "36px",
-                  maxHeight: "36px",
                   objectFit: "cover",
                   borderRadius: "9999px",
                   border: "1px solid #E5D8CE",
@@ -1886,69 +2686,59 @@ export default function Home() {
           <nav className="hidden md:flex items-center gap-7 text-sm text-[#4B413C]">
             <a
               href="#shop"
-              onClick={() => setFilter("All")}
+              onClick={() => {
+                setFullPageProfileOpen(false);
+                setFilter("All");
+              }}
               className="hover:text-[#9E6B6B] transition"
             >
               Shop
             </a>
             <a
               href="#shop"
-              onClick={() => setFilter("Men")}
+              onClick={() => {
+                setFullPageProfileOpen(false);
+                setFilter("Men");
+              }}
               className="hover:text-[#9E6B6B] transition"
             >
               Men
             </a>
             <a
               href="#shop"
-              onClick={() => setFilter("Women")}
+              onClick={() => {
+                setFullPageProfileOpen(false);
+                setFilter("Women");
+              }}
               className="hover:text-[#9E6B6B] transition"
             >
               Women
             </a>
-            {discountBanner.is_active && (
-              <a
-                href="#special-offer"
-                className="hover:text-[#9E6B6B] transition"
-              >
-                Offers
-              </a>
-            )}
-            <a
-              href="/admin"
-              className="hover:text-[#9E6B6B] transition font-medium"
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError("");
+                setAuthMessage("");
+                setFullPageProfileOpen(true);
+              }}
+              className="hover:text-[#9E6B6B] transition font-medium cursor-pointer"
             >
-              Admin
-            </a>
+              Customer Portal
+            </button>
           </nav>
 
           <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center bg-white border border-[#E5D8CE] rounded-full px-3 py-1">
-              <input
-                type="text"
-                placeholder="Search..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-28 md:w-36 text-xs bg-transparent focus:outline-none text-[#26211F]"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="text-[11px] text-[#7E7068] hover:text-[#26211F] ml-1 cursor-pointer"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowSearchBar((prev) => !prev)}
-              aria-label="Search"
-              className="sm:hidden p-2 rounded-full hover:bg-[#F3EAE4] text-[#3A322E] transition cursor-pointer"
-            >
-              🔍
-            </button>
+            {!fullPageProfileOpen && (
+              <div className="hidden sm:flex items-center bg-white border border-[#E5D8CE] rounded-full px-3 py-1">
+                <input
+                  type="text"
+                  placeholder="Search..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-28 md:w-36 text-xs bg-transparent focus:outline-none text-[#26211F]"
+                />
+              </div>
+            )}
 
             <button
               type="button"
@@ -1959,31 +2749,17 @@ export default function Home() {
                 setPendingReviewProductAfterAuth(null);
                 setOpenCheckoutAfterAuth(false);
                 if (!currentUser) setAuthMode("register");
-                setProfileTab("details");
-                setProfileModalOpen(true);
+                setFullPageProfileOpen((prev) => !prev);
               }}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[#E5D8CE] bg-white hover:bg-[#F7EFEA] text-xs font-medium text-[#26211F] transition cursor-pointer"
+              className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#E5D8CE] bg-white hover:bg-[#F7EFEA] text-xs font-medium text-[#26211F] transition cursor-pointer"
             >
-              {currentUser?.avatar_url ? (
-                <img
-                  src={withCacheBust(currentUser.avatar_url, dataVersion)}
-                  alt={currentUser.full_name}
-                  style={{
-                    width: "24px",
-                    height: "24px",
-                    minWidth: "24px",
-                    minHeight: "24px",
-                    maxWidth: "24px",
-                    maxHeight: "24px",
-                    objectFit: "cover",
-                    borderRadius: "9999px",
-                  }}
-                />
-              ) : (
-                <span>👤</span>
-              )}
-              <span className="max-w-[95px] truncate">
-                {currentUser ? currentUser.full_name : "Create Profile"}
+              <span>👤</span>
+              <span className="max-w-[110px] truncate">
+                {fullPageProfileOpen
+                  ? "Storefront"
+                  : currentUser
+                  ? currentUser.full_name
+                  : "Create Profile"}
               </span>
             </button>
 
@@ -1996,864 +2772,313 @@ export default function Home() {
             </button>
           </div>
         </div>
-
-        {showSearchBar && (
-          <div className="border-t border-[#EFE6DF] bg-[#FCF9F7] px-4 md:px-8 py-3">
-            <div className="max-w-3xl mx-auto flex items-center gap-2">
-              <input
-                type="text"
-                placeholder="Search products, category or SKU..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full px-4 py-2 rounded-full border border-[#DFD1C7] bg-white text-sm focus:outline-none focus:border-[#9E6B6B]"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="text-xs text-[#7E7068] hover:text-[#26211F] px-2 cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </header>
 
-      {heroBanner.is_active && heroBanner.media_url && (
-        <section className="hero relative w-full min-h-[460px] md:min-h-[580px] flex items-center overflow-hidden bg-[#EFE6DF]">
-          {heroBanner.media_type === "video" ? (
-            <video
-              key={withCacheBust(heroBanner.media_url, dataVersion)}
-              src={withCacheBust(heroBanner.media_url, dataVersion)}
-              autoPlay
-              loop
-              muted
-              playsInline
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-          ) : (
-            <img
-              src={withCacheBust(heroBanner.media_url, dataVersion)}
-              alt={heroBanner.title || "Hero banner"}
-              className="absolute inset-0 w-full h-full object-cover object-center"
-            />
-          )}
-
-          <div className="absolute inset-0 bg-gradient-to-r from-[#FCF9F7]/95 via-[#FCF9F7]/75 to-transparent" />
-
-          <div className="relative z-10 max-w-7xl mx-auto w-full px-6 md:px-10 py-14">
-            <div className="max-w-xl">
-              <small className="block text-[11px] uppercase tracking-[0.22em] text-[#8A6A62] font-semibold">
-                {heroBanner.subtitle || settings.heroBadge || "NEW COLLECTION"}
-              </small>
-              <h1 className="mt-3 font-serif text-4xl sm:text-5xl md:text-6xl text-[#26211F] leading-[1.12]">
-                {settings.heroTitleLine1}{" "}
-                <i className="italic font-normal text-[#9E6B6B]">
-                  {settings.heroTitleItalic}
-                </i>
-              </h1>
-              <p className="mt-4 text-sm md:text-base text-[#594E48] leading-relaxed max-w-md">
-                {heroBanner.description || settings.heroDescription}
-              </p>
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <a
-                  className="button inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-sm font-medium transition shadow-sm"
-                  href={heroBanner.button_link || "#shop"}
-                >
-                  {heroBanner.button_text || "Shop Now"} →
-                </a>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {settings.showTrustBar && (
-        <section className="trust border-y border-[#EFE6DF] bg-[#F8F3EF] py-3.5 px-4 text-xs text-[#594E48]">
-          <div className="max-w-7xl mx-auto flex flex-wrap justify-around gap-4 text-center">
-            <span>✦ Reliable delivery across Bangladesh</span>
-            <span>✦ Verified Advance Payment Protection</span>
-            <span>✦ Customer care</span>
-          </div>
-        </section>
-      )}
-
-      <section className="max-w-7xl mx-auto px-4 md:px-8 pt-12 pb-4">
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
-          {DEFAULT_CATEGORIES.map((cat) => (
-            <button
-              type="button"
-              key={cat.name}
-              onClick={() => {
-                setFilter(cat.filterKey);
-                document
-                  .getElementById("shop")
-                  ?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="group flex flex-col items-center gap-2 cursor-pointer"
-            >
-              <div className="w-16 h-16 md:w-20 md:h-20 rounded-full bg-[#F5EAE7] group-hover:bg-[#EAD8D3] border border-[#EBDAD5] flex items-center justify-center text-[#7E5757] transition">
-                <span className="text-lg font-serif">{cat.name.slice(0, 1)}</span>
-              </div>
-              <span className="text-xs md:text-sm font-medium text-[#2E2724] group-hover:text-[#9E6B6B]">
-                {cat.name}
-              </span>
-              <span className="text-[11px] text-[#8C7D74]">Shop Now →</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section id="shop" className="shop max-w-7xl mx-auto px-4 md:px-8 py-12">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
-          <div>
-            <small className="text-[11px] uppercase tracking-[0.2em] text-[#8A6A62] font-semibold">
-              PUBLISHED COLLECTION
-            </small>
-            <h2 className="mt-1 font-serif text-3xl md:text-4xl text-[#26211F]">
-              Latest <i className="italic font-normal">Styles.</i>
-            </h2>
-          </div>
-
-          <div className="tools flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {["All", "Women", "Men"].map((x) => (
-                <button
-                  type="button"
-                  className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer ${
-                    filter === x
-                      ? "active bg-[#9E6B6B] text-white"
-                      : "bg-[#F4ECE7] text-[#4B413C] hover:bg-[#EAE0D9]"
-                  }`}
-                  onClick={() => setFilter(x)}
-                  key={x}
-                >
-                  {x}
-                </button>
-              ))}
-            </div>
-            <input
-              placeholder="Search products or SKU"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="px-4 py-1.5 rounded-full border border-[#DFD1C7] bg-white text-xs w-52 focus:outline-none focus:border-[#9E6B6B]"
-            />
-          </div>
-        </div>
-
-        {loadingStore ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[1, 2, 3, 4].map((skeleton) => (
-              <div
-                key={skeleton}
-                className="bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden animate-pulse"
-              >
-                <div className="aspect-[3/4] bg-[#F2EAE4]" />
-                <div className="p-4 space-y-2.5">
-                  <div className="h-3 w-20 bg-[#F2EAE4] rounded" />
-                  <div className="h-4 w-3/4 bg-[#F2EAE4] rounded" />
-                  <div className="h-4 w-24 bg-[#F2EAE4] rounded" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : shown.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-[#EFE6DF] py-14 px-6 text-center">
-            <p className="font-serif text-xl text-[#26211F]">
-              কোনো পাবলিক প্রোডাক্ট পাওয়া যায়নি
-            </p>
-            <p className="text-xs text-[#7E7068] mt-1.5">
-              অ্যাডমিন প্যানেল থেকে প্রোডাক্ট যোগ করে Visible/Active করলে এখানে
-              দেখাবে।
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {shown.map((p) => {
-              const sel = getProductSelection(p);
-              const isOut = p.stock <= 0;
-              const isWished = wishlist.includes(p.id);
-              const stats = getProductRatingStats(p.id);
-              const discountPct =
-                p.compare_at_price && p.compare_at_price > p.price
-                  ? Math.round(
-                      ((p.compare_at_price - p.price) / p.compare_at_price) *
-                        100
-                    )
-                  : null;
-              const imgSrc = withCacheBust(
-                p.image_urls?.[0] || "",
-                dataVersion
-              );
-
-              return (
-                <article
-                  key={p.id}
-                  className="group bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between transition hover:shadow-md"
-                >
-                  <div>
-                    <div className="relative aspect-[3/4] bg-[#F7F2EE] overflow-hidden flex items-center justify-center">
-                      {imgSrc ? (
-                        <img
-                          src={imgSrc}
-                          alt={p.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                        />
-                      ) : (
-                        <span className="text-xs text-[#8C7D74]">No Image</span>
-                      )}
-                      {discountPct && (
-                        <span className="absolute top-3 left-3 bg-[#9E6B6B] text-white text-[11px] font-semibold px-2.5 py-1 rounded-full">
-                          -{discountPct}%
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => toggleWishlist(p.id)}
-                        aria-label="Wishlist"
-                        className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-sm shadow-sm cursor-pointer"
-                      >
-                        {isWished ? "❤️" : "🤍"}
-                      </button>
-                    </div>
-
-                    <div className="p-4">
-                      <small className="block text-[11px] text-[#8C7D74]">
-                        {p.gender} · {p.category} ·{" "}
-                        <span className="opacity-80">{p.sku}</span>
-                      </small>
-                      <h3 className="mt-1 font-serif text-base font-medium text-[#26211F] line-clamp-1">
-                        {p.name}
-                      </h3>
-
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <b className="text-sm font-bold text-[#26211F]">
-                          ৳{Number(p.price).toLocaleString("en-BD")}
-                        </b>
-                        {p.compare_at_price && p.compare_at_price > p.price ? (
-                          <span className="compare-price text-xs text-[#9C8E85] line-through">
-                            ৳
-                            {Number(p.compare_at_price).toLocaleString("en-BD")}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleOpenReviewModal(p)}
-                        className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
-                      >
-                        <span className="text-[#D49B35]">
-                          {stats.count > 0
-                            ? `${"★".repeat(Math.round(stats.avg))}${"☆".repeat(
-                                5 - Math.round(stats.avg)
-                              )}`
-                            : "☆☆☆☆☆"}
-                        </span>
-                        <span>
-                          (
-                          {stats.count > 0
-                            ? `${stats.avg} · ${stats.count}`
-                            : "Rate & Review"}
-                          )
-                        </span>
-                      </button>
-
-                      {p.colors && p.colors.length > 0 && (
-                        <div className="mt-2.5 flex items-center gap-1.5">
-                          {p.colors.map((clr) => (
-                            <button
-                              type="button"
-                              key={clr}
-                              title={clr}
-                              onClick={() =>
-                                setSelectedVariants((prev) => ({
-                                  ...prev,
-                                  [p.id]: { ...sel, color: clr },
-                                }))
-                              }
-                              className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${
-                                sel.color === clr
-                                  ? "ring-2 ring-offset-1 ring-[#9E6B6B]"
-                                  : "border-[#D5C9C0]"
-                              }`}
-                              style={{
-                                backgroundColor: colorDotMap[clr] || "#C8B8AD",
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="variant-pills mt-3 flex flex-wrap gap-1.5">
-                        {(p.sizes || []).map((sz) => (
-                          <button
-                            type="button"
-                            key={sz}
-                            className={`variant-pill px-2.5 py-1 rounded-md text-[11px] border transition cursor-pointer ${
-                              sel.size === sz
-                                ? "selected bg-[#26211F] text-white border-[#26211F]"
-                                : "bg-[#FAF6F3] text-[#4B413C] border-[#E6DBD3]"
-                            }`}
-                            onClick={() =>
-                              setSelectedVariants((prev) => ({
-                                ...prev,
-                                [p.id]: { ...sel, size: sz },
-                              }))
-                            }
-                          >
-                            {sz}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="px-4 pb-4">
-                    <button
-                      type="button"
-                      disabled={isOut}
-                      onClick={() => addToBag(p)}
-                      className={`w-full py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                        isOut
-                          ? "bg-gray-200 text-gray-500 opacity-60 cursor-not-allowed"
-                          : "bg-[#F5EAE7] hover:bg-[#9E6B6B] text-[#26211F] hover:text-white"
-                      }`}
-                    >
-                      {isOut ? "Out of Stock" : "Add to bag +"}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {discountBanner.is_active && discountBanner.media_url && (
-        <section
-          id="special-offer"
-          className="max-w-7xl mx-auto px-4 md:px-8 pb-12"
-        >
-          <div className="rounded-3xl overflow-hidden bg-[#F5ECE8] border border-[#EADAD3] grid grid-cols-1 md:grid-cols-2 items-center">
-            <div className="p-8 md:p-12">
-              <span className="text-[11px] uppercase tracking-[0.22em] text-[#9E6B6B] font-semibold">
-                {discountBanner.subtitle || "SPECIAL OFFER"}
-              </span>
-              <h2 className="mt-2 font-serif text-3xl md:text-5xl text-[#26211F]">
-                {discountBanner.title || "Up to 50% Off"}
-              </h2>
-              <p className="mt-3 text-sm text-[#594E48] leading-relaxed">
-                {discountBanner.description}
-              </p>
-              <a
-                href={discountBanner.button_link || "#shop"}
-                className="mt-6 inline-flex items-center gap-2 px-7 py-3 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition"
-              >
-                {discountBanner.button_text || "Shop Sale"} →
-              </a>
-            </div>
-            <div className="h-64 md:h-80 w-full overflow-hidden">
-              {discountBanner.media_type === "video" ? (
+      {fullPageProfileOpen ? (
+        <FullPageCustomerPortal
+          currentUser={currentUser}
+          orders={customerOrders}
+          loadingOrders={loadingOrders}
+          wishlistCount={wishlist.length}
+          dataVersion={dataVersion}
+          authMode={authMode}
+          setAuthMode={setAuthMode}
+          authError={authError}
+          authMessage={authMessage}
+          authIdentifier={authIdentifier}
+          setAuthIdentifier={setAuthIdentifier}
+          authPassword={authPassword}
+          setAuthPassword={setAuthPassword}
+          regName={regName}
+          setRegName={setRegName}
+          regEmail={regEmail}
+          setRegEmail={setRegEmail}
+          regPhone={regPhone}
+          setRegPhone={setRegPhone}
+          regAddress={regAddress}
+          setRegAddress={setRegAddress}
+          regPassword={regPassword}
+          setRegPassword={setRegPassword}
+          onRegisterSubmit={handleCustomerRegister}
+          onLoginSubmit={handleCustomerLogin}
+          onLogout={handleLogout}
+          editName={editName}
+          setEditName={setEditName}
+          editPhone={editPhone}
+          setEditPhone={setEditPhone}
+          editAddress={editAddress}
+          setEditAddress={setEditAddress}
+          editPassword={editPassword}
+          setEditPassword={setEditPassword}
+          editAvatarUrl={editAvatarUrl}
+          uploadingAvatar={uploadingAvatar}
+          onAvatarUpload={handleAvatarUpload}
+          onSaveProfile={handleProfileSave}
+          onSelectAddressForCheckout={(addr) => {
+            setAddress(addr);
+            setEditAddress(addr);
+          }}
+          onBackToStore={() => setFullPageProfileOpen(false)}
+        />
+      ) : (
+        <>
+          {heroBanner.is_active && heroBanner.media_url && (
+            <section className="hero relative w-full min-h-[460px] md:min-h-[580px] flex items-center overflow-hidden bg-[#EFE6DF]">
+              {heroBanner.media_type === "video" ? (
                 <video
-                  key={withCacheBust(discountBanner.media_url, dataVersion)}
-                  src={withCacheBust(discountBanner.media_url, dataVersion)}
+                  key={withCacheBust(heroBanner.media_url, dataVersion)}
+                  src={withCacheBust(heroBanner.media_url, dataVersion)}
                   autoPlay
                   loop
                   muted
                   playsInline
-                  className="w-full h-full object-cover"
+                  className="absolute inset-0 w-full h-full object-cover"
                 />
               ) : (
                 <img
-                  src={withCacheBust(discountBanner.media_url, dataVersion)}
-                  alt={discountBanner.title || "Special Offer"}
-                  className="w-full h-full object-cover"
+                  src={withCacheBust(heroBanner.media_url, dataVersion)}
+                  alt={heroBanner.title || "Hero banner"}
+                  className="absolute inset-0 w-full h-full object-cover object-center"
                 />
               )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {settings.showStorySection && (
-        <section className="story bg-[#F5F0EC] border-t border-[#EAE0D8] py-14 px-6 text-center">
-          <div className="max-w-2xl mx-auto">
-            <small className="text-[11px] uppercase tracking-[0.2em] text-[#8A6A62] font-semibold">
-              {settings.storyBadge}
-            </small>
-            <h2 className="mt-2 font-serif text-3xl md:text-4xl text-[#26211F]">
-              {settings.storyTitleLine1}{" "}
-              <i className="italic font-normal">{settings.storyTitleItalic}</i>
-            </h2>
-            <p className="mt-3 text-sm text-[#594E48] leading-relaxed">
-              {settings.storyDescription}
-            </p>
-          </div>
-        </section>
-      )}
-
-      <footer className="bg-[#FCF9F7] border-t border-[#EFE6DF] pt-10 pb-8 px-4 md:px-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-8 border-b border-[#EFE6DF] text-xs text-[#594E48]">
-            <div>
-              <strong className="block text-[#26211F]">
-                Reliable Bangladesh Delivery
-              </strong>
-              <span>Fast courier dispatch</span>
-            </div>
-            <div>
-              <strong className="block text-[#26211F]">Secure Advance</strong>
-              <span>Verified mobile banking</span>
-            </div>
-            <div>
-              <strong className="block text-[#26211F]">Easy Exchange</strong>
-              <span>Size &amp; fit assistance</span>
-            </div>
-            <div>
-              <strong className="block text-[#26211F]">24/7 Support</strong>
-              <span>Direct WhatsApp &amp; phone</span>
-            </div>
-          </div>
-
-          <div className="pt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#6E6058]">
-            <div>
-              <b className="text-sm text-[#26211F] block">
-                {settings.siteName} {settings.siteSubName}
-              </b>
-              <p className="mt-1">{settings.footerTagline}</p>
-            </div>
-            <div className="text-left sm:text-right">
-              <p>About · Contact · Privacy · Shipping · Returns</p>
-              <small className="block mt-1 opacity-75">
-                © 2026 {settings.siteName} {settings.siteSubName}
-              </small>
-            </div>
-          </div>
-        </div>
-      </footer>
-
-      <a
-        className="whatsapp-float fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB958] text-white text-xs font-semibold shadow-lg transition"
-        href={`https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(
-          `আসসালামু আলাইকুম ${settings.siteName} ${settings.siteSubName}, আমি একটি অর্ডার সম্পর্কে জানতে চাই।`
-        )}`}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        💬 WhatsApp Support
-      </a>
-
-      {profileModalOpen && (
-        <div
-          className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
-          onClick={() => setProfileModalOpen(false)}
-        >
-          <div
-            className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#EFE6DF] max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3.5">
-              <div>
-                <h2 className="font-serif text-xl text-[#26211F]">
-                  {currentUser ? "My Account & Profile" : "Customer Profile"}
-                </h2>
-                <p className="text-[11px] text-[#8C7D74]">
-                  {currentUser
-                    ? "প্রোফাইল, ঠিকানা, নোটিফিকেশন এবং অর্ডার ট্র্যাকিং পরিচালনা করুন"
-                    : "আগে প্রোফাইল তৈরি করুন, তারপর সহজেই অর্ডার ও রিভিউ দিন"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setProfileModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#F5EFEA] hover:bg-[#EAE0D9] text-sm cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {currentUser ? (
-              <div className="mt-4">
-                <div className="flex items-center gap-3.5 bg-[#FAF6F3] p-3.5 rounded-2xl border border-[#EFE6DF] mb-4">
-                  <img
-                    src={
-                      editAvatarUrl || currentUser.avatar_url
-                        ? withCacheBust(
-                            editAvatarUrl || currentUser.avatar_url || "",
-                            dataVersion
-                          )
-                        : "https://ui-avatars.com/api/?name=" +
-                          encodeURIComponent(currentUser.full_name) +
-                          "&background=F5EAE7&color=26211F"
-                    }
-                    alt={currentUser.full_name}
-                    style={{
-                      width: "56px",
-                      height: "56px",
-                      minWidth: "56px",
-                      minHeight: "56px",
-                      maxWidth: "56px",
-                      maxHeight: "56px",
-                      objectFit: "cover",
-                      borderRadius: "9999px",
-                      border: "1px solid #E5D8CE",
-                    }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-serif text-base font-medium text-[#26211F] truncate">
-                      {currentUser.full_name}
-                    </div>
-                    <div className="text-xs text-[#6E6058] truncate">
-                      {currentUser.email}
-                    </div>
-                    <div className="text-[11px] text-[#8C7D74]">
-                      {currentUser.phone} · Saved Items: {wishlist.length}
-                    </div>
+              <div className="absolute inset-0 bg-gradient-to-r from-[#FCF9F7]/95 via-[#FCF9F7]/75 to-transparent" />
+              <div className="relative z-10 max-w-7xl mx-auto w-full px-6 md:px-10 py-14">
+                <div className="max-w-xl">
+                  <small className="block text-[11px] uppercase tracking-[0.22em] text-[#8A6A62] font-semibold">
+                    {heroBanner.subtitle ||
+                      settings.heroBadge ||
+                      "NEW COLLECTION"}
+                  </small>
+                  <h1 className="mt-3 font-serif text-4xl sm:text-5xl md:text-6xl text-[#26211F] leading-[1.12]">
+                    {settings.heroTitleLine1}{" "}
+                    <i className="italic font-normal text-[#9E6B6B]">
+                      {settings.heroTitleItalic}
+                    </i>
+                  </h1>
+                  <p className="mt-4 text-sm md:text-base text-[#594E48] leading-relaxed max-w-md">
+                    {heroBanner.description || settings.heroDescription}
+                  </p>
+                  <div className="mt-7 flex flex-wrap items-center gap-3">
+                    <a
+                      className="button inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-sm font-medium transition shadow-sm"
+                      href={heroBanner.button_link || "#shop"}
+                    >
+                      {heroBanner.button_text || "Shop Now"} →
+                    </a>
                   </div>
                 </div>
+              </div>
+            </section>
+          )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-4 bg-[#F7F2EE] p-1 rounded-2xl">
-                  <button
-                    type="button"
-                    onClick={() => setProfileTab("details")}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
-                      profileTab === "details"
-                        ? "bg-white text-[#26211F] shadow-sm"
-                        : "text-[#6E6058] hover:text-[#26211F]"
-                    }`}
-                  >
-                    Profile
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProfileTab("orders")}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
-                      profileTab === "orders"
-                        ? "bg-white text-[#26211F] shadow-sm"
-                        : "text-[#6E6058] hover:text-[#26211F]"
-                    }`}
-                  >
-                    Orders ({customerOrders.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProfileTab("addresses")}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
-                      profileTab === "addresses"
-                        ? "bg-white text-[#26211F] shadow-sm"
-                        : "text-[#6E6058] hover:text-[#26211F]"
-                    }`}
-                  >
-                    Addresses
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProfileTab("notifications")}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
-                      profileTab === "notifications"
-                        ? "bg-white text-[#26211F] shadow-sm"
-                        : "text-[#6E6058] hover:text-[#26211F]"
-                    }`}
-                  >
-                    Alerts
-                  </button>
+          {settings.showTrustBar && (
+            <section className="trust border-y border-[#EFE6DF] bg-[#F8F3EF] py-3.5 px-4 text-xs text-[#594E48]">
+              <div className="max-w-7xl mx-auto flex flex-wrap justify-around gap-4 text-center">
+                <span>✦ Reliable delivery across Bangladesh</span>
+                <span>✦ Verified Advance Payment Protection</span>
+                <span>✦ Customer care</span>
+              </div>
+            </section>
+          )}
+
+          <section className="max-w-7xl mx-auto px-4 md:px-8 pt-12 pb-4">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
+              {DEFAULT_CATEGORIES.map((cat) => (
+                <button
+                  type="button"
+                  key={cat.name}
+                  onClick={() => {
+                    setFilter(cat.filterKey);
+                    document
+                      .getElementById("shop")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className="group flex flex-col items-center gap-2 cursor-pointer"
+                >
+                  <div className="w-16 h-16 md:w-20 md:h-20 rounded-full bg-[#F5EAE7] group-hover:bg-[#EAD8D3] border border-[#EBDAD5] flex items-center justify-center text-[#7E5757] transition">
+                    <span className="text-lg font-serif">
+                      {cat.name.slice(0, 1)}
+                    </span>
+                  </div>
+                  <span className="text-xs md:text-sm font-medium text-[#2E2724] group-hover:text-[#9E6B6B]">
+                    {cat.name}
+                  </span>
+                  <span className="text-[11px] text-[#8C7D74]">Shop Now →</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section
+            id="shop"
+            className="shop max-w-7xl mx-auto px-4 md:px-8 py-12"
+          >
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+              <div>
+                <small className="text-[11px] uppercase tracking-[0.2em] text-[#8A6A62] font-semibold">
+                  PUBLISHED COLLECTION
+                </small>
+                <h2 className="mt-1 font-serif text-3xl md:text-4xl text-[#26211F]">
+                  Latest <i className="italic font-normal">Styles.</i>
+                </h2>
+              </div>
+
+              <div className="tools flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {["All", "Women", "Men"].map((x) => (
+                    <button
+                      type="button"
+                      className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer ${
+                        filter === x
+                          ? "active bg-[#9E6B6B] text-white"
+                          : "bg-[#F4ECE7] text-[#4B413C] hover:bg-[#EAE0D9]"
+                      }`}
+                      onClick={() => setFilter(x)}
+                      key={x}
+                    >
+                      {x}
+                    </button>
+                  ))}
                 </div>
+                <input
+                  placeholder="Search products or SKU"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="px-4 py-1.5 rounded-full border border-[#DFD1C7] bg-white text-xs w-52 focus:outline-none focus:border-[#9E6B6B]"
+                />
+              </div>
+            </div>
 
-                {profileTab === "details" && (
-                  <form onSubmit={handleProfileSave} className="space-y-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FAF6F3] p-3 rounded-xl border border-[#EFE6DF]">
-                      <div>
-                        <span className="block text-xs font-semibold text-[#26211F]">
-                          প্রোফাইল ছবি পরিবর্তন করুন
-                        </span>
-                        <span className="text-[11px] text-[#8C7D74]">
-                          {uploadingAvatar
-                            ? "ছবি আপলোড হচ্ছে..."
-                            : "JPG, PNG বা WebP ফাইল সিলেক্ট করুন"}
-                        </span>
-                      </div>
-                      <label className="px-3.5 py-1.5 rounded-full bg-white border border-[#DFD1C7] hover:bg-[#F5EAE7] text-xs font-medium cursor-pointer">
-                        Choose Photo
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleAvatarUpload}
-                          className="hidden"
-                        />
-                      </label>
+            {loadingStore ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {[1, 2, 3, 4].map((skeleton) => (
+                  <div
+                    key={skeleton}
+                    className="bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden animate-pulse"
+                  >
+                    <div className="aspect-[3/4] bg-[#F2EAE4]" />
+                    <div className="p-4 space-y-2.5">
+                      <div className="h-3 w-20 bg-[#F2EAE4] rounded" />
+                      <div className="h-4 w-3/4 bg-[#F2EAE4] rounded" />
+                      <div className="h-4 w-24 bg-[#F2EAE4] rounded" />
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                          পূর্ণ নাম *
-                        </label>
-                        <input
-                          type="text"
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                          মোবাইল নম্বর *
-                        </label>
-                        <input
-                          type="tel"
-                          value={editPhone}
-                          onChange={(e) => setEditPhone(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                        ডিফল্ট ডেলিভারি ঠিকানা
-                      </label>
-                      <textarea
-                        rows={2}
-                        placeholder="বাসা/হোল্ডিং, রোড, এলাকা, জেলা"
-                        value={editAddress}
-                        onChange={(e) => setEditAddress(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                        পাসওয়ার্ড পরিবর্তন (ঐচ্ছিক)
-                      </label>
-                      <input
-                        type="text"
-                        value={editPassword}
-                        onChange={(e) => setEditPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
-                      />
-                    </div>
-
-                    {authMessage && (
-                      <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl font-medium">
-                        {authMessage}
-                      </p>
-                    )}
-                    {authError && (
-                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl font-medium">
-                        {authError}
-                      </p>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2.5 pt-1">
-                      <button
-                        type="submit"
-                        className="flex-1 py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition cursor-pointer"
-                      >
-                        Save Changes
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleLogout}
-                        className="px-4 py-2.5 rounded-full border border-[#DFD1C7] text-xs font-medium text-[#594E48] hover:bg-[#FAF6F3] transition cursor-pointer"
-                      >
-                        Logout
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {profileTab === "orders" && (
-                  <CustomerOrdersTracker
-                    orders={customerOrders}
-                    loading={loadingOrders}
-                  />
-                )}
-
-                {profileTab === "addresses" && (
-                  <MultipleAddressBook
-                    customerId={currentUser.id}
-                    defaultName={currentUser.full_name}
-                    defaultPhone={currentUser.phone}
-                    onSelectAddress={(picked) => {
-                      setAddress(picked);
-                      setEditAddress(picked);
-                    }}
-                  />
-                )}
-
-                {profileTab === "notifications" && (
-                  <CustomerNotificationsList customerId={currentUser.id} />
-                )}
+                  </div>
+                ))}
+              </div>
+            ) : shown.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-[#EFE6DF] py-14 px-6 text-center">
+                <p className="font-serif text-xl text-[#26211F]">
+                  কোনো পাবলিক প্রোডাক্ট পাওয়া যায়নি
+                </p>
               </div>
             ) : (
-              <div className="mt-4">
-                {authMessage && (
-                  <p className="mb-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3.5 py-2.5 rounded-xl font-medium">
-                    {authMessage}
-                  </p>
-                )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {shown.map((p) => {
+                  const sel = getProductSelection(p);
+                  const isOut = p.stock <= 0;
+                  const isWished = wishlist.includes(p.id);
+                  const stats = getProductRatingStats(p.id);
+                  const imgSrc = withCacheBust(
+                    p.image_urls?.[0] || "",
+                    dataVersion
+                  );
 
-                <div className="flex gap-2 mb-4 bg-[#F7F2EE] p-1 rounded-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("register");
-                      setAuthError("");
-                      setAuthMessage("");
-                    }}
-                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
-                      authMode === "register"
-                        ? "bg-[#9E6B6B] text-white"
-                        : "text-[#4B413C] hover:text-[#26211F]"
-                    }`}
-                  >
-                    Create Profile
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("login");
-                      setAuthError("");
-                      setAuthMessage("");
-                    }}
-                    className={`flex-1 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
-                      authMode === "login"
-                        ? "bg-[#9E6B6B] text-white"
-                        : "text-[#4B413C] hover:text-[#26211F]"
-                    }`}
-                  >
-                    Login
-                  </button>
-                </div>
+                  return (
+                    <article
+                      key={p.id}
+                      className="group bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between transition hover:shadow-md"
+                    >
+                      <div>
+                        <div className="relative aspect-[3/4] bg-[#F7F2EE] overflow-hidden flex items-center justify-center">
+                          {imgSrc ? (
+                            <img
+                              src={imgSrc}
+                              alt={p.name}
+                              className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                            />
+                          ) : (
+                            <span className="text-xs text-[#8C7D74]">
+                              No Image
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleWishlist(p.id)}
+                            aria-label="Wishlist"
+                            className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-sm shadow-sm cursor-pointer"
+                          >
+                            {isWished ? "❤️" : "🤍"}
+                          </button>
+                        </div>
 
-                {authMode === "login" ? (
-                  <form onSubmit={handleCustomerLogin} className="space-y-3.5">
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                        Email বা Phone Number
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        placeholder="email@example.com অথবা 01XXXXXXXXX"
-                        value={authIdentifier}
-                        onChange={(e) => setAuthIdentifier(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                        Password
-                      </label>
-                      <input
-                        required
-                        type="password"
-                        placeholder="••••••••"
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD1C7] text-sm focus:outline-none focus:border-[#9E6B6B]"
-                      />
-                    </div>
-                    {authError && (
-                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl">
-                        {authError}
-                      </p>
-                    )}
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition cursor-pointer"
-                    >
-                      Login to Profile
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleCustomerRegister} className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                          পূর্ণ নাম *
-                        </label>
-                        <input
-                          required
-                          type="text"
-                          placeholder="আপনার নাম"
-                          value={regName}
-                          onChange={(e) => setRegName(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
-                        />
+                        <div className="p-4">
+                          <small className="block text-[11px] text-[#8C7D74]">
+                            {p.gender} · {p.category} · {p.sku}
+                          </small>
+                          <h3 className="mt-1 font-serif text-base font-medium text-[#26211F] line-clamp-1">
+                            {p.name}
+                          </h3>
+                          <div className="mt-1.5">
+                            <b className="text-sm font-bold text-[#26211F]">
+                              ৳{Number(p.price).toLocaleString("en-BD")}
+                            </b>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReviewModal(p)}
+                            className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
+                          >
+                            <span>
+                              {stats.count > 0
+                                ? `★ ${stats.avg} (${stats.count})`
+                                : "☆☆☆☆☆ Rate & Review"}
+                            </span>
+                          </button>
+                          <div className="variant-pills mt-3 flex flex-wrap gap-1.5">
+                            {(p.sizes || []).map((sz) => (
+                              <button
+                                type="button"
+                                key={sz}
+                                className={`variant-pill px-2.5 py-1 rounded-md text-[11px] border transition cursor-pointer ${
+                                  sel.size === sz
+                                    ? "selected bg-[#26211F] text-white border-[#26211F]"
+                                    : "bg-[#FAF6F3] text-[#4B413C] border-[#E6DBD3]"
+                                }`}
+                                onClick={() =>
+                                  setSelectedVariants((prev) => ({
+                                    ...prev,
+                                    [p.id]: { ...sel, size: sz },
+                                  }))
+                                }
+                              >
+                                {sz}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                          Phone Number *
-                        </label>
-                        <input
-                          required
-                          type="tel"
-                          placeholder="01XXXXXXXXX"
-                          value={regPhone}
-                          onChange={(e) => setRegPhone(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
-                        />
+
+                      <div className="px-4 pb-4">
+                        <button
+                          type="button"
+                          disabled={isOut}
+                          onClick={() => addToBag(p)}
+                          className={`w-full py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                            isOut
+                              ? "bg-gray-200 text-gray-500 opacity-60 cursor-not-allowed"
+                              : "bg-[#F5EAE7] hover:bg-[#9E6B6B] text-[#26211F] hover:text-white"
+                          }`}
+                        >
+                          {isOut ? "Out of Stock" : "Add to bag +"}
+                        </button>
                       </div>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                        Email *
-                      </label>
-                      <input
-                        required
-                        type="email"
-                        placeholder="name@example.com"
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                        ডেলিভারি ঠিকানা (ঐচ্ছিক)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="বাসা/রোড/এলাকা"
-                        value={regAddress}
-                        onChange={(e) => setRegAddress(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B413C] mb-1">
-                        Password *
-                      </label>
-                      <input
-                        required
-                        type="password"
-                        placeholder="পাসওয়ার্ড দিন"
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl border border-[#DFD1C7] text-sm"
-                      />
-                    </div>
-                    {authError && (
-                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl">
-                        {authError}
-                      </p>
-                    )}
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold transition cursor-pointer"
-                    >
-                      Create Profile &amp; Continue
-                    </button>
-                  </form>
-                )}
+                    </article>
+                  );
+                })}
               </div>
             )}
-          </div>
-        </div>
+          </section>
+        </>
       )}
 
       {reviewModalProduct && (
@@ -2866,14 +3091,9 @@ export default function Home() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3">
-              <div>
-                <h3 className="font-serif text-lg text-[#26211F]">
-                  {reviewModalProduct.name}
-                </h3>
-                <p className="text-xs text-[#8C7D74]">
-                  Customer Ratings &amp; Reviews
-                </p>
-              </div>
+              <h3 className="font-serif text-lg text-[#26211F]">
+                {reviewModalProduct.name}
+              </h3>
               <button
                 type="button"
                 onClick={() => setReviewModalProduct(null)}
@@ -2884,84 +3104,41 @@ export default function Home() {
             </div>
 
             <form onSubmit={handleReviewSubmit} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-medium mb-1">
-                  রেটিং সিলেক্ট করুন (1 to 5 Stars)
-                </label>
-                <div className="flex items-center gap-2">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      type="button"
-                      key={star}
-                      onClick={() => setRatingInput(star)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                        ratingInput >= star
-                          ? "bg-[#FDF3E2] border-[#E7C27D] text-[#B87B14]"
-                          : "bg-white border-[#E5D8CE] text-[#8C7D74]"
-                      }`}
-                    >
-                      {star} ★
-                    </button>
-                  ))}
-                </div>
+              <div className="flex items-center gap-2">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    type="button"
+                    key={star}
+                    onClick={() => setRatingInput(star)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                      ratingInput >= star
+                        ? "bg-[#FDF3E2] border-[#E7C27D] text-[#B87B14]"
+                        : "bg-white border-[#E5D8CE] text-[#8C7D74]"
+                    }`}
+                  >
+                    {star} ★
+                  </button>
+                ))}
               </div>
-
-              <div>
-                <label className="block text-xs font-medium mb-1">
-                  আপনার কমেন্ট
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="প্রোডাক্টটির কোয়ালিটি বা ফিটিং সম্পর্কে লিখুন..."
-                  value={commentInput}
-                  onChange={(e) => setCommentInput(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                />
-              </div>
-
+              <textarea
+                rows={2}
+                placeholder="আপনার কমেন্ট..."
+                value={commentInput}
+                onChange={(e) => setCommentInput(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+              />
               {reviewMessage && (
                 <p className="text-xs text-[#9E6B6B] font-medium">
                   {reviewMessage}
                 </p>
               )}
-
               <button
                 type="submit"
-                className="px-5 py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                className="px-5 py-2 rounded-full bg-[#9E6B6B] text-white text-xs font-semibold cursor-pointer"
               >
                 Submit Rating &amp; Comment
               </button>
             </form>
-
-            <div className="mt-5 border-t border-[#EFE6DF] pt-4 space-y-3">
-              {getProductRatingStats(reviewModalProduct.id).list.length === 0 ? (
-                <p className="text-xs text-[#8C7D74]">
-                  এখনো কোনো রিভিউ দেওয়া হয়নি। আপনি প্রথম রিভিউ দিন!
-                </p>
-              ) : (
-                getProductRatingStats(reviewModalProduct.id).list.map((rev) => (
-                  <div
-                    key={rev.id}
-                    className="p-3 rounded-xl bg-[#FAF6F3] border border-[#EFE6DF] text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <strong className="text-[#26211F]">
-                        {rev.customer_name}
-                      </strong>
-                      <span className="text-[#D49B35] font-semibold">
-                        {"★".repeat(rev.rating)} ({rev.rating}/5)
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[#7E7068]">
-                      {rev.customer_email} · {rev.customer_phone}
-                    </div>
-                    {rev.comment && (
-                      <p className="text-[#3E3530] pt-1">{rev.comment}</p>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         </div>
       )}
@@ -2975,367 +3152,190 @@ export default function Home() {
             className="drawer-panel bg-white w-full max-w-md h-full overflow-y-auto p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderBottom: "1px solid #e8eeee",
-                  paddingBottom: 14,
-                }}
+            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3.5">
+              <h2 className="font-serif text-xl text-[#26211F]">
+                Shopping Bag &amp; Checkout
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCheckoutOpen(false)}
+                className="w-8 h-8 rounded-full bg-[#F5EFEA] text-sm cursor-pointer"
               >
-                <h2 style={{ margin: 0, fontSize: 20 }}>
-                  Shopping Bag &amp; Checkout
-                </h2>
+                ✕
+              </button>
+            </div>
+
+            {orderSuccess ? (
+              <div className="mt-5 p-5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs">
+                <h3 className="text-sm font-bold text-emerald-800">
+                  ✅ অর্ডার সফলভাবে জমা হয়েছে!
+                </h3>
+                <p>
+                  <strong>Order Number:</strong> {orderSuccess.orderNumber}
+                </p>
+                <p>
+                  <strong>মোট বিল:</strong> ৳{orderSuccess.total} |{" "}
+                  <strong>অগ্রিম জমা:</strong> ৳{orderSuccess.advance}
+                </p>
                 <button
-                  onClick={() => setCheckoutOpen(false)}
-                  style={{
-                    border: 0,
-                    background: "#eef2f0",
-                    borderRadius: "50%",
-                    width: 32,
-                    height: 32,
-                    cursor: "pointer",
+                  type="button"
+                  onClick={() => {
+                    setOrderSuccess(null);
+                    setCheckoutOpen(false);
+                    setFullPageProfileOpen(true);
                   }}
+                  className="mt-2 px-4 py-2 rounded-full bg-[#26211F] text-white text-xs font-semibold cursor-pointer"
                 >
-                  ✕
+                  View in Profile Dashboard
                 </button>
               </div>
-
-              {orderSuccess ? (
-                <div
-                  style={{
-                    background: "#eef8f2",
-                    border: "1px solid #b6e2c8",
-                    padding: 20,
-                    borderRadius: 16,
-                    marginTop: 20,
-                  }}
-                >
-                  <h3 style={{ margin: "0 0 8px", color: "#155724" }}>
-                    ✅ অর্ডার সফলভাবে জমা হয়েছে!
-                  </h3>
-                  <p style={{ fontSize: 13, margin: "6px 0" }}>
-                    <strong>Order Number:</strong> {orderSuccess.orderNumber}
-                  </p>
-                  <p style={{ fontSize: 13, margin: "6px 0" }}>
-                    <strong>মোট বিল:</strong> ৳{orderSuccess.total} |{" "}
-                    <strong>অগ্রিম জমা:</strong> ৳{orderSuccess.advance}
-                  </p>
-                  <p style={{ fontSize: 12, color: "#4d6358", lineHeight: 1.6 }}>
-                    আমাদের Admin আপনার Transaction ID যাচাই করে শীঘ্রই অর্ডার
-                    Confirm করবেন।
-                  </p>
-                  <button
-                    className="button mt-3 px-5 py-2.5 rounded-full bg-[#9E6B6B] text-white text-xs font-semibold cursor-pointer"
-                    onClick={() => {
-                      setOrderSuccess(null);
-                      setCheckoutOpen(false);
-                    }}
-                  >
-                    Continue Shopping
-                  </button>
-                </div>
-              ) : cart.length === 0 ? (
-                <p
-                  style={{
-                    color: "#718087",
-                    marginTop: 30,
-                    textAlign: "center",
-                  }}
-                >
-                  আপনার ব্যাগ বর্তমানে খালি। শপ থেকে পছন্দের প্রোডাক্ট যোগ করুন।
-                </p>
-              ) : (
-                <form onSubmit={handleOrderSubmit} style={{ marginTop: 16 }}>
+            ) : cart.length === 0 ? (
+              <p className="text-xs text-[#718087] mt-8 text-center">
+                আপনার ব্যাগ বর্তমানে খালি।
+              </p>
+            ) : (
+              <form onSubmit={handleOrderSubmit} className="mt-4 space-y-3">
+                {cart.map((item, idx) => (
                   <div
-                    style={{
-                      maxHeight: 180,
-                      overflowY: "auto",
-                      marginBottom: 14,
-                    }}
+                    key={`${item.productId}-${item.size}-${item.color}`}
+                    className="flex items-center justify-between py-2 border-b border-[#F2EAE4] text-xs"
                   >
-                    {cart.map((item, idx) => (
-                      <div
-                        key={`${item.productId}-${item.size}-${item.color}`}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "8px 0",
-                          borderBottom: "1px solid #f0f4f3",
-                          fontSize: 13,
-                        }}
-                      >
-                        <div>
-                          <strong>{item.name}</strong>
-                          <div style={{ fontSize: 11, color: "#718087" }}>
-                            Size: {item.size} · Color: {item.color} · ৳
-                            {item.price}
-                          </div>
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => updateQty(idx, -1)}
-                            style={{
-                              border: "1px solid #ddd",
-                              background: "#fff",
-                              borderRadius: 6,
-                              width: 24,
-                              height: 24,
-                              cursor: "pointer",
-                            }}
-                          >
-                            -
-                          </button>
-                          <span>{item.quantity}</span>
-                          <button
-                            type="button"
-                            onClick={() => updateQty(idx, 1)}
-                            style={{
-                              border: "1px solid #ddd",
-                              background: "#fff",
-                              borderRadius: 6,
-                              width: 24,
-                              height: 24,
-                              cursor: "pointer",
-                            }}
-                          >
-                            +
-                          </button>
-                        </div>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <div className="text-[#718087]">
+                        {item.size} · {item.color} · ৳{item.price}
                       </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => updateQty(idx, -1)}
+                        className="w-6 h-6 rounded border cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <span>{item.quantity}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateQty(idx, 1)}
+                        className="w-6 h-6 rounded border cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                <input
+                  required
+                  placeholder="কাস্টমারের নাম *"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                />
+                <input
+                  required
+                  placeholder="মোবাইল নম্বর *"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                />
+                <select
+                  value={deliveryZone}
+                  onChange={(e) =>
+                    setDeliveryZone(e.target.value as "inside" | "outside")
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
+                >
+                  <option value="inside">
+                    ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})
+                  </option>
+                  <option value="outside">
+                    ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})
+                  </option>
+                </select>
+                <textarea
+                  required
+                  rows={2}
+                  placeholder="পূর্ণ ডেলিভারি ঠিকানা *"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
+                />
+
+                <div className="p-3.5 rounded-xl bg-[#FFF9EE] border border-[#F2DCAA] text-xs space-y-2">
+                  <div className="font-bold text-[#8a5300]">
+                    নির্ধারিত অগ্রিম পেমেন্ট: ৳{requiredAdvance} (বাকি ৳
+                    {grandTotal - requiredAdvance} ডেলিভারির সময়)
+                  </div>
+                  <div className="flex gap-2">
+                    {(["bKash", "Nagad", "Rocket"] as const).map((m) => (
+                      <button
+                        type="button"
+                        key={m}
+                        onClick={() => setPaymentMethod(m)}
+                        className={`px-3 py-1 rounded-lg font-semibold border cursor-pointer ${
+                          paymentMethod === m
+                            ? "bg-[#9E6B6B] text-white border-[#9E6B6B]"
+                            : "bg-white text-[#26211F]"
+                        }`}
+                      >
+                        {m}
+                      </button>
                     ))}
                   </div>
-
-                  <div className="form-field mb-3">
-                    <label className="block text-xs font-medium mb-1">
-                      কাস্টমারের নাম *
-                    </label>
-                    <input
-                      required
-                      placeholder="আপনার পূর্ণ নাম লিখুন"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                    />
+                  <div className="bg-white p-2 rounded-lg border border-dashed border-[#d5b482]">
+                    {paymentMethod}: <strong>{getMerchantNumber()}</strong>
                   </div>
-                  <div className="form-field mb-3">
-                    <label className="block text-xs font-medium mb-1">
-                      মোবাইল নম্বর *
-                    </label>
-                    <input
-                      required
-                      placeholder="01XXXXXXXXX"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                    />
-                  </div>
-                  <div className="form-field mb-3">
-                    <label className="block text-xs font-medium mb-1">
-                      ডেলিভারি এলাকা *
-                    </label>
-                    <select
-                      value={deliveryZone}
-                      onChange={(e) =>
-                        setDeliveryZone(e.target.value as "inside" | "outside")
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
-                    >
-                      <option value="inside">
-                        ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})
-                      </option>
-                      <option value="outside">
-                        ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})
-                      </option>
-                    </select>
-                  </div>
-                  <div className="form-field mb-3">
-                    <label className="block text-xs font-medium mb-1">
-                      পূর্ণ ডেলিভারি ঠিকানা *
-                    </label>
-                    <textarea
-                      required
-                      rows={2}
-                      placeholder="বাসা নং, রোড, এলাকা, জেলা"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                    />
-                  </div>
+                  <input
+                    required
+                    placeholder="যে নম্বর থেকে টাকা পাঠিয়েছেন *"
+                    value={senderNumber}
+                    onChange={(e) => setSenderNumber(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
+                  />
+                  <input
+                    required
+                    placeholder="Transaction ID (TrxID) *"
+                    value={transactionId}
+                    onChange={(e) => setTransactionId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
+                  />
+                </div>
 
-                  <div
-                    className="advance-box"
-                    style={{
-                      background: "#FFF9EE",
-                      border: "1px solid #F2DCAA",
-                      padding: 14,
-                      borderRadius: 12,
-                      fontSize: 12,
-                      marginBottom: 14,
-                    }}
-                  >
-                    <strong
-                      style={{
-                        color: "#8a5300",
-                        display: "block",
-                        marginBottom: 4,
-                      }}
-                    >
-                      ⚠️ Advance Payment বাধ্যতামূলক (No Cash on Delivery)
-                    </strong>
-                    <span>{settings.advancePaymentNote}</span>
-                    <div
-                      style={{
-                        marginTop: 8,
-                        fontWeight: 700,
-                        color: "#203746",
-                      }}
-                    >
-                      নির্ধারিত অগ্রিম পেমেন্ট: ৳{requiredAdvance} (বাকি ৳
-                      {grandTotal - requiredAdvance} ডেলিভারির সময়)
-                    </div>
+                <div className="text-sm font-bold flex justify-between pt-1">
+                  <span>Grand Total:</span>
+                  <span>৳{grandTotal}</span>
+                </div>
 
-                    <div className="payment-tabs flex gap-2 my-2.5">
-                      {(["bKash", "Nagad", "Rocket"] as const).map((m) => (
-                        <button
-                          type="button"
-                          key={m}
-                          className={`payment-tab px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                            paymentMethod === m
-                              ? "active bg-[#9E6B6B] text-white border-[#9E6B6B]"
-                              : "bg-white text-[#26211F] border-[#E5D8CE]"
-                          }`}
-                          onClick={() => setPaymentMethod(m)}
-                        >
-                          {m}
-                        </button>
-                      ))}
-                    </div>
+                {orderError && (
+                  <p className="text-xs text-red-600">{orderError}</p>
+                )}
 
-                    <div
-                      style={{
-                        background: "#fff",
-                        padding: "8px 12px",
-                        borderRadius: 8,
-                        border: "1px dashed #d5b482",
-                        marginBottom: 10,
-                      }}
-                    >
-                      <strong>{paymentMethod} Personal/Merchant Number:</strong>{" "}
-                      <span
-                        style={{
-                          fontSize: 14,
-                          fontWeight: 700,
-                          color: "#d82a6b",
-                        }}
-                      >
-                        {getMerchantNumber()}
-                      </span>
-                    </div>
-
-                    <div className="form-field mb-2.5">
-                      <label className="block text-xs font-medium mb-1">
-                        যে নম্বর থেকে {paymentMethod} করেছেন *
-                      </label>
-                      <input
-                        required
-                        placeholder="01XXXXXXXXX"
-                        value={senderNumber}
-                        onChange={(e) => setSenderNumber(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
-                      />
-                    </div>
-                    <div className="form-field" style={{ marginBottom: 0 }}>
-                      <label className="block text-xs font-medium mb-1">
-                        {paymentMethod} Transaction ID (TrxID) *
-                      </label>
-                      <input
-                        required
-                        placeholder="যেমন: 9H7K2L5M8P"
-                        value={transactionId}
-                        onChange={(e) => setTransactionId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      fontSize: 13,
-                      borderTop: "1px solid #e8eeee",
-                      paddingTop: 10,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        marginBottom: 4,
-                      }}
-                    >
-                      <span>Subtotal:</span>
-                      <span>৳{subtotal}</span>
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        marginBottom: 4,
-                      }}
-                    >
-                      <span>Delivery Fee:</span>
-                      <span>৳{deliveryFee}</span>
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontWeight: 700,
-                        fontSize: 15,
-                      }}
-                    >
-                      <span>Grand Total:</span>
-                      <span>৳{grandTotal}</span>
-                    </div>
-                  </div>
-
-                  {orderError && (
-                    <p
-                      style={{
-                        color: "#c0392b",
-                        fontSize: 12,
-                        marginTop: 8,
-                      }}
-                    >
-                      {orderError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="button w-full py-3 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
-                    style={{ textAlign: "center", marginTop: 12 }}
-                  >
-                    {submitting
-                      ? "অর্ডার প্রসেস হচ্ছে..."
-                      : `অগ্রিম ৳${requiredAdvance} পরিশোধ সাপেক্ষে অর্ডার সম্পন্ন করুন`}
-                  </button>
-                </form>
-              )}
-            </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-3 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
+                >
+                  {submitting
+                    ? "অর্ডার প্রসেস হচ্ছে..."
+                    : `অগ্রিম ৳${requiredAdvance} পরিশোধ সাপেক্ষে অর্ডার সম্পন্ন করুন`}
+                </button>
+              </form>
+            )}
           </div>
         </div>
+      )}
+
+      {!fullPageProfileOpen && (
+        <a
+          className="whatsapp-float fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB958] text-white text-xs font-semibold shadow-lg transition"
+          href={`https://wa.me/${cleanWhatsapp}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          💬 WhatsApp Support
+        </a>
       )}
     </main>
   );
