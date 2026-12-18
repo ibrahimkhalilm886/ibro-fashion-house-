@@ -10,6 +10,16 @@ function getAdminSupabase() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
+function sanitizeFilterValue(val: unknown): string {
+  return String(val ?? "")
+    .trim()
+    .replace(/[,()"']/g, "");
+}
+
+function normalizePhoneDigits(raw: unknown): string {
+  return String(raw ?? "").replace(/[^0-9]/g, "");
+}
+
 export async function GET() {
   try {
     const supabase = getAdminSupabase();
@@ -40,22 +50,36 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const supabase = getAdminSupabase();
 
+    const customerId = sanitizeFilterValue(body?.customer_id);
+    const customerEmail = sanitizeFilterValue(body?.customer_email).toLowerCase();
+    const rawPhone = sanitizeFilterValue(body?.phone);
+    const phoneDigits = normalizePhoneDigits(rawPhone);
+
     if (supabase) {
       const filters: string[] = [];
-      if (body?.customer_id) filters.push(`id.eq.${body.customer_id}`);
-      if (body?.customer_email) {
-        filters.push(`email.eq.${String(body.customer_email).toLowerCase()}`);
+      if (customerId) filters.push(`id.eq.${customerId}`);
+      if (customerEmail) filters.push(`email.eq.${customerEmail}`);
+      if (rawPhone) filters.push(`phone.eq.${rawPhone}`);
+      if (phoneDigits && phoneDigits !== rawPhone) {
+        filters.push(`phone.eq.${phoneDigits}`);
       }
-      if (body?.phone) filters.push(`phone.eq.${String(body.phone).trim()}`);
 
       if (filters.length > 0) {
-        const { data: profile, error: profErr } = await supabase
+        const { data: profiles, error: profErr } = await supabase
           .from("customer_profiles")
           .select("id, can_order")
           .or(filters.join(","))
-          .maybeSingle();
+          .limit(10);
 
-        if (!profErr && profile && profile.can_order === false) {
+        if (profErr) {
+          return NextResponse.json(
+            { error: `Permission check failed: ${profErr.message}` },
+            { status: 500 }
+          );
+        }
+
+        const isBlocked = (profiles || []).some((p) => p.can_order === false);
+        if (isBlocked) {
           return NextResponse.json(
             {
               error:
@@ -67,22 +91,30 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const items = Array.isArray(body?.items) ? body.items : [];
+    if (items.length === 0) {
+      return NextResponse.json(
+        { error: "অর্ডারে অন্তত একটি প্রোডাক্ট থাকতে হবে।" },
+        { status: 400 }
+      );
+    }
+
     const orderNumber = `IBRO-${Date.now().toString().slice(-6)}`;
     const orderRecord = {
       order_number: orderNumber,
-      customer_id: body?.customer_id || null,
-      customer_name: body?.customer_name || "",
-      customer_email: body?.customer_email || "",
-      phone: body?.phone || "",
-      delivery_address: body?.delivery_address || "",
-      items: body?.items || [],
+      customer_id: customerId || null,
+      customer_name: String(body?.customer_name || "").trim(),
+      customer_email: customerEmail,
+      phone: rawPhone,
+      delivery_address: String(body?.delivery_address || "").trim(),
+      items,
       subtotal: Number(body?.subtotal || 0),
       delivery_fee: Number(body?.delivery_fee || 0),
       advance_amount: Number(body?.advance_amount || 0),
       total: Number(body?.total || 0),
-      payment_method: body?.payment_method || "bKash",
-      sender_number: body?.sender_number || "",
-      transaction_id: body?.transaction_id || "",
+      payment_method: String(body?.payment_method || "bKash"),
+      sender_number: String(body?.sender_number || "").trim(),
+      transaction_id: String(body?.transaction_id || "").trim().toUpperCase(),
       order_status: "Order Placed",
       created_at: new Date().toISOString(),
     };
