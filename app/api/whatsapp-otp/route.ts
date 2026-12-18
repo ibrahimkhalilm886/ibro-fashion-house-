@@ -5,12 +5,8 @@ const otpStore = new Map<string, { code: string; expiresAt: number }>();
 
 function normalizeBdPhoneToE164(raw: string): string {
   const digits = raw.replace(/[^0-9]/g, "");
-  if (digits.startsWith("880") && digits.length >= 13) {
-    return digits;
-  }
-  if (digits.startsWith("01") && digits.length === 11) {
-    return `880${digits}`;
-  }
+  if (digits.startsWith("880") && digits.length >= 13) return digits;
+  if (digits.startsWith("01") && digits.length === 11) return `880${digits}`;
   return digits;
 }
 
@@ -109,10 +105,12 @@ async function sendViaMetaCloudApi(toPhone: string, otpCode: string) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const metaMsg =
-      data?.error?.message ||
-      "Meta WhatsApp Cloud API থেকে OTP পাঠানো যায়নি। নম্বর বা টেমপ্লেট যাচাই করুন।";
-    return { ok: false, error: metaMsg };
+    return {
+      ok: false,
+      error:
+        data?.error?.message ||
+        "Meta WhatsApp Cloud API থেকে OTP পাঠানো যায়নি।",
+    };
   }
 
   return { ok: true, messageId: data?.messages?.[0]?.id || null };
@@ -124,12 +122,12 @@ export async function POST(req: NextRequest) {
     const action = body?.action;
 
     if (action === "send") {
-      const rawPhone = String(body?.whatsapp_number || "").trim();
-      const normalizedPhone = normalizeBdPhoneToE164(rawPhone);
-
+      const normalizedPhone = normalizeBdPhoneToE164(
+        String(body?.whatsapp_number || "").trim()
+      );
       if (normalizedPhone.length < 11) {
         return NextResponse.json(
-          { error: "সঠিক WhatsApp নম্বর দিন (যেমন: 017XXXXXXXX বা 88017XXXXXXXX)।" },
+          { error: "সঠিক WhatsApp নম্বর দিন।" },
           { status: 400 }
         );
       }
@@ -141,10 +139,7 @@ export async function POST(req: NextRequest) {
 
       const metaResult = await sendViaMetaCloudApi(normalizedPhone, code);
       if (!metaResult.ok) {
-        return NextResponse.json(
-          { error: metaResult.error },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: metaResult.error }, { status: 400 });
       }
 
       return NextResponse.json({
@@ -155,8 +150,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "verify") {
-      const rawPhone = String(body?.whatsapp_number || "").trim();
-      const normalizedPhone = normalizeBdPhoneToE164(rawPhone);
+      const normalizedPhone = normalizeBdPhoneToE164(
+        String(body?.whatsapp_number || "").trim()
+      );
       const code = String(body?.otp_code || "").trim();
       const otpToken = String(body?.otp_token || "").trim();
 
