@@ -10,34 +10,40 @@ function normalizeBdPhoneToE164(raw: string): string {
   return digits;
 }
 
+function getSigningSecret(): string {
+  return (
+    process.env.OTP_SIGNING_SECRET ||
+    crypto.createHash("sha256").update(process.env.WHATSAPP_ACCESS_TOKEN || "dev-secret").digest("hex")
+  );
+}
+
 function signOtpToken(phone: string, code: string, expiresAt: number): string {
-  const secret =
-    process.env.OTP_SIGNING_SECRET || "ibro-fashion-house-otp-secret";
+  const secret = getSigningSecret();
   const payload = `${phone}:${code}:${expiresAt}`;
-  const sig = crypto
-    .createHmac("sha256", secret)
-    .update(payload)
-    .digest("hex");
+  const sig = crypto.createHmac("sha256", secret).update(payload).digest("hex");
   return Buffer.from(`${payload}:${sig}`).toString("base64url");
 }
 
 function verifyOtpToken(token: string, phone: string, code: string): boolean {
   try {
-    const secret =
-      process.env.OTP_SIGNING_SECRET || "ibro-fashion-house-otp-secret";
+    const secret = getSigningSecret();
     const decoded = Buffer.from(token, "base64url").toString("utf8");
     const parts = decoded.split(":");
     if (parts.length !== 4) return false;
     const [tokPhone, tokCode, expStr, sig] = parts;
     const expiresAt = Number(expStr);
-    if (Date.now() > expiresAt) return false;
+    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return false;
     if (tokPhone !== phone || tokCode !== code) return false;
 
     const expectedSig = crypto
       .createHmac("sha256", secret)
       .update(`${tokPhone}:${tokCode}:${expiresAt}`)
       .digest("hex");
-    return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig));
+
+    const a = Buffer.from(sig, "utf8");
+    const b = Buffer.from(expectedSig, "utf8");
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
   } catch {
     return false;
   }
@@ -49,6 +55,7 @@ async function sendViaMetaCloudApi(toPhone: string, otpCode: string) {
   const graphVersion = process.env.WHATSAPP_GRAPH_VERSION || "v26.0";
   const templateName = process.env.WHATSAPP_AUTH_TEMPLATE_NAME;
   const templateLang = process.env.WHATSAPP_AUTH_TEMPLATE_LANG || "en_US";
+  const includeUrlButton = process.env.WHATSAPP_TEMPLATE_HAS_URL_BUTTON === "true";
 
   if (!phoneNumberId || !accessToken) {
     return {
@@ -60,6 +67,22 @@ async function sendViaMetaCloudApi(toPhone: string, otpCode: string) {
 
   const endpoint = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
 
+  const components: any[] = [
+    {
+      type: "body",
+      parameters: [{ type: "text", text: otpCode }],
+    },
+  ];
+
+  if (includeUrlButton) {
+    components.push({
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: otpCode }],
+    });
+  }
+
   const payload = templateName
     ? {
         messaging_product: "whatsapp",
@@ -69,18 +92,7 @@ async function sendViaMetaCloudApi(toPhone: string, otpCode: string) {
         template: {
           name: templateName,
           language: { code: templateLang },
-          components: [
-            {
-              type: "body",
-              parameters: [{ type: "text", text: otpCode }],
-            },
-            {
-              type: "button",
-              sub_type: "url",
-              index: "0",
-              parameters: [{ type: "text", text: otpCode }],
-            },
-          ],
+          components,
         },
       }
     : {
@@ -105,11 +117,12 @@ async function sendViaMetaCloudApi(toPhone: string, otpCode: string) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const metaCode = data?.error?.code ? ` (code ${data.error.code})` : "";
     return {
       ok: false,
       error:
-        data?.error?.message ||
-        "Meta WhatsApp Cloud API থেকে OTP পাঠানো যায়নি।",
+        (data?.error?.message || "Meta WhatsApp Cloud API থেকে OTP পাঠানো যায়নি।") +
+        metaCode,
     };
   }
 
@@ -157,11 +170,8 @@ export async function POST(req: NextRequest) {
       const otpToken = String(body?.otp_token || "").trim();
 
       const mem = otpStore.get(normalizedPhone);
-      const validMem =
-        mem && mem.code === code && Date.now() <= mem.expiresAt;
-      const validTok = otpToken
-        ? verifyOtpToken(otpToken, normalizedPhone, code)
-        : false;
+      const validMem = Boolean(mem && mem.code === code && Date.now() <= mem.expiresAt);
+      const validTok = otpToken ? verifyOtpToken(otpToken, normalizedPhone, code) : false;
 
       if (!validMem && !validTok) {
         return NextResponse.json(
