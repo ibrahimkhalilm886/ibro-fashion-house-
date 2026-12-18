@@ -19,6 +19,8 @@ interface CustomerProfile {
   phone: string;
   whatsapp_number?: string;
   whatsapp_verified?: boolean;
+  can_order?: boolean;
+  can_review?: boolean;
   password_text: string;
   avatar_url?: string;
   address?: string;
@@ -88,69 +90,17 @@ type ProfileWorkspaceTab =
   | "alerts";
 
 const BANGLADESH_64_DISTRICTS = [
-  "Bagerhat",
-  "Bandarban",
-  "Barguna",
-  "Barishal",
-  "Bhola",
-  "Bogura",
-  "Brahmanbaria",
-  "Chandpur",
-  "Chapainawabganj",
-  "Chattogram",
-  "Chuadanga",
-  "Cox's Bazar",
-  "Cumilla",
-  "Dhaka",
-  "Dinajpur",
-  "Faridpur",
-  "Feni",
-  "Gaibandha",
-  "Gazipur",
-  "Gopalganj",
-  "Habiganj",
-  "Jamalpur",
-  "Jashore",
-  "Jhalokati",
-  "Jhenaidah",
-  "Joypurhat",
-  "Khagrachhari",
-  "Khulna",
-  "Kishoreganj",
-  "Kurigram",
-  "Kushtia",
-  "Lakshmipur",
-  "Lalmonirhat",
-  "Madaripur",
-  "Magura",
-  "Manikganj",
-  "Meherpur",
-  "Moulvibazar",
-  "Munshiganj",
-  "Mymensingh",
-  "Naogaon",
-  "Narail",
-  "Narayanganj",
-  "Narsingdi",
-  "Natore",
-  "Netrokona",
-  "Nilphamari",
-  "Noakhali",
-  "Pabna",
-  "Panchagarh",
-  "Patuakhali",
-  "Pirojpur",
-  "Rajbari",
-  "Rajshahi",
-  "Rangamati",
-  "Rangpur",
-  "Satkhira",
-  "Shariatpur",
-  "Sherpur",
-  "Sirajganj",
-  "Sunamganj",
-  "Sylhet",
-  "Tangail",
+  "Bagerhat", "Bandarban", "Barguna", "Barishal", "Bhola", "Bogura",
+  "Brahmanbaria", "Chandpur", "Chapainawabganj", "Chattogram", "Chuadanga",
+  "Cox's Bazar", "Cumilla", "Dhaka", "Dinajpur", "Faridpur", "Feni",
+  "Gaibandha", "Gazipur", "Gopalganj", "Habiganj", "Jamalpur", "Jashore",
+  "Jhalokati", "Jhenaidah", "Joypurhat", "Khagrachhari", "Khulna",
+  "Kishoreganj", "Kurigram", "Kushtia", "Lakshmipur", "Lalmonirhat",
+  "Madaripur", "Magura", "Manikganj", "Meherpur", "Moulvibazar", "Munshiganj",
+  "Mymensingh", "Naogaon", "Narail", "Narayanganj", "Narsingdi", "Natore",
+  "Netrokona", "Nilphamari", "Noakhali", "Pabna", "Panchagarh", "Patuakhali",
+  "Pirojpur", "Rajbari", "Rajshahi", "Rangamati", "Rangpur", "Satkhira",
+  "Shariatpur", "Sherpur", "Sirajganj", "Sunamganj", "Sylhet", "Tangail",
   "Thakurgaon",
 ];
 
@@ -163,52 +113,55 @@ const TRACKING_STEPS = [
   "Delivered",
 ] as const;
 
+async function checkCustomerPermissions(
+  customerId?: string,
+  email?: string,
+  phone?: string
+): Promise<{ canOrder: boolean; canReview: boolean }> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { canOrder: true, canReview: true };
+
+  const filters: string[] = [];
+  if (customerId) filters.push(`id.eq.${customerId}`);
+  if (email) filters.push(`email.eq.${email.toLowerCase()}`);
+  if (phone) filters.push(`phone.eq.${phone}`);
+
+  if (filters.length === 0) return { canOrder: true, canReview: true };
+
+  const { data } = await supabase
+    .from("customer_profiles")
+    .select("can_order, can_review")
+    .or(filters.join(","))
+    .maybeSingle();
+
+  return {
+    canOrder: data?.can_order !== false,
+    canReview: data?.can_review !== false,
+  };
+}
+
 function classifyOrder(rawStatus?: string): {
   category: OrderCategoryKey;
   badgeLabel: string;
   stepIndex: number;
   isFinalException?: "Returned" | "Cancelled";
 } {
-  const s = String(rawStatus || "Order Placed")
-    .toLowerCase()
-    .trim();
+  const s = String(rawStatus || "Order Placed").toLowerCase().trim();
 
   if (s.includes("cancel")) {
-    return {
-      category: "cancelled",
-      badgeLabel: "Cancelled",
-      stepIndex: 1,
-      isFinalException: "Cancelled",
-    };
+    return { category: "cancelled", badgeLabel: "Cancelled", stepIndex: 1, isFinalException: "Cancelled" };
   }
   if (s.includes("partial")) {
-    return {
-      category: "partial",
-      badgeLabel: "Partial Delivery",
-      stepIndex: 5,
-    };
+    return { category: "partial", badgeLabel: "Partial Delivery", stepIndex: 5 };
   }
   if (s.includes("return")) {
-    return {
-      category: "returned",
-      badgeLabel: "Returned",
-      stepIndex: 4,
-      isFinalException: "Returned",
-    };
+    return { category: "returned", badgeLabel: "Returned", stepIndex: 4, isFinalException: "Returned" };
   }
   if (s.includes("deliver") && !s.includes("out")) {
-    return {
-      category: "delivered",
-      badgeLabel: "Delivered",
-      stepIndex: 5,
-    };
+    return { category: "delivered", badgeLabel: "Delivered", stepIndex: 5 };
   }
   if (s.includes("out for delivery") || s.includes("out_for_delivery")) {
-    return {
-      category: "in_transit",
-      badgeLabel: "Out for Delivery",
-      stepIndex: 4,
-    };
+    return { category: "in_transit", badgeLabel: "Out for Delivery", stepIndex: 4 };
   }
   if (
     s.includes("transit") ||
@@ -219,37 +172,21 @@ function classifyOrder(rawStatus?: string): {
   ) {
     return {
       category: "in_transit",
-      badgeLabel:
-        s.includes("courier") || s.includes("booked")
-          ? "Courier Assigned"
-          : "In Transit",
+      badgeLabel: s.includes("courier") || s.includes("booked") ? "Courier Assigned" : "In Transit",
       stepIndex: s.includes("courier") || s.includes("booked") ? 2 : 3,
     };
   }
   if (s.includes("process") || s.includes("confirm") || s.includes("pack")) {
-    return {
-      category: "in_transit",
-      badgeLabel: "Processing",
-      stepIndex: 1,
-    };
+    return { category: "in_transit", badgeLabel: "Processing", stepIndex: 1 };
   }
-
-  return {
-    category: "in_transit",
-    badgeLabel: rawStatus || "Order Placed",
-    stepIndex: 0,
-  };
+  return { category: "in_transit", badgeLabel: rawStatus || "Order Placed", stepIndex: 0 };
 }
 
 function formatShortDate(rawDate?: string): string {
   if (!rawDate) return "17 Dec 2026";
   const d = new Date(rawDate);
   if (Number.isNaN(d.getTime())) return String(rawDate);
-  return d.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 function getOrderPrimaryTitle(ord: any): string {
@@ -261,6 +198,14 @@ function getOrderPrimaryTitle(ord: any): string {
     return `${name}${extra}`;
   }
   return ord?.product_name || ord?.notes || "Fashion Order";
+}
+
+function withCacheBust(url: string, versionKey?: string | number): string {
+  if (!url) return url;
+  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
+  const v = versionKey ?? Date.now();
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${encodeURIComponent(String(v))}`;
 }
 
 function FullPageCustomerPortal({
@@ -319,72 +264,13 @@ function FullPageCustomerPortal({
   onSaveProfile,
   onSelectAddressForCheckout,
   onBackToStore,
-}: {
-  currentUser: CustomerProfile | null;
-  orders: any[];
-  loadingOrders: boolean;
-  wishlistCount: number;
-  authMode: "login" | "register";
-  setAuthMode: (mode: "login" | "register") => void;
-  authError: string;
-  setAuthError: (v: string) => void;
-  authMessage: string;
-  authIdentifier: string;
-  setAuthIdentifier: (v: string) => void;
-  authPassword: string;
-  setAuthPassword: (v: string) => void;
-  regName: string;
-  setRegName: (v: string) => void;
-  regEmail: string;
-  setRegEmail: (v: string) => void;
-  regPhone: string;
-  setRegPhone: (v: string) => void;
-  regWhatsapp: string;
-  setRegWhatsapp: (v: string) => void;
-  hasWhatsappAccount: boolean;
-  setHasWhatsappAccount: (v: boolean) => void;
-  regDistrict: string;
-  setRegDistrict: (v: string) => void;
-  regAddress: string;
-  setRegAddress: (v: string) => void;
-  regPassword: string;
-  setRegPassword: (v: string) => void;
-  otpInput: string;
-  setOtpInput: (v: string) => void;
-  otpSent: boolean;
-  otpVerified: boolean;
-  setOtpVerified: (v: boolean) => void;
-  otpStatusMsg: string;
-  otpBusy: boolean;
-  onSendWhatsappOtp: () => void;
-  onVerifyWhatsappOtp: () => void;
-  onRegisterSubmit: (e: React.FormEvent, finalAddress?: string) => void;
-  onLoginSubmit: (e: React.FormEvent) => void;
-  onLogout: () => void;
-  editName: string;
-  setEditName: (v: string) => void;
-  editPhone: string;
-  setEditPhone: (v: string) => void;
-  editAddress: string;
-  setEditAddress: (v: string) => void;
-  editPassword: string;
-  setEditPassword: (v: string) => void;
-  editAvatarUrl: string;
-  uploadingAvatar: boolean;
-  onAvatarUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onSaveProfile: (e: React.FormEvent) => void;
-  onSelectAddressForCheckout: (addr: string) => void;
-  onBackToStore: () => void;
-}) {
+}: any) {
   const [activeTab, setActiveTab] = useState<ProfileWorkspaceTab>("dashboard");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [selectedOrderFilter, setSelectedOrderFilter] = useState<
-    "all" | OrderCategoryKey
-  >("all");
-  const [selectedTrackingOrderId, setSelectedTrackingOrderId] =
-    useState<string>("");
+  const [selectedOrderFilter, setSelectedOrderFilter] = useState<"all" | OrderCategoryKey>("all");
+  const [selectedTrackingOrderId, setSelectedTrackingOrderId] = useState<string>("");
   const [copiedTracking, setCopiedTracking] = useState(false);
 
   const [addresses, setAddresses] = useState<DeliveryAddressItem[]>([]);
@@ -395,27 +281,18 @@ function FullPageCustomerPortal({
   const [addrThana, setAddrThana] = useState("");
   const [addrFull, setAddrFull] = useState("");
   const [addrNotice, setAddrNotice] = useState("");
-
-  const [notifications, setNotifications] = useState<CustomerNotificationItem[]>(
-    []
-  );
+  const [notifications, setNotifications] = useState<CustomerNotificationItem[]>([]);
 
   useEffect(() => {
     if (!currentUser) return;
     setAddrRecipient(currentUser.full_name || "");
     setAddrPhone(currentUser.phone || "");
-
     const addrKey = `ibro_addresses_${currentUser.id}`;
     const notifKey = `ibro_notifications_${currentUser.id}`;
 
     try {
       const localAddr = JSON.parse(localStorage.getItem(addrKey) || "[]");
       if (Array.isArray(localAddr)) setAddresses(localAddr);
-    } catch {
-      // ignore
-    }
-
-    try {
       const localNotif = JSON.parse(localStorage.getItem(notifKey) || "[]");
       if (Array.isArray(localNotif)) setNotifications(localNotif);
     } catch {
@@ -452,15 +329,9 @@ function FullPageCustomerPortal({
   }, [currentUser]);
 
   const stats = useMemo(() => {
-    let delivered = 0;
-    let cancelled = 0;
-    let returned = 0;
-    let inTransit = 0;
-    let partial = 0;
-
+    let delivered = 0, cancelled = 0, returned = 0, inTransit = 0, partial = 0;
     for (const ord of orders) {
-      const raw =
-        ord.order_status || ord.status || ord.courier_status || "Order Placed";
+      const raw = ord.order_status || ord.status || ord.courier_status || "Order Placed";
       const cls = classifyOrder(raw);
       if (cls.category === "delivered") delivered += 1;
       else if (cls.category === "cancelled") cancelled += 1;
@@ -468,13 +339,7 @@ function FullPageCustomerPortal({
       else if (cls.category === "partial") partial += 1;
       else inTransit += 1;
     }
-
     const finalized = delivered + cancelled;
-    const successRate =
-      finalized > 0 ? Math.round((delivered / finalized) * 100) : 0;
-    const cancelRate =
-      finalized > 0 ? Math.round((cancelled / finalized) * 100) : 0;
-
     return {
       total: orders.length,
       delivered,
@@ -483,39 +348,31 @@ function FullPageCustomerPortal({
       inTransit,
       partial,
       finalized,
-      successRate,
-      cancelRate,
+      successRate: finalized > 0 ? Math.round((delivered / finalized) * 100) : 0,
+      cancelRate: finalized > 0 ? Math.round((cancelled / finalized) * 100) : 0,
     };
   }, [orders]);
 
-  const historyOrders = useMemo(() => {
-    return orders.filter((ord) => {
-      const raw =
-        ord.order_status || ord.status || ord.courier_status || "Order Placed";
-      const cat = classifyOrder(raw).category;
-      return (
-        cat === "delivered" || cat === "returned" || cat === "cancelled"
-      );
-    });
-  }, [orders]);
+  const historyOrders = useMemo(
+    () =>
+      orders.filter((ord) => {
+        const cat = classifyOrder(ord.order_status || ord.status || ord.courier_status).category;
+        return cat === "delivered" || cat === "returned" || cat === "cancelled";
+      }),
+    [orders]
+  );
 
   const filteredMyOrders = useMemo(() => {
-    if (selectedOrderFilter === "all" || selectedOrderFilter === "total") {
-      return orders;
-    }
-    return orders.filter((ord) => {
-      const raw =
-        ord.order_status || ord.status || ord.courier_status || "Order Placed";
-      return classifyOrder(raw).category === selectedOrderFilter;
-    });
+    if (selectedOrderFilter === "all" || selectedOrderFilter === "total") return orders;
+    return orders.filter(
+      (ord) => classifyOrder(ord.order_status || ord.status || ord.courier_status).category === selectedOrderFilter
+    );
   }, [orders, selectedOrderFilter]);
 
   const activeTrackedOrder = useMemo(() => {
     if (orders.length === 0) return null;
     if (selectedTrackingOrderId) {
-      const found = orders.find(
-        (o) => String(o.id || o.order_number) === selectedTrackingOrderId
-      );
+      const found = orders.find((o) => String(o.id || o.order_number) === selectedTrackingOrderId);
       if (found) return found;
     }
     return orders[0];
@@ -529,38 +386,23 @@ function FullPageCustomerPortal({
       setAddrNotice("প্রাপকের নাম, ফোন ও ঠিকানা দিন।");
       return;
     }
-
     const item: DeliveryAddressItem = {
-      id:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `addr-${Date.now()}`,
+      id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `addr-${Date.now()}`,
       customer_id: currentUser.id,
       label: addrLabel || "Home",
       recipient_name: addrRecipient.trim(),
       phone: addrPhone.trim(),
       district: addrDistrict || "Dhaka",
-      upazila_thana: addrThana.trim() || "",
+      upazila_thana: addrThana.trim(),
       full_address: addrFull.trim(),
       is_default: addresses.length === 0,
     };
-
     const next = [item, ...addresses];
     setAddresses(next);
-    localStorage.setItem(
-      `ibro_addresses_${currentUser.id}`,
-      JSON.stringify(next)
-    );
-
+    localStorage.setItem(`ibro_addresses_${currentUser.id}`, JSON.stringify(next));
     const supabase = getSupabaseClient();
-    if (supabase) {
-      await supabase.from("customer_addresses").insert(item);
-    }
-
-    const joined = [item.full_address, item.upazila_thana, item.district]
-      .filter(Boolean)
-      .join(", ");
-    onSelectAddressForCheckout(joined);
+    if (supabase) await supabase.from("customer_addresses").insert(item);
+    onSelectAddressForCheckout([item.full_address, item.upazila_thana, item.district].filter(Boolean).join(", "));
     setAddrThana("");
     setAddrFull("");
     setAddrNotice("নতুন ঠিকানা সংরক্ষণ করা হয়েছে।");
@@ -568,175 +410,62 @@ function FullPageCustomerPortal({
 
   const handleSetDefaultAddress = async (target: DeliveryAddressItem) => {
     if (!currentUser) return;
-    const next = addresses.map((a) => ({
-      ...a,
-      is_default: a.id === target.id,
-    }));
+    const next = addresses.map((a) => ({ ...a, is_default: a.id === target.id }));
     setAddresses(next);
-    localStorage.setItem(
-      `ibro_addresses_${currentUser.id}`,
-      JSON.stringify(next)
-    );
-
+    localStorage.setItem(`ibro_addresses_${currentUser.id}`, JSON.stringify(next));
     const supabase = getSupabaseClient();
     if (supabase) {
-      await supabase
-        .from("customer_addresses")
-        .update({ is_default: false })
-        .eq("customer_id", currentUser.id);
-      await supabase
-        .from("customer_addresses")
-        .update({ is_default: true })
-        .eq("id", target.id);
+      await supabase.from("customer_addresses").update({ is_default: false }).eq("customer_id", currentUser.id);
+      await supabase.from("customer_addresses").update({ is_default: true }).eq("id", target.id);
     }
-
-    const joined = [target.full_address, target.upazila_thana, target.district]
-      .filter(Boolean)
-      .join(", ");
-    onSelectAddressForCheckout(joined);
+    onSelectAddressForCheckout([target.full_address, target.upazila_thana, target.district].filter(Boolean).join(", "));
   };
 
   const handleMarkNotifRead = async (id: string) => {
     if (!currentUser) return;
-    const next = notifications.map((n) =>
-      n.id === id ? { ...n, is_read: true } : n
-    );
+    const next = notifications.map((n) => (n.id === id ? { ...n, is_read: true } : n));
     setNotifications(next);
-    localStorage.setItem(
-      `ibro_notifications_${currentUser.id}`,
-      JSON.stringify(next)
-    );
+    localStorage.setItem(`ibro_notifications_${currentUser.id}`, JSON.stringify(next));
     const supabase = getSupabaseClient();
-    if (supabase) {
-      await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("id", id);
-    }
+    if (supabase) await supabase.from("notifications").update({ is_read: true }).eq("id", id);
   };
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const inputStyle: React.CSSProperties = {
-    width: "100%",
-    padding: "11px 14px",
-    borderRadius: "12px",
-    backgroundColor: "#FCF9F7",
-    border: "1px solid #DFD1C7",
-    color: "#26211F",
-    fontSize: "14px",
-    outline: "none",
-    boxSizing: "border-box",
+    width: "100%", padding: "11px 14px", borderRadius: "12px",
+    backgroundColor: "#FCF9F7", border: "1px solid #DFD1C7",
+    color: "#26211F", fontSize: "14px", outline: "none", boxSizing: "border-box",
   };
-
   const labelStyle: React.CSSProperties = {
-    display: "block",
-    fontSize: "12px",
-    fontWeight: 600,
-    color: "#4B413C",
-    marginBottom: "6px",
+    display: "block", fontSize: "12px", fontWeight: 600, color: "#4B413C", marginBottom: "6px",
   };
-
   const cardStyle: React.CSSProperties = {
-    backgroundColor: "#FFFFFF",
-    border: "1px solid #EFE6DF",
-    borderRadius: "20px",
-    padding: "24px",
-    boxShadow: "0 4px 18px rgba(38, 33, 31, 0.04)",
+    backgroundColor: "#FFFFFF", border: "1px solid #EFE6DF",
+    borderRadius: "20px", padding: "24px", boxShadow: "0 4px 18px rgba(38, 33, 31, 0.04)",
   };
-
   const subCardStyle: React.CSSProperties = {
-    backgroundColor: "#FCF9F7",
-    border: "1px solid #EFE6DF",
-    borderRadius: "16px",
-    padding: "16px",
+    backgroundColor: "#FCF9F7", border: "1px solid #EFE6DF", borderRadius: "16px", padding: "16px",
   };
 
   return (
-    <section
-      style={{
-        minHeight: "calc(100vh - 64px)",
-        width: "100%",
-        backgroundColor: "#FCF9F7",
-        color: "#26211F",
-        padding: "28px 16px 56px",
-        boxSizing: "border-box",
-      }}
-    >
+    <section style={{ minHeight: "calc(100vh - 64px)", width: "100%", backgroundColor: "#FCF9F7", color: "#26211F", padding: "28px 16px 56px", boxSizing: "border-box" }}>
       <div style={{ maxWidth: "1120px", margin: "0 auto" }}>
-        {/* Header Bar */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-            borderBottom: "1px solid #EFE6DF",
-            paddingBottom: "16px",
-            marginBottom: "24px",
-          }}
-        >
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px", borderBottom: "1px solid #EFE6DF", paddingBottom: "16px", marginBottom: "24px" }}>
           <div>
-            <p
-              style={{
-                fontSize: "11px",
-                letterSpacing: "0.18em",
-                textTransform: "uppercase",
-                color: "#8A6A62",
-                fontWeight: 600,
-                margin: 0,
-              }}
-            >
+            <p style={{ fontSize: "11px", letterSpacing: "0.18em", textTransform: "uppercase", color: "#8A6A62", fontWeight: 600, margin: 0 }}>
               IBRO FASHION HOUSE · CUSTOMER WORKSPACE
             </p>
-            <h1
-              className="font-serif"
-              style={{
-                fontSize: "26px",
-                fontWeight: 600,
-                color: "#26211F",
-                margin: "4px 0 0 0",
-              }}
-            >
-              {currentUser
-                ? "Customer Profile & Parcel Hub"
-                : "Customer Registration & Account"}
+            <h1 className="font-serif" style={{ fontSize: "26px", fontWeight: 600, color: "#26211F", margin: "4px 0 0 0" }}>
+              {currentUser ? "Customer Profile & Parcel Hub" : "Customer Registration & Account"}
             </h1>
           </div>
-
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <button
-              type="button"
-              onClick={onBackToStore}
-              style={{
-                padding: "9px 16px",
-                borderRadius: "999px",
-                backgroundColor: "#FFFFFF",
-                border: "1px solid #DFD1C7",
-                color: "#26211F",
-                fontSize: "12px",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
+            <button type="button" onClick={onBackToStore} style={{ padding: "9px 16px", borderRadius: "999px", backgroundColor: "#FFFFFF", border: "1px solid #DFD1C7", color: "#26211F", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
               ← Back to Storefront
             </button>
             {currentUser && (
-              <button
-                type="button"
-                onClick={onLogout}
-                style={{
-                  padding: "9px 16px",
-                  borderRadius: "999px",
-                  backgroundColor: "#FBE9E7",
-                  border: "1px solid #E8C5C0",
-                  color: "#9E3B3B",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
+              <button type="button" onClick={onLogout} style={{ padding: "9px 16px", borderRadius: "999px", backgroundColor: "#FBE9E7", border: "1px solid #E8C5C0", color: "#9E3B3B", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
                 Logout
               </button>
             )}
@@ -744,166 +473,31 @@ function FullPageCustomerPortal({
         </div>
 
         {!currentUser ? (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-              gap: "24px",
-              alignItems: "start",
-            }}
-          >
-            {/* Left Info Card */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "24px", alignItems: "start" }}>
             <div style={cardStyle}>
-              <span
-                style={{
-                  display: "inline-block",
-                  padding: "6px 12px",
-                  borderRadius: "999px",
-                  backgroundColor: "#F5EAE7",
-                  border: "1px solid #EBDAD5",
-                  color: "#9E6B6B",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                }}
-              >
+              <span style={{ display: "inline-block", padding: "6px 12px", borderRadius: "999px", backgroundColor: "#F5EAE7", border: "1px solid #EBDAD5", color: "#9E6B6B", fontSize: "12px", fontWeight: 600 }}>
                 ✦ Full-Screen Customer Portal
               </span>
-
-              <h2
-                className="font-serif"
-                style={{
-                  fontSize: "28px",
-                  fontWeight: 600,
-                  color: "#26211F",
-                  lineHeight: 1.3,
-                  margin: "18px 0 12px 0",
-                }}
-              >
+              <h2 className="font-serif" style={{ fontSize: "28px", fontWeight: 600, color: "#26211F", lineHeight: 1.3, margin: "18px 0 12px 0" }}>
                 আপনার অর্ডার, লাইভ পার্সেল ট্র্যাকিং ও ঠিকানা এক জায়গায়
               </h2>
-              <p
-                style={{
-                  fontSize: "14px",
-                  color: "#594E48",
-                  lineHeight: 1.65,
-                  margin: 0,
-                }}
-              >
-                প্রোফাইল তৈরি বা লগইন করলে পুরো স্ক্রিনজুড়ে ড্যাশবোর্ড, ডেলিভারি
-                পারফরম্যান্স, কুরিয়ার ট্র্যাকিং ও অর্ডার হিস্ট্রি দেখতে পারবেন।
+              <p style={{ fontSize: "14px", color: "#594E48", lineHeight: 1.65, margin: 0 }}>
+                প্রোফাইল তৈরি বা লগইন করলে পুরো স্ক্রিনজুড়ে ড্যাশবোর্ড, ডেলিভারি পারফরম্যান্স, কুরিয়ার ট্র্যাকিং ও অর্ডার হিস্ট্রি দেখতে পারবেন।
               </p>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                  marginTop: "22px",
-                }}
-              >
-                <div style={subCardStyle}>
-                  <strong
-                    style={{
-                      display: "block",
-                      color: "#26211F",
-                      fontSize: "14px",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    6 Status Counters
-                  </strong>
-                  <span style={{ color: "#7E7068", fontSize: "12px" }}>
-                    Total, Delivered, Returned &amp; more
-                  </span>
-                </div>
-                <div style={subCardStyle}>
-                  <strong
-                    style={{
-                      display: "block",
-                      color: "#26211F",
-                      fontSize: "14px",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    Live Parcel Track
-                  </strong>
-                  <span style={{ color: "#7E7068", fontSize: "12px" }}>
-                    Steadfast / Pathao ID &amp; steps
-                  </span>
-                </div>
-              </div>
             </div>
 
-            {/* Right Form Card */}
             <div style={cardStyle}>
               {authMessage && (
-                <div
-                  style={{
-                    marginBottom: "16px",
-                    padding: "12px 14px",
-                    borderRadius: "12px",
-                    backgroundColor: "#FDF6E9",
-                    border: "1px solid #EED5A3",
-                    color: "#8A5A14",
-                    fontSize: "13px",
-                    fontWeight: 500,
-                  }}
-                >
+                <div style={{ marginBottom: "16px", padding: "12px 14px", borderRadius: "12px", backgroundColor: "#FDF6E9", border: "1px solid #EED5A3", color: "#8A5A14", fontSize: "13px", fontWeight: 500 }}>
                   {authMessage}
                 </div>
               )}
 
-              {/* Switcher Tabs */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "6px",
-                  padding: "5px",
-                  borderRadius: "999px",
-                  backgroundColor: "#F6EFEA",
-                  border: "1px solid #EFE6DF",
-                  marginBottom: "22px",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthError("");
-                    setAuthMode("register");
-                  }}
-                  style={{
-                    padding: "10px",
-                    borderRadius: "999px",
-                    border: "none",
-                    backgroundColor:
-                      authMode === "register" ? "#9E6B6B" : "transparent",
-                    color: authMode === "register" ? "#FFFFFF" : "#594E48",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", padding: "5px", borderRadius: "999px", backgroundColor: "#F6EFEA", border: "1px solid #EFE6DF", marginBottom: "22px" }}>
+                <button type="button" onClick={() => { setAuthError(""); setAuthMode("register"); }} style={{ padding: "10px", borderRadius: "999px", border: "none", backgroundColor: authMode === "register" ? "#9E6B6B" : "transparent", color: authMode === "register" ? "#FFFFFF" : "#594E48", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}>
                   Create Customer Profile
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthError("");
-                    setAuthMode("login");
-                  }}
-                  style={{
-                    padding: "10px",
-                    borderRadius: "999px",
-                    border: "none",
-                    backgroundColor:
-                      authMode === "login" ? "#9E6B6B" : "transparent",
-                    color: authMode === "login" ? "#FFFFFF" : "#594E48",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
+                <button type="button" onClick={() => { setAuthError(""); setAuthMode("login"); }} style={{ padding: "10px", borderRadius: "999px", border: "none", backgroundColor: authMode === "login" ? "#9E6B6B" : "transparent", color: authMode === "login" ? "#FFFFFF" : "#594E48", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}>
                   Login to Account
                 </button>
               </div>
@@ -913,249 +507,55 @@ function FullPageCustomerPortal({
                   onSubmit={(e) => {
                     const combined = regAddress.trim().includes(regDistrict)
                       ? regAddress.trim()
-                      : `${regAddress.trim()}${
-                          regAddress.trim() ? ", " : ""
-                        }${regDistrict}`;
+                      : `${regAddress.trim()}${regAddress.trim() ? ", " : ""}${regDistrict}`;
                     onRegisterSubmit(e, combined);
                   }}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "15px",
-                  }}
+                  style={{ display: "flex", flexDirection: "column", gap: "15px" }}
                 >
                   <div>
                     <label style={labelStyle}>পূর্ণ নাম *</label>
-                    <input
-                      required
-                      type="text"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      style={inputStyle}
-                    />
+                    <input required type="text" value={regName} onChange={(e) => setRegName(e.target.value)} style={inputStyle} />
                   </div>
-
                   <div>
                     <label style={labelStyle}>মোবাইল নম্বর *</label>
-                    <input
-                      required
-                      type="tel"
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
-                      style={inputStyle}
-                    />
+                    <input required type="tel" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} style={inputStyle} />
                   </div>
 
-                  <div
-                    style={{
-                      padding: "14px",
-                      borderRadius: "16px",
-                      backgroundColor: "#FCF9F7",
-                      border: otpVerified
-                        ? "1px solid #86C7A8"
-                        : "1px solid #E5D8CE",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "10px",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "8px",
-                      }}
-                    >
-                      <label style={{ ...labelStyle, marginBottom: 0 }}>
-                        WhatsApp নম্বর *{" "}
-                        <span style={{ color: "#9E6B6B", fontWeight: 700 }}>
-                          (WhatsApp নম্বর বাধ্যতামূলক)
-                        </span>
-                      </label>
-
-                      {regPhone && regWhatsapp !== regPhone && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRegWhatsapp(regPhone);
-                            setOtpVerified(false);
-                          }}
-                          style={{
-                            padding: "4px 10px",
-                            borderRadius: "999px",
-                            border: "1px solid #DFD1C7",
-                            backgroundColor: "#FFFFFF",
-                            color: "#4B413C",
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                        >
-                          একই নম্বর ব্যবহার করুন
-                        </button>
-                      )}
-                    </div>
-
+                  <div style={{ padding: "14px", borderRadius: "16px", backgroundColor: "#FCF9F7", border: otpVerified ? "1px solid #86C7A8" : "1px solid #E5D8CE", display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <label style={{ ...labelStyle, marginBottom: 0 }}>
+                      WhatsApp নম্বর * <span style={{ color: "#9E6B6B", fontWeight: 700 }}>(WhatsApp নম্বর বাধ্যতামূলক)</span>
+                    </label>
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                      <input
-                        required
-                        type="tel"
-                        value={regWhatsapp}
-                        onChange={(e) => {
-                          setRegWhatsapp(e.target.value);
-                          setOtpVerified(false);
-                        }}
-                        style={{
-                          ...inputStyle,
-                          backgroundColor: "#FFFFFF",
-                          flex: "1 1 190px",
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={otpBusy || otpVerified}
-                        onClick={onSendWhatsappOtp}
-                        style={{
-                          padding: "0 18px",
-                          height: "42px",
-                          borderRadius: "999px",
-                          border: "none",
-                          backgroundColor: otpVerified ? "#2E7D5B" : "#9E6B6B",
-                          color: "#FFFFFF",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          cursor: otpVerified ? "default" : "pointer",
-                        }}
-                      >
-                        {otpVerified
-                          ? "✓ Verified"
-                          : otpBusy
-                          ? "Sending..."
-                          : "Send OTP"}
+                      <input required type="tel" value={regWhatsapp} onChange={(e) => { setRegWhatsapp(e.target.value); setOtpVerified(false); }} style={{ ...inputStyle, backgroundColor: "#FFFFFF", flex: "1 1 190px" }} />
+                      <button type="button" disabled={otpBusy || otpVerified} onClick={onSendWhatsappOtp} style={{ padding: "0 18px", height: "42px", borderRadius: "999px", border: "none", backgroundColor: otpVerified ? "#2E7D5B" : "#9E6B6B", color: "#FFFFFF", fontSize: "12px", fontWeight: 600, cursor: otpVerified ? "default" : "pointer" }}>
+                        {otpVerified ? "✓ Verified" : otpBusy ? "Sending..." : "Send OTP"}
                       </button>
                     </div>
-
-                    <label
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        fontSize: "12px",
-                        color: "#4B413C",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={hasWhatsappAccount}
-                        onChange={(e) => {
-                          setHasWhatsappAccount(e.target.checked);
-                          setAuthError("");
-                        }}
-                      />
+                    <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "#4B413C", cursor: "pointer" }}>
+                      <input type="checkbox" checked={hasWhatsappAccount} onChange={(e) => { setHasWhatsappAccount(e.target.checked); setAuthError(""); }} />
                       <span>এই নম্বরে সক্রিয় WhatsApp অ্যাকাউন্ট রয়েছে</span>
                     </label>
-
                     {otpSent && !otpVerified && (
-                      <div
-                        style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}
-                      >
-                        <input
-                          type="text"
-                          maxLength={6}
-                          value={otpInput}
-                          onChange={(e) =>
-                            setOtpInput(e.target.value.replace(/[^0-9]/g, ""))
-                          }
-                          style={{
-                            ...inputStyle,
-                            backgroundColor: "#FFFFFF",
-                            flex: "1 1 160px",
-                          }}
-                        />
-                        <button
-                          type="button"
-                          disabled={otpBusy}
-                          onClick={onVerifyWhatsappOtp}
-                          style={{
-                            padding: "0 18px",
-                            height: "42px",
-                            borderRadius: "999px",
-                            border: "none",
-                            backgroundColor: "#26211F",
-                            color: "#FFFFFF",
-                            fontSize: "12px",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                        >
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <input type="text" maxLength={6} value={otpInput} onChange={(e) => setOtpInput(e.target.value.replace(/[^0-9]/g, ""))} style={{ ...inputStyle, backgroundColor: "#FFFFFF", flex: "1 1 160px" }} />
+                        <button type="button" disabled={otpBusy} onClick={onVerifyWhatsappOtp} style={{ padding: "0 18px", height: "42px", borderRadius: "999px", border: "none", backgroundColor: "#26211F", color: "#FFFFFF", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
                           {otpBusy ? "Verifying..." : "Verify OTP"}
                         </button>
                       </div>
                     )}
-
-                    {otpStatusMsg && (
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: "12px",
-                          color: otpVerified ? "#2E7D5B" : "#8A5A14",
-                          fontWeight: 600,
-                        }}
-                      >
-                        {otpStatusMsg}
-                      </p>
-                    )}
+                    {otpStatusMsg && <p style={{ margin: 0, fontSize: "12px", color: otpVerified ? "#2E7D5B" : "#8A5A14", fontWeight: 600 }}>{otpStatusMsg}</p>}
                   </div>
 
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(175px, 1fr))",
-                      gap: "14px",
-                    }}
-                  >
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "14px" }}>
                     <div>
                       <label style={labelStyle}>ইমেইল ঠিকানা *</label>
-                      <input
-                        required
-                        type="email"
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        style={inputStyle}
-                      />
+                      <input required type="email" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} style={inputStyle} />
                     </div>
                     <div>
                       <label style={labelStyle}>পাসওয়ার্ড *</label>
                       <div style={{ position: "relative" }}>
-                        <input
-                          required
-                          type={showRegPassword ? "text" : "password"}
-                          value={regPassword}
-                          onChange={(e) => setRegPassword(e.target.value)}
-                          style={{ ...inputStyle, paddingRight: "42px" }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowRegPassword((prev) => !prev)}
-                          style={{
-                            position: "absolute",
-                            right: "10px",
-                            top: "50%",
-                            transform: "translateY(-50%)",
-                            background: "transparent",
-                            border: "none",
-                            color: "#6E6058",
-                            cursor: "pointer",
-                            fontSize: "15px",
-                          }}
-                          title={
-                            showRegPassword ? "Hide Password" : "Show Password"
-                          }
-                        >
+                        <input required type={showRegPassword ? "text" : "password"} value={regPassword} onChange={(e) => setRegPassword(e.target.value)} style={{ ...inputStyle, paddingRight: "42px" }} />
+                        <button type="button" onClick={() => setShowRegPassword((p) => !p)} style={{ position: "absolute", right: "10px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer" }}>
                           {showRegPassword ? "🙈" : "👁️"}
                         </button>
                       </div>
@@ -1163,155 +563,40 @@ function FullPageCustomerPortal({
                   </div>
 
                   <div>
-                    <label style={labelStyle}>
-                      জেলা নির্বাচন করুন (৬৪ জেলা) *
-                    </label>
-                    <select
-                      value={regDistrict}
-                      onChange={(e) => setRegDistrict(e.target.value)}
-                      style={inputStyle}
-                    >
-                      {BANGLADESH_64_DISTRICTS.map((dist) => (
-                        <option key={dist} value={dist}>
-                          {dist}
-                        </option>
-                      ))}
+                    <label style={labelStyle}>জেলা নির্বাচন করুন (৬৪ জেলা) *</label>
+                    <select value={regDistrict} onChange={(e) => setRegDistrict(e.target.value)} style={inputStyle}>
+                      {BANGLADESH_64_DISTRICTS.map((dist) => <option key={dist} value={dist}>{dist}</option>)}
                     </select>
                   </div>
 
                   <div>
-                    <label style={labelStyle}>
-                      বিস্তারিত ডেলিভারি ঠিকানা (থানা/এলাকা)
-                    </label>
-                    <input
-                      type="text"
-                      value={regAddress}
-                      onChange={(e) => setRegAddress(e.target.value)}
-                      style={inputStyle}
-                    />
+                    <label style={labelStyle}>বিস্তারিত ডেলিভারি ঠিকানা (থানা/এলাকা)</label>
+                    <input type="text" value={regAddress} onChange={(e) => setRegAddress(e.target.value)} style={inputStyle} />
                   </div>
 
-                  {authError && (
-                    <p
-                      style={{
-                        fontSize: "13px",
-                        color: "#9E3B3B",
-                        backgroundColor: "#FBE9E7",
-                        border: "1px solid #E8C5C0",
-                        padding: "10px 12px",
-                        borderRadius: "12px",
-                        margin: 0,
-                        fontWeight: 500,
-                      }}
-                    >
-                      {authError}
-                    </p>
-                  )}
+                  {authError && <p style={{ fontSize: "13px", color: "#9E3B3B", backgroundColor: "#FBE9E7", border: "1px solid #E8C5C0", padding: "10px 12px", borderRadius: "12px", margin: 0 }}>{authError}</p>}
 
-                  <button
-                    type="submit"
-                    style={{
-                      width: "100%",
-                      padding: "13px",
-                      borderRadius: "999px",
-                      border: "none",
-                      backgroundColor: "#9E6B6B",
-                      color: "#FFFFFF",
-                      fontSize: "13px",
-                      fontWeight: 600,
-                      letterSpacing: "0.04em",
-                      cursor: "pointer",
-                      marginTop: "4px",
-                    }}
-                  >
+                  <button type="submit" style={{ width: "100%", padding: "13px", borderRadius: "999px", border: "none", backgroundColor: "#9E6B6B", color: "#FFFFFF", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}>
                     Create Profile &amp; Open Dashboard
                   </button>
                 </form>
               ) : (
-                <form
-                  onSubmit={onLoginSubmit}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "16px",
-                  }}
-                >
+                <form onSubmit={onLoginSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                   <div>
-                    <label style={labelStyle}>
-                      Email, Phone বা WhatsApp Number
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={authIdentifier}
-                      onChange={(e) => setAuthIdentifier(e.target.value)}
-                      style={inputStyle}
-                    />
+                    <label style={labelStyle}>Email, Phone বা WhatsApp Number</label>
+                    <input required type="text" value={authIdentifier} onChange={(e) => setAuthIdentifier(e.target.value)} style={inputStyle} />
                   </div>
-
                   <div>
                     <label style={labelStyle}>Password</label>
                     <div style={{ position: "relative" }}>
-                      <input
-                        required
-                        type={showLoginPassword ? "text" : "password"}
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        style={{ ...inputStyle, paddingRight: "42px" }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowLoginPassword((prev) => !prev)}
-                        style={{
-                          position: "absolute",
-                          right: "10px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          background: "transparent",
-                          border: "none",
-                          color: "#6E6058",
-                          cursor: "pointer",
-                          fontSize: "15px",
-                        }}
-                      >
+                      <input required type={showLoginPassword ? "text" : "password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} style={{ ...inputStyle, paddingRight: "42px" }} />
+                      <button type="button" onClick={() => setShowLoginPassword((p) => !p)} style={{ position: "absolute", right: "10px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer" }}>
                         {showLoginPassword ? "🙈" : "👁️"}
                       </button>
                     </div>
                   </div>
-
-                  {authError && (
-                    <p
-                      style={{
-                        fontSize: "13px",
-                        color: "#9E3B3B",
-                        backgroundColor: "#FBE9E7",
-                        border: "1px solid #E8C5C0",
-                        padding: "10px 12px",
-                        borderRadius: "12px",
-                        margin: 0,
-                        fontWeight: 500,
-                      }}
-                    >
-                      {authError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    style={{
-                      width: "100%",
-                      padding: "13px",
-                      borderRadius: "999px",
-                      border: "none",
-                      backgroundColor: "#9E6B6B",
-                      color: "#FFFFFF",
-                      fontSize: "13px",
-                      fontWeight: 600,
-                      letterSpacing: "0.04em",
-                      cursor: "pointer",
-                      marginTop: "4px",
-                    }}
-                  >
+                  {authError && <p style={{ fontSize: "13px", color: "#9E3B3B", backgroundColor: "#FBE9E7", border: "1px solid #E8C5C0", padding: "10px 12px", borderRadius: "12px", margin: 0 }}>{authError}</p>}
+                  <button type="submit" style={{ width: "100%", padding: "13px", borderRadius: "999px", border: "none", backgroundColor: "#9E6B6B", color: "#FFFFFF", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}>
                     Login to Dashboard
                   </button>
                 </form>
@@ -1321,255 +606,49 @@ function FullPageCustomerPortal({
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
             <div style={cardStyle}>
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                }}
-              >
-                <div
-                  style={{ display: "flex", alignItems: "center", gap: "16px" }}
-                >
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "16px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
                   {editAvatarUrl || currentUser.avatar_url ? (
-                    <img
-                      src={editAvatarUrl || currentUser.avatar_url || ""}
-                      alt={currentUser.full_name}
-                      style={{
-                        width: "64px",
-                        height: "64px",
-                        borderRadius: "999px",
-                        objectFit: "cover",
-                        border: "1px solid #DFD1C7",
-                      }}
-                    />
+                    <img src={editAvatarUrl || currentUser.avatar_url || ""} alt={currentUser.full_name} style={{ width: "64px", height: "64px", borderRadius: "999px", objectFit: "cover", border: "1px solid #DFD1C7" }} />
                   ) : (
-                    <div
-                      style={{
-                        width: "64px",
-                        height: "64px",
-                        borderRadius: "999px",
-                        backgroundColor: "#F5EAE7",
-                        color: "#9E6B6B",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: "24px",
-                        fontWeight: 700,
-                      }}
-                    >
+                    <div style={{ width: "64px", height: "64px", borderRadius: "999px", backgroundColor: "#F5EAE7", color: "#9E6B6B", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "24px", fontWeight: 700 }}>
                       {(currentUser.full_name || "I").slice(0, 1).toUpperCase()}
                     </div>
                   )}
-
                   <div>
-                    <h2
-                      className="font-serif"
-                      style={{
-                        margin: 0,
-                        fontSize: "22px",
-                        fontWeight: 600,
-                        color: "#26211F",
-                      }}
-                    >
-                      {currentUser.full_name}
-                    </h2>
-                    <p
-                      style={{
-                        margin: "3px 0 0 0",
-                        fontSize: "13px",
-                        color: "#4B413C",
-                      }}
-                    >
-                      {currentUser.phone}
-                      {currentUser.whatsapp_number
-                        ? ` · WhatsApp: ${currentUser.whatsapp_number}`
-                        : ""}
+                    <h2 className="font-serif" style={{ margin: 0, fontSize: "22px", fontWeight: 600, color: "#26211F" }}>{currentUser.full_name}</h2>
+                    <p style={{ margin: "3px 0 0 0", fontSize: "13px", color: "#4B413C" }}>
+                      {currentUser.phone}{currentUser.whatsapp_number ? ` · WhatsApp: ${currentUser.whatsapp_number}` : ""}
                     </p>
-                    <p
-                      style={{
-                        margin: "2px 0 0 0",
-                        fontSize: "13px",
-                        color: "#7E7068",
-                      }}
-                    >
-                      {currentUser.email}
-                    </p>
-                    <span
-                      style={{
-                        display: "inline-block",
-                        marginTop: "6px",
-                        fontSize: "12px",
-                        color: "#2E7D5B",
-                        fontWeight: 600,
-                      }}
-                    >
-                      ✓ Verified Customer
-                      {currentUser.whatsapp_verified ? " & WhatsApp" : ""}
+                    <p style={{ margin: "2px 0 0 0", fontSize: "13px", color: "#7E7068" }}>{currentUser.email}</p>
+                    <span style={{ display: "inline-block", marginTop: "6px", fontSize: "12px", color: "#2E7D5B", fontWeight: 600 }}>
+                      ✓ Verified Customer{currentUser.whatsapp_verified ? " & WhatsApp" : ""}
                     </span>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsEditingProfile((prev) => !prev)}
-                  style={{
-                    width: "40px",
-                    height: "40px",
-                    borderRadius: "999px",
-                    backgroundColor: "#F6EFEA",
-                    border: "1px solid #E5D8CE",
-                    color: "#26211F",
-                    cursor: "pointer",
-                    fontSize: "16px",
-                  }}
-                  title="Edit Profile"
-                >
+                <button type="button" onClick={() => setIsEditingProfile((p) => !p)} style={{ width: "40px", height: "40px", borderRadius: "999px", backgroundColor: "#F6EFEA", border: "1px solid #E5D8CE", color: "#26211F", cursor: "pointer", fontSize: "16px" }}>
                   ✎
                 </button>
               </div>
 
-              <div
-                style={{
-                  marginTop: "18px",
-                  paddingTop: "14px",
-                  borderTop: "1px solid #EFE6DF",
-                  display: "flex",
-                  flexWrap: "wrap",
-                  justifyContent: "space-between",
-                  gap: "10px",
-                  fontSize: "12px",
-                  color: "#7E7068",
-                }}
-              >
-                <span>
-                  CUSTOMER ID:{" "}
-                  <strong style={{ color: "#26211F" }}>
-                    {currentUser.customer_code ||
-                      `CUS-${String(currentUser.id).slice(-5).toUpperCase()}`}
-                  </strong>
-                </span>
-                <span>
-                  Member since{" "}
-                  <strong style={{ color: "#26211F" }}>
-                    {currentUser.member_since || "2026"}
-                  </strong>
-                </span>
-              </div>
-
               {isEditingProfile && (
-                <form
-                  onSubmit={onSaveProfile}
-                  style={{
-                    marginTop: "18px",
-                    paddingTop: "18px",
-                    borderTop: "1px solid #EFE6DF",
-                    display: "grid",
-                    gridTemplateColumns:
-                      "repeat(auto-fit, minmax(180px, 1fr))",
-                    gap: "12px",
-                  }}
-                >
-                  <div>
-                    <label style={labelStyle}>Full Name</label>
-                    <input
-                      type="text"
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Phone</label>
-                    <input
-                      type="tel"
-                      value={editPhone}
-                      onChange={(e) => setEditPhone(e.target.value)}
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Address</label>
-                    <input
-                      type="text"
-                      value={editAddress}
-                      onChange={(e) => setEditAddress(e.target.value)}
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Password</label>
-                    <input
-                      type="text"
-                      value={editPassword}
-                      onChange={(e) => setEditPassword(e.target.value)}
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div
-                    style={{
-                      gridColumn: "1 / -1",
-                      display: "flex",
-                      flexWrap: "wrap",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "10px",
-                      marginTop: "4px",
-                    }}
-                  >
-                    <label
-                      style={{
-                        padding: "8px 14px",
-                        borderRadius: "999px",
-                        backgroundColor: "#F6EFEA",
-                        border: "1px solid #DFD1C7",
-                        color: "#26211F",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
+                <form onSubmit={onSaveProfile} style={{ marginTop: "18px", paddingTop: "18px", borderTop: "1px solid #EFE6DF", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
+                  <div><label style={labelStyle}>Full Name</label><input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} style={inputStyle} /></div>
+                  <div><label style={labelStyle}>Phone</label><input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} style={inputStyle} /></div>
+                  <div><label style={labelStyle}>Address</label><input type="text" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} style={inputStyle} /></div>
+                  <div><label style={labelStyle}>Password</label><input type="text" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} style={inputStyle} /></div>
+                  <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+                    <label style={{ padding: "8px 14px", borderRadius: "999px", backgroundColor: "#F6EFEA", border: "1px solid #DFD1C7", color: "#26211F", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
                       {uploadingAvatar ? "Uploading..." : "Change Avatar"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={onAvatarUpload}
-                        style={{ display: "none" }}
-                      />
+                      <input type="file" accept="image/*" onChange={onAvatarUpload} style={{ display: "none" }} />
                     </label>
-                    <button
-                      type="submit"
-                      style={{
-                        padding: "9px 20px",
-                        borderRadius: "999px",
-                        border: "none",
-                        backgroundColor: "#9E6B6B",
-                        color: "#FFFFFF",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      Save Profile
-                    </button>
+                    <button type="submit" style={{ padding: "9px 20px", borderRadius: "999px", border: "none", backgroundColor: "#9E6B6B", color: "#FFFFFF", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>Save Profile</button>
                   </div>
                 </form>
               )}
             </div>
 
-            <div
-              style={{
-                backgroundColor: "#F6EFEA",
-                border: "1px solid #EFE6DF",
-                borderRadius: "18px",
-                padding: "8px",
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
-                gap: "6px",
-              }}
-            >
+            <div style={{ backgroundColor: "#F6EFEA", border: "1px solid #EFE6DF", borderRadius: "18px", padding: "8px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "6px" }}>
               {(
                 [
                   { key: "dashboard", label: "Dashboard", icon: "⊞" },
@@ -1577,37 +656,12 @@ function FullPageCustomerPortal({
                   { key: "tracking", label: "Tracking", icon: "🚚" },
                   { key: "history", label: "History", icon: "↺" },
                   { key: "addresses", label: "Addresses", icon: "📍" },
-                  {
-                    key: "alerts",
-                    label:
-                      unreadCount > 0 ? `Alerts (${unreadCount})` : "Alerts",
-                    icon: "🔔",
-                  },
+                  { key: "alerts", label: unreadCount > 0 ? `Alerts (${unreadCount})` : "Alerts", icon: "🔔" },
                 ] as const
               ).map((t) => {
                 const active = activeTab === t.key;
                 return (
-                  <button
-                    type="button"
-                    key={t.key}
-                    onClick={() => setActiveTab(t.key)}
-                    style={{
-                      padding: "10px 8px",
-                      borderRadius: "12px",
-                      border: active
-                        ? "1px solid #DFD1C7"
-                        : "1px solid transparent",
-                      backgroundColor: active ? "#FFFFFF" : "transparent",
-                      color: active ? "#26211F" : "#6E6058",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: "4px",
-                    }}
-                  >
+                  <button type="button" key={t.key} onClick={() => setActiveTab(t.key)} style={{ padding: "10px 8px", borderRadius: "12px", border: active ? "1px solid #DFD1C7" : "1px solid transparent", backgroundColor: active ? "#FFFFFF" : "transparent", color: active ? "#26211F" : "#6E6058", fontSize: "12px", fontWeight: 600, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
                     <span>{t.icon}</span>
                     <span>{t.label}</span>
                   </button>
@@ -1616,593 +670,46 @@ function FullPageCustomerPortal({
             </div>
 
             {activeTab === "dashboard" && (
-              <div
-                style={{
-                  ...cardStyle,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "22px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    gap: "12px",
-                  }}
-                >
-                  <div>
-                    <h3
-                      className="font-serif"
-                      style={{
-                        margin: 0,
-                        fontSize: "22px",
-                        fontWeight: 600,
-                        color: "#26211F",
-                      }}
-                    >
-                      My Dashboard
-                    </h3>
-                    <p
-                      style={{
-                        margin: "4px 0 0 0",
-                        fontSize: "12px",
-                        color: "#7E7068",
-                      }}
-                    >
-                      Your shopping &amp; delivery overview · Saved Items:{" "}
-                      {wishlistCount}
-                    </p>
-                  </div>
-                  <span
-                    style={{
-                      padding: "5px 12px",
-                      borderRadius: "999px",
-                      backgroundColor: "#EBF7F1",
-                      border: "1px solid #BDE5D0",
-                      color: "#2E7D5B",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                    }}
-                  >
-                    Active Account
-                  </span>
-                </div>
-
-                <div>
-                  <h4
-                    style={{
-                      margin: "0 0 12px 0",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      color: "#4B413C",
-                    }}
-                  >
-                    Order Statistics
-                  </h4>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(220px, 1fr))",
-                      gap: "14px",
-                    }}
-                  >
-                    {(
-                      [
-                        {
-                          key: "total",
-                          label: "Total Orders",
-                          value: stats.total,
-                          icon: "🛍️",
-                        },
-                        {
-                          key: "delivered",
-                          label: "Delivered",
-                          value: stats.delivered,
-                          icon: "📦",
-                        },
-                        {
-                          key: "cancelled",
-                          label: "Cancelled",
-                          value: stats.cancelled,
-                          icon: "✕",
-                        },
-                        {
-                          key: "returned",
-                          label: "Returned",
-                          value: stats.returned,
-                          icon: "↩",
-                        },
-                        {
-                          key: "in_transit",
-                          label: "In Transit",
-                          value: stats.inTransit,
-                          icon: "🚚",
-                        },
-                        {
-                          key: "partial",
-                          label: "Partial Delivery",
-                          value: stats.partial,
-                          icon: "◰",
-                        },
-                      ] as const
-                    ).map((card) => (
-                      <button
-                        type="button"
-                        key={card.key}
-                        onClick={() => {
-                          setSelectedOrderFilter(
-                            card.key === "total" ? "all" : card.key
-                          );
-                          setActiveTab("orders");
-                        }}
-                        style={{
-                          ...subCardStyle,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          textAlign: "left",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <div>
-                          <span
-                            style={{
-                              display: "block",
-                              fontSize: "14px",
-                              marginBottom: "8px",
-                            }}
-                          >
-                            {card.icon}
-                          </span>
-                          <span
-                            style={{
-                              fontSize: "13px",
-                              color: "#4B413C",
-                              fontWeight: 500,
-                            }}
-                          >
-                            {card.label}
-                          </span>
-                        </div>
-                        <strong
-                          style={{
-                            fontSize: "22px",
-                            fontWeight: 800,
-                            color: "#26211F",
-                          }}
-                        >
-                          {card.value}
-                        </strong>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    ...subCardStyle,
-                    padding: "20px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "14px",
-                  }}
-                >
-                  <h4
-                    style={{
-                      margin: 0,
-                      fontSize: "14px",
-                      fontWeight: 700,
-                      color: "#26211F",
-                    }}
-                  >
-                    Delivery Performance
-                  </h4>
-
-                  <div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "12px",
-                        marginBottom: "6px",
-                      }}
-                    >
-                      <span style={{ color: "#26211F" }}>
-                        Successful Delivery
-                      </span>
-                      <strong style={{ color: "#26211F" }}>
-                        {stats.successRate}%
-                      </strong>
-                    </div>
-                    <div
-                      style={{
-                        height: "8px",
-                        borderRadius: "999px",
-                        backgroundColor: "#E8DDD5",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${stats.successRate}%`,
-                          height: "100%",
-                          backgroundColor: "#2E7D5B",
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "12px",
-                        marginBottom: "6px",
-                      }}
-                    >
-                      <span style={{ color: "#26211F" }}>Cancelled</span>
-                      <strong style={{ color: "#26211F" }}>
-                        {stats.cancelRate}%
-                      </strong>
-                    </div>
-                    <div
-                      style={{
-                        height: "8px",
-                        borderRadius: "999px",
-                        backgroundColor: "#E8DDD5",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${stats.cancelRate}%`,
-                          height: "100%",
-                          backgroundColor: "#9E6B6B",
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <p style={{ margin: 0, fontSize: "11px", color: "#7E7068" }}>
-                    Calculation: {stats.delivered} delivered and{" "}
-                    {stats.cancelled} cancelled out of {stats.finalized}{" "}
-                    finalized orders. Returned and partial deliveries are
-                    separately classified.
-                  </p>
-                </div>
-
-                <div>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginBottom: "12px",
-                    }}
-                  >
-                    <h4
-                      style={{
-                        margin: 0,
-                        fontSize: "14px",
-                        fontWeight: 700,
-                        color: "#26211F",
-                      }}
-                    >
-                      Recent Parcels
-                    </h4>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("orders")}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "#9E6B6B",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      View All →
+              <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "20px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "14px" }}>
+                  {[
+                    { key: "total", label: "Total Orders", value: stats.total, icon: "🛍️" },
+                    { key: "delivered", label: "Delivered", value: stats.delivered, icon: "📦" },
+                    { key: "cancelled", label: "Cancelled", value: stats.cancelled, icon: "✕" },
+                    { key: "returned", label: "Returned", value: stats.returned, icon: "↩" },
+                    { key: "in_transit", label: "In Transit", value: stats.inTransit, icon: "🚚" },
+                    { key: "partial", label: "Partial Delivery", value: stats.partial, icon: "◰" },
+                  ].map((card) => (
+                    <button type="button" key={card.key} onClick={() => { setSelectedOrderFilter(card.key === "total" ? "all" : (card.key as any)); setActiveTab("orders"); }} style={{ ...subCardStyle, display: "flex", alignItems: "center", justifyContent: "space-between", textAlign: "left", cursor: "pointer" }}>
+                      <div>
+                        <span style={{ display: "block", fontSize: "14px", marginBottom: "8px" }}>{card.icon}</span>
+                        <span style={{ fontSize: "13px", color: "#4B413C", fontWeight: 500 }}>{card.label}</span>
+                      </div>
+                      <strong style={{ fontSize: "22px", fontWeight: 800, color: "#26211F" }}>{card.value}</strong>
                     </button>
-                  </div>
-
-                  {loadingOrders ? (
-                    <p style={{ fontSize: "12px", color: "#7E7068" }}>
-                      Loading recent parcels...
-                    </p>
-                  ) : orders.length === 0 ? (
-                    <div
-                      style={{
-                        ...subCardStyle,
-                        padding: "24px",
-                        textAlign: "center",
-                        fontSize: "12px",
-                        color: "#7E7068",
-                      }}
-                    >
-                      এখনো কোনো অর্ডার নেই। শপ থেকে পছন্দের পণ্য অর্ডার করুন।
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "12px",
-                      }}
-                    >
-                      {orders.slice(0, 3).map((ord) => {
-                        const ordId = String(ord.id || ord.order_number);
-                        const raw =
-                          ord.order_status ||
-                          ord.status ||
-                          ord.courier_status ||
-                          "Order Placed";
-                        const cls = classifyOrder(raw);
-                        return (
-                          <div key={ordId} style={subCardStyle}>
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                              }}
-                            >
-                              <strong
-                                style={{ color: "#26211F", fontSize: "14px" }}
-                              >
-                                {ord.order_number}
-                              </strong>
-                              <span
-                                style={{
-                                  padding: "3px 10px",
-                                  borderRadius: "999px",
-                                  backgroundColor: "#F5EAE7",
-                                  border: "1px solid #EBDAD5",
-                                  color: "#9E6B6B",
-                                  fontSize: "11px",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {cls.badgeLabel}
-                              </span>
-                            </div>
-                            <div
-                              style={{
-                                color: "#4B413C",
-                                fontSize: "14px",
-                                fontWeight: 500,
-                                marginTop: "6px",
-                              }}
-                            >
-                              {getOrderPrimaryTitle(ord)}
-                            </div>
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                marginTop: "8px",
-                                fontSize: "12px",
-                                color: "#7E7068",
-                              }}
-                            >
-                              <span>{formatShortDate(ord.created_at)}</span>
-                              <strong
-                                style={{ color: "#26211F", fontSize: "14px" }}
-                              >
-                                ৳{Number(ord.total || 0).toLocaleString("en-BD")}
-                              </strong>
-                            </div>
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "flex-end",
-                                marginTop: "6px",
-                              }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedTrackingOrderId(ordId);
-                                  setActiveTab("tracking");
-                                }}
-                                style={{
-                                  background: "transparent",
-                                  border: "none",
-                                  color: "#9E6B6B",
-                                  fontSize: "12px",
-                                  fontWeight: 600,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                Track Parcel &gt;
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  ))}
                 </div>
+                <p style={{ margin: 0, fontSize: "12px", color: "#7E7068" }}>Saved Items: {wishlistCount} · Success Rate: {stats.successRate}%</p>
               </div>
             )}
 
             {activeTab === "orders" && (
-              <div
-                style={{
-                  ...cardStyle,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "12px",
-                  }}
-                >
-                  <div>
-                    <h3
-                      className="font-serif"
-                      style={{
-                        margin: 0,
-                        fontSize: "22px",
-                        fontWeight: 600,
-                        color: "#26211F",
-                      }}
-                    >
-                      My Orders
-                    </h3>
-                    <p
-                      style={{
-                        margin: "4px 0 0 0",
-                        fontSize: "12px",
-                        color: "#7E7068",
-                      }}
-                    >
-                      অর্ডার নম্বর, পণ্য, মূল্য, তারিখ ও স্ট্যাটাস তালিকা
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                    {(
-                      [
-                        { key: "all", label: "All" },
-                        { key: "in_transit", label: "In Transit" },
-                        { key: "delivered", label: "Delivered" },
-                        { key: "returned", label: "Returned" },
-                        { key: "cancelled", label: "Cancelled" },
-                        { key: "partial", label: "Partial" },
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        type="button"
-                        key={f.key}
-                        onClick={() => setSelectedOrderFilter(f.key)}
-                        style={{
-                          padding: "6px 12px",
-                          borderRadius: "999px",
-                          border: "none",
-                          backgroundColor:
-                            selectedOrderFilter === f.key
-                              ? "#9E6B6B"
-                              : "#F4ECE7",
-                          color:
-                            selectedOrderFilter === f.key
-                              ? "#FFFFFF"
-                              : "#4B413C",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
+              <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "12px" }}>
                 {filteredMyOrders.length === 0 ? (
-                  <p
-                    style={{
-                      textAlign: "center",
-                      color: "#7E7068",
-                      fontSize: "12px",
-                      padding: "24px 0",
-                    }}
-                  >
-                    এই ফিল্টারে কোনো অর্ডার পাওয়া যায়নি।
-                  </p>
+                  <p style={{ textAlign: "center", color: "#7E7068", fontSize: "12px" }}>কোনো অর্ডার পাওয়া যায়নি।</p>
                 ) : (
-                  filteredMyOrders.map((ord) => {
-                    const ordId = String(ord.id || ord.order_number);
-                    const raw =
-                      ord.order_status ||
-                      ord.status ||
-                      ord.courier_status ||
-                      "Order Placed";
-                    const cls = classifyOrder(raw);
+                  filteredMyOrders.map((ord: any) => {
+                    const cls = classifyOrder(ord.order_status || ord.status || ord.courier_status);
                     return (
-                      <div key={ordId} style={subCardStyle}>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <div>
-                            <strong style={{ color: "#26211F" }}>
-                              {ord.order_number}
-                            </strong>
-                            <span
-                              style={{
-                                marginLeft: "10px",
-                                fontSize: "12px",
-                                color: "#7E7068",
-                              }}
-                            >
-                              {formatShortDate(ord.created_at)}
-                            </span>
-                          </div>
-                          <span
-                            style={{
-                              padding: "3px 10px",
-                              borderRadius: "999px",
-                              backgroundColor: "#F5EAE7",
-                              color: "#9E6B6B",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {cls.badgeLabel}
-                          </span>
+                      <div key={String(ord.id || ord.order_number)} style={subCardStyle}>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}>
+                          <strong>{ord.order_number}</strong>
+                          <span style={{ fontSize: "11px", color: "#9E6B6B", fontWeight: 600 }}>{cls.badgeLabel}</span>
                         </div>
-                        <div
-                          style={{
-                            marginTop: "6px",
-                            color: "#4B413C",
-                            fontSize: "14px",
-                          }}
-                        >
-                          {getOrderPrimaryTitle(ord)}
-                        </div>
-                        <div
-                          style={{
-                            marginTop: "10px",
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <strong style={{ color: "#26211F", fontSize: "14px" }}>
-                            ৳{Number(ord.total || 0).toLocaleString("en-BD")}
-                          </strong>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedTrackingOrderId(ordId);
-                              setActiveTab("tracking");
-                            }}
-                            style={{
-                              background: "transparent",
-                              border: "none",
-                              color: "#9E6B6B",
-                              fontSize: "12px",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                            }}
-                          >
-                            Track Parcel &gt;
-                          </button>
+                        <div style={{ marginTop: "6px", fontSize: "13px" }}>{getOrderPrimaryTitle(ord)}</div>
+                        <div style={{ marginTop: "6px", display: "flex", justifyContent: "space-between", fontSize: "12px" }}>
+                          <span>{formatShortDate(ord.created_at)}</span>
+                          <strong>৳{Number(ord.total || 0).toLocaleString("en-BD")}</strong>
                         </div>
                       </div>
                     );
@@ -2212,674 +719,81 @@ function FullPageCustomerPortal({
             )}
 
             {activeTab === "tracking" && (
-              <div
-                style={{
-                  ...cardStyle,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
-                <div>
-                  <h3
-                    className="font-serif"
-                    style={{
-                      margin: 0,
-                      fontSize: "22px",
-                      fontWeight: 600,
-                      color: "#26211F",
-                    }}
-                  >
-                    Parcel Tracking
-                  </h3>
-                  <p
-                    style={{
-                      margin: "4px 0 0 0",
-                      fontSize: "12px",
-                      color: "#7E7068",
-                    }}
-                  >
-                    Track your parcel from order to delivery.
-                  </p>
-                </div>
-
+              <div style={cardStyle}>
                 {!activeTrackedOrder ? (
-                  <p
-                    style={{
-                      textAlign: "center",
-                      color: "#7E7068",
-                      fontSize: "12px",
-                      padding: "24px 0",
-                    }}
-                  >
-                    ট্র্যাক করার মতো কোনো অর্ডার পাওয়া যায়নি।
-                  </p>
+                  <p style={{ textAlign: "center", color: "#7E7068", fontSize: "12px" }}>ট্র্যাক করার মতো কোনো অর্ডার নেই।</p>
                 ) : (
-                  <>
-                    <select
-                      value={String(
-                        activeTrackedOrder.id || activeTrackedOrder.order_number
-                      )}
-                      onChange={(e) =>
-                        setSelectedTrackingOrderId(e.target.value)
-                      }
-                      style={inputStyle}
-                    >
-                      {orders.map((ord) => {
-                        const keyVal = String(ord.id || ord.order_number);
-                        return (
-                          <option key={keyVal} value={keyVal}>
-                            {ord.order_number} · {getOrderPrimaryTitle(ord)}
-                          </option>
-                        );
-                      })}
-                    </select>
-
-                    <div
-                      style={{
-                        ...subCardStyle,
-                        padding: "20px",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "14px",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: "11px",
-                            letterSpacing: "0.08em",
-                            color: "#7E7068",
-                          }}
-                        >
-                          ORDER NUMBER
-                        </span>
-                        <span
-                          style={{
-                            padding: "3px 10px",
-                            borderRadius: "999px",
-                            backgroundColor: "#F5EAE7",
-                            color: "#9E6B6B",
-                            fontSize: "11px",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {
-                            classifyOrder(
-                              activeTrackedOrder.order_status ||
-                                activeTrackedOrder.status ||
-                                activeTrackedOrder.courier_status
-                            ).badgeLabel
-                          }
-                        </span>
-                      </div>
-
-                      <div>
-                        <div
-                          style={{
-                            fontSize: "18px",
-                            fontWeight: 700,
-                            color: "#26211F",
-                          }}
-                        >
-                          {activeTrackedOrder.order_number}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "14px",
-                            color: "#4B413C",
-                            marginTop: "2px",
-                          }}
-                        >
-                          {getOrderPrimaryTitle(activeTrackedOrder)}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "14px",
-                            fontWeight: 700,
-                            color: "#26211F",
-                            marginTop: "4px",
-                          }}
-                        >
-                          ৳
-                          {Number(activeTrackedOrder.total || 0).toLocaleString(
-                            "en-BD"
-                          )}
-                        </div>
-                      </div>
-
-                      <div
-                        style={{
-                          borderTop: "1px solid #EFE6DF",
-                          paddingTop: "12px",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "10px",
-                        }}
-                      >
-                        <div>
-                          <span
-                            style={{
-                              display: "block",
-                              fontSize: "11px",
-                              color: "#7E7068",
-                            }}
-                          >
-                            COURIER COMPANY
-                          </span>
-                          <strong style={{ fontSize: "14px", color: "#26211F" }}>
-                            {activeTrackedOrder.courier_provider ||
-                              activeTrackedOrder.courier_name ||
-                              "Steadfast"}
-                          </strong>
-                        </div>
-
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <div>
-                            <span
-                              style={{
-                                display: "block",
-                                fontSize: "11px",
-                                color: "#7E7068",
-                              }}
-                            >
-                              TRACKING NUMBER
-                            </span>
-                            <strong
-                              style={{ fontSize: "14px", color: "#26211F" }}
-                            >
-                              {activeTrackedOrder.tracking_code ||
-                                activeTrackedOrder.tracking_id ||
-                                activeTrackedOrder.consignment_id ||
-                                "Pending Assignment"}
-                            </strong>
-                          </div>
-
-                          {(activeTrackedOrder.tracking_code ||
-                            activeTrackedOrder.tracking_id ||
-                            activeTrackedOrder.consignment_id) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const code = String(
-                                  activeTrackedOrder.tracking_code ||
-                                    activeTrackedOrder.tracking_id ||
-                                    activeTrackedOrder.consignment_id
-                                );
-                                navigator.clipboard?.writeText(code);
-                                setCopiedTracking(true);
-                                setTimeout(
-                                  () => setCopiedTracking(false),
-                                  1800
-                                );
-                              }}
-                              style={{
-                                padding: "6px 12px",
-                                borderRadius: "999px",
-                                backgroundColor: "#FFFFFF",
-                                border: "1px solid #DFD1C7",
-                                color: "#26211F",
-                                fontSize: "12px",
-                                cursor: "pointer",
-                              }}
-                            >
-                              {copiedTracking ? "✓ Copied" : "❐ Copy"}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div
-                        style={{
-                          borderTop: "1px solid #EFE6DF",
-                          paddingTop: "12px",
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: "12px",
-                            fontWeight: 700,
-                            color: "#4B413C",
-                            marginBottom: "8px",
-                          }}
-                        >
-                          Delivery Steps
-                        </div>
-                        {(() => {
-                          const cls = classifyOrder(
-                            activeTrackedOrder.order_status ||
-                              activeTrackedOrder.status ||
-                              activeTrackedOrder.courier_status
-                          );
-                          return TRACKING_STEPS.map((step, idx) => {
-                            const done = idx <= cls.stepIndex;
-                            return (
-                              <div
-                                key={step}
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: "10px",
-                                  fontSize: "12px",
-                                  marginBottom: "6px",
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    width: "20px",
-                                    height: "20px",
-                                    borderRadius: "999px",
-                                    backgroundColor: done
-                                      ? "#2E7D5B"
-                                      : "#E8DDD5",
-                                    color: done ? "#FFFFFF" : "#7E7068",
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    fontSize: "10px",
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  {done ? "✓" : idx + 1}
-                                </span>
-                                <span
-                                  style={{
-                                    color: done ? "#26211F" : "#7E7068",
-                                    fontWeight: done ? 600 : 400,
-                                  }}
-                                >
-                                  {step}
-                                </span>
-                              </div>
-                            );
-                          });
-                        })()}
-                      </div>
+                  <div style={{ ...subCardStyle, display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <strong>{activeTrackedOrder.order_number}</strong>
+                      <button type="button" onClick={() => { navigator.clipboard?.writeText(String(activeTrackedOrder.tracking_code || activeTrackedOrder.order_number)); setCopiedTracking(true); setTimeout(() => setCopiedTracking(false), 1800); }} style={{ padding: "5px 12px", borderRadius: "999px", border: "1px solid #DFD1C7", backgroundColor: "#FFF", fontSize: "11px", cursor: "pointer" }}>
+                        {copiedTracking ? "✓ Copied" : "Copy ID"}
+                      </button>
                     </div>
-                  </>
+                    {(() => {
+                      const cls = classifyOrder(activeTrackedOrder.order_status || activeTrackedOrder.status || activeTrackedOrder.courier_status);
+                      return TRACKING_STEPS.map((step, i) => (
+                        <div key={step} style={{ fontSize: "12px", color: i <= cls.stepIndex ? "#26211F" : "#7E7068", fontWeight: i <= cls.stepIndex ? 600 : 400 }}>
+                          {i <= cls.stepIndex ? "✓" : "○"} {step}
+                        </div>
+                      ));
+                    })()}
+                  </div>
                 )}
               </div>
             )}
 
             {activeTab === "history" && (
-              <div
-                style={{
-                  ...cardStyle,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "14px",
-                }}
-              >
-                <div>
-                  <h3
-                    className="font-serif"
-                    style={{
-                      margin: 0,
-                      fontSize: "22px",
-                      fontWeight: 600,
-                      color: "#26211F",
-                    }}
-                  >
-                    Parcel History
-                  </h3>
-                  <p
-                    style={{
-                      margin: "4px 0 0 0",
-                      fontSize: "12px",
-                      color: "#7E7068",
-                    }}
-                  >
-                    Your completed, returned and cancelled orders.
-                  </p>
-                </div>
-
+              <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "10px" }}>
                 {historyOrders.length === 0 ? (
-                  <div
-                    style={{
-                      ...subCardStyle,
-                      padding: "24px",
-                      textAlign: "center",
-                      fontSize: "12px",
-                      color: "#7E7068",
-                    }}
-                  >
-                    এখনো কোনো Delivered, Returned বা Cancelled অর্ডার নেই।
-                  </div>
+                  <p style={{ textAlign: "center", color: "#7E7068", fontSize: "12px" }}>কোনো হিস্ট্রি নেই।</p>
                 ) : (
-                  historyOrders.map((ord) => {
-                    const raw =
-                      ord.order_status ||
-                      ord.status ||
-                      ord.courier_status ||
-                      "Order Placed";
-                    const cls = classifyOrder(raw);
-                    return (
-                      <div
-                        key={String(ord.id || ord.order_number)}
-                        style={subCardStyle}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <strong style={{ color: "#26211F" }}>
-                            {ord.order_number}
-                          </strong>
-                          <span
-                            style={{
-                              padding: "3px 10px",
-                              borderRadius: "999px",
-                              backgroundColor:
-                                cls.category === "delivered"
-                                  ? "#EBF7F1"
-                                  : "#FBE9E7",
-                              color:
-                                cls.category === "delivered"
-                                  ? "#2E7D5B"
-                                  : "#9E3B3B",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {cls.badgeLabel}
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            marginTop: "6px",
-                            color: "#4B413C",
-                            fontSize: "14px",
-                          }}
-                        >
-                          {getOrderPrimaryTitle(ord)}
-                        </div>
-                        <div
-                          style={{
-                            marginTop: "8px",
-                            display: "flex",
-                            justifyContent: "space-between",
-                            fontSize: "12px",
-                            color: "#7E7068",
-                          }}
-                        >
-                          <span>{formatShortDate(ord.created_at)}</span>
-                          <strong style={{ color: "#26211F", fontSize: "14px" }}>
-                            ৳{Number(ord.total || 0).toLocaleString("en-BD")}
-                          </strong>
-                        </div>
-                      </div>
-                    );
-                  })
+                  historyOrders.map((ord: any) => (
+                    <div key={String(ord.id || ord.order_number)} style={subCardStyle}>
+                      <strong>{ord.order_number}</strong> — {getOrderPrimaryTitle(ord)} (৳{Number(ord.total || 0).toLocaleString("en-BD")})
+                    </div>
+                  ))
                 )}
               </div>
             )}
 
             {activeTab === "addresses" && (
-              <div
-                style={{
-                  ...cardStyle,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
-                <div>
-                  <h3
-                    className="font-serif"
-                    style={{
-                      margin: 0,
-                      fontSize: "22px",
-                      fontWeight: 600,
-                      color: "#26211F",
-                    }}
-                  >
-                    Saved Delivery Addresses
-                  </h3>
-                  <p
-                    style={{
-                      margin: "4px 0 0 0",
-                      fontSize: "12px",
-                      color: "#7E7068",
-                    }}
-                  >
-                    ৬৪ জেলা সিলেক্ট করে ঠিকানা যুক্ত করুন ও ডিফল্ট ঠিকানা সেট করুন
-                  </p>
-                </div>
-
-                <form
-                  onSubmit={handleAddAddress}
-                  style={{
-                    ...subCardStyle,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "12px",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(170px, 1fr))",
-                      gap: "10px",
-                    }}
-                  >
-                    <select
-                      value={addrLabel}
-                      onChange={(e) => setAddrLabel(e.target.value)}
-                      style={inputStyle}
-                    >
-                      <option value="Home">Home</option>
-                      <option value="Office">Office</option>
-                      <option value="Other">Other</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={addrRecipient}
-                      onChange={(e) => setAddrRecipient(e.target.value)}
-                      style={inputStyle}
-                    />
-                    <input
-                      type="tel"
-                      value={addrPhone}
-                      onChange={(e) => setAddrPhone(e.target.value)}
-                      style={inputStyle}
-                    />
+              <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "14px" }}>
+                <form onSubmit={handleAddAddress} style={{ ...subCardStyle, display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px" }}>
+                    <select value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} style={inputStyle}><option value="Home">Home</option><option value="Office">Office</option></select>
+                    <input type="text" value={addrRecipient} onChange={(e) => setAddrRecipient(e.target.value)} style={inputStyle} />
+                    <input type="tel" value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} style={inputStyle} />
                   </div>
-
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(180px, 1fr))",
-                      gap: "10px",
-                    }}
-                  >
-                    <select
-                      value={addrDistrict}
-                      onChange={(e) => setAddrDistrict(e.target.value)}
-                      style={inputStyle}
-                    >
-                      {BANGLADESH_64_DISTRICTS.map((dist) => (
-                        <option key={dist} value={dist}>
-                          {dist}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={addrThana}
-                      onChange={(e) => setAddrThana(e.target.value)}
-                      style={inputStyle}
-                    />
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px" }}>
+                    <select value={addrDistrict} onChange={(e) => setAddrDistrict(e.target.value)} style={inputStyle}>{BANGLADESH_64_DISTRICTS.map((d) => <option key={d} value={d}>{d}</option>)}</select>
+                    <input type="text" value={addrThana} onChange={(e) => setAddrThana(e.target.value)} style={inputStyle} />
                   </div>
-
-                  <input
-                    type="text"
-                    value={addrFull}
-                    onChange={(e) => setAddrFull(e.target.value)}
-                    style={inputStyle}
-                  />
-
-                  {addrNotice && (
-                    <p style={{ margin: 0, fontSize: "12px", color: "#2E7D5B" }}>
-                      {addrNotice}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    style={{
-                      alignSelf: "flex-start",
-                      padding: "10px 18px",
-                      borderRadius: "999px",
-                      border: "none",
-                      backgroundColor: "#9E6B6B",
-                      color: "#FFFFFF",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    + Save Address
-                  </button>
+                  <input type="text" value={addrFull} onChange={(e) => setAddrFull(e.target.value)} style={inputStyle} />
+                  {addrNotice && <p style={{ margin: 0, fontSize: "12px", color: "#2E7D5B" }}>{addrNotice}</p>}
+                  <button type="submit" style={{ alignSelf: "flex-start", padding: "9px 18px", borderRadius: "999px", border: "none", backgroundColor: "#9E6B6B", color: "#FFF", fontSize: "12px", cursor: "pointer" }}>+ Save Address</button>
                 </form>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
-                    gap: "12px",
-                  }}
-                >
-                  {addresses.map((addr) => (
-                    <div
-                      key={addr.id}
-                      style={{
-                        ...subCardStyle,
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: "10px",
-                      }}
-                    >
-                      <div style={{ fontSize: "12px" }}>
-                        <strong style={{ color: "#26211F", fontSize: "14px" }}>
-                          {addr.label}
-                        </strong>
-                        {addr.is_default && (
-                          <span
-                            style={{
-                              marginLeft: "8px",
-                              padding: "2px 8px",
-                              borderRadius: "999px",
-                              backgroundColor: "#EBF7F1",
-                              color: "#2E7D5B",
-                              fontSize: "10px",
-                              fontWeight: 600,
-                            }}
-                          >
-                            Default
-                          </span>
-                        )}
-                        <p style={{ margin: "6px 0 2px 0", color: "#4B413C" }}>
-                          {addr.recipient_name} · {addr.phone}
-                        </p>
-                        <p style={{ margin: 0, color: "#7E7068" }}>
-                          {[addr.full_address, addr.upazila_thana, addr.district]
-                            .filter(Boolean)
-                            .join(", ")}
-                        </p>
-                      </div>
-
-                      {!addr.is_default && (
-                        <button
-                          type="button"
-                          onClick={() => handleSetDefaultAddress(addr)}
-                          style={{
-                            padding: "6px 10px",
-                            borderRadius: "999px",
-                            border: "1px solid #DFD1C7",
-                            backgroundColor: "#FFFFFF",
-                            color: "#26211F",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                          }}
-                        >
-                          Set Default
-                        </button>
-                      )}
+                {addresses.map((addr) => (
+                  <div key={addr.id} style={{ ...subCardStyle, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ fontSize: "12px" }}>
+                      <strong>{addr.label}</strong> · {addr.recipient_name} · {addr.phone}
+                      <div style={{ color: "#7E7068" }}>{[addr.full_address, addr.upazila_thana, addr.district].filter(Boolean).join(", ")}</div>
                     </div>
-                  ))}
-                </div>
+                    {!addr.is_default && <button type="button" onClick={() => handleSetDefaultAddress(addr)} style={{ padding: "5px 10px", borderRadius: "999px", border: "1px solid #DFD1C7", backgroundColor: "#FFF", fontSize: "11px", cursor: "pointer" }}>Set Default</button>}
+                  </div>
+                ))}
               </div>
             )}
 
             {activeTab === "alerts" && (
-              <div
-                style={{
-                  ...cardStyle,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px",
-                }}
-              >
-                <h3
-                  className="font-serif"
-                  style={{
-                    margin: 0,
-                    fontSize: "22px",
-                    fontWeight: 600,
-                    color: "#26211F",
-                  }}
-                >
-                  Notifications &amp; Alerts
-                </h3>
+              <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "10px" }}>
                 {notifications.length === 0 ? (
-                  <p style={{ fontSize: "12px", color: "#7E7068" }}>
-                    এখনো কোনো নোটিফিকেশন আসেনি।
-                  </p>
+                  <p style={{ fontSize: "12px", color: "#7E7068" }}>কোনো নোটিফিকেশন নেই।</p>
                 ) : (
                   notifications.map((n) => (
-                    <div
-                      key={n.id}
-                      onClick={() => !n.is_read && handleMarkNotifRead(n.id)}
-                      style={{
-                        padding: "14px",
-                        borderRadius: "14px",
-                        backgroundColor: n.is_read ? "#FCF9F7" : "#F5EAE7",
-                        border: n.is_read
-                          ? "1px solid #EFE6DF"
-                          : "1px solid #E2C5BE",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <strong style={{ color: "#26211F", fontSize: "13px" }}>
-                        {n.title}
-                      </strong>
-                      <p
-                        style={{
-                          margin: "4px 0 0 0",
-                          color: "#594E48",
-                          fontSize: "12px",
-                        }}
-                      >
-                        {n.message}
-                      </p>
+                    <div key={n.id} onClick={() => !n.is_read && handleMarkNotifRead(n.id)} style={{ padding: "12px", borderRadius: "12px", backgroundColor: n.is_read ? "#FCF9F7" : "#F5EAE7", border: "1px solid #EFE6DF", cursor: "pointer" }}>
+                      <strong style={{ fontSize: "13px" }}>{n.title}</strong>
+                      <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#594E48" }}>{n.message}</p>
                     </div>
                   ))
                 )}
@@ -2901,23 +815,13 @@ const DEFAULT_CATEGORIES = [
   { name: "Accessories", filterKey: "All" },
 ];
 
-function withCacheBust(url: string, versionKey?: string | number): string {
-  if (!url) return url;
-  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
-  const v = versionKey ?? Date.now();
-  const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}v=${encodeURIComponent(String(v))}`;
-}
-
 export default function Home() {
-  const [loadingStore, setLoadingStore] = useState<boolean>(true);
+  const [loadingStore, setLoadingStore] = useState(true);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [selectedVariants, setSelectedVariants] = useState<
-    Record<string, { size: string; color: string }>
-  >({});
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, { size: string; color: string }>>({});
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -2929,9 +833,7 @@ export default function Home() {
     media_type: "image",
     media_url: DEFAULT_SETTINGS.heroBannerUrl,
     subtitle: DEFAULT_SETTINGS.heroBadge || "NEW COLLECTION",
-    title: `${DEFAULT_SETTINGS.heroTitleLine1 || "Style That"} ${
-      DEFAULT_SETTINGS.heroTitleItalic || "Feels Like You"
-    }`,
+    title: `${DEFAULT_SETTINGS.heroTitleLine1 || "Style That"} ${DEFAULT_SETTINGS.heroTitleItalic || "Feels Like You"}`,
     description: DEFAULT_SETTINGS.heroDescription,
     button_text: "Shop Now",
     button_link: "#shop",
@@ -2940,10 +842,8 @@ export default function Home() {
 
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
-  const [pendingProductAfterAuth, setPendingProductAfterAuth] =
-    useState<ProductItem | null>(null);
-  const [pendingReviewProductAfterAuth, setPendingReviewProductAfterAuth] =
-    useState<ProductItem | null>(null);
+  const [pendingProductAfterAuth, setPendingProductAfterAuth] = useState<ProductItem | null>(null);
+  const [pendingReviewProductAfterAuth, setPendingReviewProductAfterAuth] = useState<ProductItem | null>(null);
   const [openCheckoutAfterAuth, setOpenCheckoutAfterAuth] = useState(false);
 
   const [authIdentifier, setAuthIdentifier] = useState("");
@@ -2976,8 +876,7 @@ export default function Home() {
   const [authError, setAuthError] = useState("");
 
   const [reviews, setReviews] = useState<ProductReview[]>([]);
-  const [reviewModalProduct, setReviewModalProduct] =
-    useState<ProductItem | null>(null);
+  const [reviewModalProduct, setReviewModalProduct] = useState<ProductItem | null>(null);
   const [ratingInput, setRatingInput] = useState<number>(5);
   const [commentInput, setCommentInput] = useState<string>("");
   const [reviewMessage, setReviewMessage] = useState<string>("");
@@ -2985,20 +884,12 @@ export default function Home() {
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
-  const [deliveryZone, setDeliveryZone] = useState<"inside" | "outside">(
-    "inside"
-  );
-  const [paymentMethod, setPaymentMethod] = useState<
-    "bKash" | "Nagad" | "Rocket"
-  >("bKash");
+  const [deliveryZone, setDeliveryZone] = useState<"inside" | "outside">("inside");
+  const [paymentMethod, setPaymentMethod] = useState<"bKash" | "Nagad" | "Rocket">("bKash");
   const [senderNumber, setSenderNumber] = useState("");
   const [transactionId, setTransactionId] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [orderSuccess, setOrderSuccess] = useState<{
-    orderNumber: string;
-    total: number;
-    advance: number;
-  } | null>(null);
+  const [orderSuccess, setOrderSuccess] = useState<{ orderNumber: string; total: number; advance: number } | null>(null);
   const [orderError, setOrderError] = useState("");
 
   const syncProfileForm = (user: CustomerProfile) => {
@@ -3022,59 +913,42 @@ export default function Home() {
   }) => {
     setAuthError("");
     setAuthMode("register");
-    setAuthMessage(
-      options?.message ||
-        "অর্ডার বা রেটিং দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।"
-    );
+    setAuthMessage(options?.message || "অর্ডার বা রেটিং দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।");
     setPendingProductAfterAuth(options?.productForBag || null);
     setPendingReviewProductAfterAuth(options?.productForReview || null);
     setOpenCheckoutAfterAuth(Boolean(options?.openBag));
     setFullPageProfileOpen(true);
   };
 
-  const completePendingRedirectAfterAuth = (user: CustomerProfile) => {
+  const completePendingRedirectAfterAuth = async (user: CustomerProfile) => {
     const productToAdd = pendingProductAfterAuth;
     const productToReview = pendingReviewProductAfterAuth;
     const shouldOpenBag = openCheckoutAfterAuth;
-
     setPendingProductAfterAuth(null);
     setPendingReviewProductAfterAuth(null);
     setOpenCheckoutAfterAuth(false);
 
     if (productToAdd && productToAdd.stock > 0 && productToAdd.active) {
+      const perms = await checkCustomerPermissions(user.id, user.email, user.phone);
+      if (!perms.canOrder) {
+        setFullPageProfileOpen(true);
+        setAuthError("আপনার অ্যাকাউন্ট থেকে বর্তমানে অর্ডার করার অনুমতি বন্ধ রাখা হয়েছে।");
+        return;
+      }
       setFullPageProfileOpen(false);
       const sel = selectedVariants[productToAdd.id] || {
         size: productToAdd.sizes?.[0] || "M",
         color: productToAdd.colors?.[0] || "Default",
       };
       setCart((prev) => {
-        const idx = prev.findIndex(
-          (item) =>
-            item.productId === productToAdd.id &&
-            item.size === sel.size &&
-            item.color === sel.color
-        );
+        const idx = prev.findIndex((i) => i.productId === productToAdd.id && i.size === sel.size && i.color === sel.color);
         if (idx > -1) {
           const updated = [...prev];
           updated[idx].quantity += 1;
           return updated;
         }
-        return [
-          ...prev,
-          {
-            productId: productToAdd.id,
-            name: productToAdd.name,
-            sku: productToAdd.sku,
-            size: sel.size,
-            color: sel.color,
-            quantity: 1,
-            price: productToAdd.price,
-          },
-        ];
+        return [...prev, { productId: productToAdd.id, name: productToAdd.name, sku: productToAdd.sku, size: sel.size, color: sel.color, quantity: 1, price: productToAdd.price }];
       });
-      setCustomerName(user.full_name || "");
-      setPhone(user.phone || "");
-      if (user.address) setAddress(user.address);
       setOrderSuccess(null);
       setCheckoutOpen(true);
       return;
@@ -3082,14 +956,17 @@ export default function Home() {
 
     if (shouldOpenBag) {
       setFullPageProfileOpen(false);
-      setCustomerName(user.full_name || "");
-      setPhone(user.phone || "");
-      if (user.address) setAddress(user.address);
       setCheckoutOpen(true);
       return;
     }
 
     if (productToReview) {
+      const perms = await checkCustomerPermissions(user.id, user.email, user.phone);
+      if (!perms.canReview) {
+        setFullPageProfileOpen(true);
+        setAuthError("আপনার অ্যাকাউন্ট থেকে রিভিউ বা রেটিং দেওয়ার অনুমতি বন্ধ রাখা হয়েছে।");
+        return;
+      }
       setFullPageProfileOpen(false);
       setReviewMessage("");
       setReviewModalProduct(productToReview);
@@ -3101,23 +978,16 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-
     async function loadStoreData() {
       const nowStamp = Date.now();
       let cachedSession: CustomerProfile | null = null;
-
       try {
         const localWishlist = localStorage.getItem("ibro_wishlist");
-        if (localWishlist && active) {
-          setWishlist(JSON.parse(localWishlist));
-        }
-
+        if (localWishlist && active) setWishlist(JSON.parse(localWishlist));
         const localSession = localStorage.getItem("ibro_active_customer");
         if (localSession) {
           cachedSession = JSON.parse(localSession) as CustomerProfile;
-          if (active && cachedSession) {
-            syncProfileForm(cachedSession);
-          }
+          if (active && cachedSession) syncProfileForm(cachedSession);
         }
       } catch {
         // ignore
@@ -3125,133 +995,71 @@ export default function Home() {
 
       try {
         const [sRes, pRes] = await Promise.all([
-          fetch(`/api/settings?t=${nowStamp}`, { cache: "no-store" }).catch(
-            () => null
-          ),
-          fetch(`/api/products?t=${nowStamp}`, { cache: "no-store" }).catch(
-            () => null
-          ),
+          fetch(`/api/settings?t=${nowStamp}`, { cache: "no-store" }).catch(() => null),
+          fetch(`/api/products?t=${nowStamp}`, { cache: "no-store" }).catch(() => null),
         ]);
 
         let mergedSettings: StoreSettings = { ...DEFAULT_SETTINGS };
         if (sRes && sRes.ok) {
           const sData = await sRes.json();
-          if (sData.settings) {
-            mergedSettings = { ...mergedSettings, ...sData.settings };
-          }
-        } else {
-          const localSettings = localStorage.getItem("ibro_store_settings");
-          if (localSettings) {
-            mergedSettings = { ...mergedSettings, ...JSON.parse(localSettings) };
-          }
+          if (sData.settings) mergedSettings = { ...mergedSettings, ...sData.settings };
         }
-
         if (active) {
           setSettings(mergedSettings);
           setDataVersion(nowStamp);
-          localStorage.setItem(
-            "ibro_store_settings",
-            JSON.stringify(mergedSettings)
-          );
         }
 
         let publishedProducts: ProductItem[] = [];
         if (pRes && pRes.ok) {
           const pData = await pRes.json();
           if (pData.configured && Array.isArray(pData.products)) {
-            publishedProducts = pData.products.filter(
-              (item: ProductItem) => Boolean(item.active)
-            );
-            localStorage.setItem(
-              "ibro_published_products",
-              JSON.stringify(publishedProducts)
-            );
-          } else {
-            const savedAdminProducts = localStorage.getItem(
-              "ibro_store_products"
-            );
-            if (savedAdminProducts) {
-              const parsed = JSON.parse(savedAdminProducts) as ProductItem[];
-              publishedProducts = parsed.filter((item) => Boolean(item.active));
-            }
-          }
-        } else {
-          const cachedPublished = localStorage.getItem(
-            "ibro_published_products"
-          );
-          if (cachedPublished) {
-            publishedProducts = JSON.parse(cachedPublished);
+            publishedProducts = pData.products.filter((item: ProductItem) => Boolean(item.active));
           }
         }
-
-        if (active) {
-          setProducts(publishedProducts);
-        }
+        if (active) setProducts(publishedProducts);
 
         const supabase = getSupabaseClient();
         if (supabase) {
           const { data: reviewRows, error: revErr } = await supabase
             .from("product_reviews")
-            .select(
-              "id, product_id, customer_id, rating, comment, created_at, customer_profiles(full_name, email, phone)"
-            )
+            .select("id, product_id, customer_id, rating, comment, created_at, customer_profiles(full_name, email, phone)")
             .order("created_at", { ascending: false });
 
           if (!revErr && Array.isArray(reviewRows) && active) {
-            const mapped: ProductReview[] = reviewRows.map((r: any) => ({
-              id: r.id,
-              product_id: r.product_id,
-              customer_id: r.customer_id,
-              customer_name: r.customer_profiles?.full_name || "Customer",
-              customer_email: r.customer_profiles?.email || "",
-              customer_phone: r.customer_profiles?.phone || "",
-              rating: r.rating,
-              comment: r.comment || "",
-              created_at: r.created_at,
-            }));
-            setReviews(mapped);
-            localStorage.setItem("ibro_product_reviews", JSON.stringify(mapped));
+            setReviews(
+              reviewRows.map((r: any) => ({
+                id: r.id,
+                product_id: r.product_id,
+                customer_id: r.customer_id,
+                customer_name: r.customer_profiles?.full_name || "Customer",
+                customer_email: r.customer_profiles?.email || "",
+                customer_phone: r.customer_profiles?.phone || "",
+                rating: r.rating,
+                comment: r.comment || "",
+                created_at: r.created_at,
+              }))
+            );
           }
 
           if (cachedSession?.id || cachedSession?.email) {
-            let query = supabase.from("customer_profiles").select("*");
-            if (cachedSession.id) {
-              query = query.eq("id", cachedSession.id);
-            } else if (cachedSession.email) {
-              query = query.eq("email", cachedSession.email.toLowerCase());
-            }
-            const { data: freshProfile } = await query.maybeSingle();
+            const { data: freshProfile } = await supabase
+              .from("customer_profiles")
+              .select("*")
+              .eq(cachedSession.id ? "id" : "email", cachedSession.id || cachedSession.email.toLowerCase())
+              .maybeSingle();
             if (freshProfile && active) {
-              const mergedUser: CustomerProfile = {
-                ...cachedSession,
-                ...(freshProfile as CustomerProfile),
-              };
+              const mergedUser: CustomerProfile = { ...cachedSession, ...(freshProfile as CustomerProfile) };
               syncProfileForm(mergedUser);
-              localStorage.setItem(
-                "ibro_active_customer",
-                JSON.stringify(mergedUser)
-              );
+              localStorage.setItem("ibro_active_customer", JSON.stringify(mergedUser));
             }
           }
-        } else {
-          const localReviews = localStorage.getItem("ibro_product_reviews");
-          if (localReviews && active) {
-            setReviews(JSON.parse(localReviews));
-          }
         }
-      } catch {
-        // ignore
       } finally {
-        if (active) {
-          setLoadingStore(false);
-        }
+        if (active) setLoadingStore(false);
       }
     }
-
     loadStoreData();
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -3262,51 +1070,20 @@ export default function Home() {
       }
       setLoadingOrders(true);
       try {
-        const normalizeOrderRow = (o: any) => ({
-          ...o,
-          order_status:
-            o.order_status || o.status || o.courier_status || "Order Placed",
-          tracking_code:
-            o.tracking_code || o.tracking_id || o.consignment_id || "",
-        });
-
-        const res = await fetch(`/api/orders?t=${Date.now()}`, {
-          cache: "no-store",
-        });
+        const res = await fetch(`/api/orders?t=${Date.now()}`, { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.orders)) {
-            const matchedRemote = data.orders
-              .filter(
+            setCustomerOrders(
+              data.orders.filter(
                 (o: any) =>
                   o.phone === currentUser.phone ||
-                  (o.customer_email &&
-                    o.customer_email.toLowerCase() ===
-                      currentUser.email.toLowerCase()) ||
+                  (o.customer_email && o.customer_email.toLowerCase() === currentUser.email.toLowerCase()) ||
                   (o.customer_id && o.customer_id === currentUser.id)
               )
-              .map(normalizeOrderRow);
-            setCustomerOrders(matchedRemote);
-            return;
+            );
           }
         }
-
-        const localOrders: OrderRecord[] = JSON.parse(
-          localStorage.getItem("ibro_store_orders") || "[]"
-        );
-        const matchedLocal = localOrders
-          .filter(
-            (o: any) =>
-              o.phone === currentUser.phone ||
-              (o.customer_email &&
-                o.customer_email.toLowerCase() ===
-                  currentUser.email.toLowerCase()) ||
-              (o.customer_id && o.customer_id === currentUser.id)
-          )
-          .map(normalizeOrderRow);
-        setCustomerOrders(matchedLocal);
-      } catch {
-        // ignore
       } finally {
         setLoadingOrders(false);
       }
@@ -3316,19 +1093,13 @@ export default function Home() {
 
   useEffect(() => {
     const sAny = settings as any;
-    const isHeroVideo =
-      sAny.heroMediaType === "video" ||
-      /\.(mp4|webm|ogg)(\?|$)/i.test(settings.heroBannerUrl || "");
-
+    const isHeroVideo = sAny.heroMediaType === "video" || /\.(mp4|webm|ogg)(\?|$)/i.test(settings.heroBannerUrl || "");
     setHeroBanner((prev) => ({
       ...prev,
       media_type: isHeroVideo ? "video" : "image",
       media_url: settings.heroBannerUrl || prev.media_url,
       subtitle: settings.heroBadge || prev.subtitle,
-      title:
-        `${settings.heroTitleLine1 || ""} ${
-          settings.heroTitleItalic || ""
-        }`.trim() || prev.title,
+      title: `${settings.heroTitleLine1 || ""} ${settings.heroTitleItalic || ""}`.trim() || prev.title,
       description: settings.heroDescription || prev.description,
       is_active: sAny.showHeroBanner !== false,
     }));
@@ -3337,110 +1108,76 @@ export default function Home() {
   const activeProducts = products.filter((p) => Boolean(p.active));
   const shown = activeProducts.filter(
     (p) =>
-      (filter === "All" ||
-        p.gender === filter ||
-        p.category.toLowerCase().includes(filter.toLowerCase())) &&
-      (p.name.toLowerCase().includes(search.toLowerCase()) ||
-        p.category.toLowerCase().includes(search.toLowerCase()) ||
-        p.sku.toLowerCase().includes(search.toLowerCase()))
+      (filter === "All" || p.gender === filter || p.category.toLowerCase().includes(filter.toLowerCase())) &&
+      (p.name.toLowerCase().includes(search.toLowerCase()) || p.category.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase()))
   );
 
-  const getProductSelection = (p: ProductItem) => {
-    return (
-      selectedVariants[p.id] || {
-        size: p.sizes?.[0] || "M",
-        color: p.colors?.[0] || "Default",
-      }
-    );
-  };
+  const getProductSelection = (p: ProductItem) =>
+    selectedVariants[p.id] || { size: p.sizes?.[0] || "M", color: p.colors?.[0] || "Default" };
 
   const toggleWishlist = (productId: string) => {
     setWishlist((prev) => {
-      const next = prev.includes(productId)
-        ? prev.filter((id) => id !== productId)
-        : [...prev, productId];
+      const next = prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId];
       localStorage.setItem("ibro_wishlist", JSON.stringify(next));
       return next;
     });
   };
 
-  const getProductRatingStats = useMemo(() => {
-    return (productId: string) => {
+  const getProductRatingStats = useMemo(
+    () => (productId: string) => {
       const pReviews = reviews.filter((r) => r.product_id === productId);
       if (pReviews.length === 0) return { avg: 0, count: 0, list: [] };
-      const sum = pReviews.reduce(
-        (acc, item) => acc + Number(item.rating || 5),
-        0
-      );
-      return {
-        avg: Number((sum / pReviews.length).toFixed(1)),
-        count: pReviews.length,
-        list: pReviews,
-      };
-    };
-  }, [reviews]);
+      const sum = pReviews.reduce((acc, item) => acc + Number(item.rating || 5), 0);
+      return { avg: Number((sum / pReviews.length).toFixed(1)), count: pReviews.length, list: pReviews };
+    },
+    [reviews]
+  );
 
-  const addToBag = (p: ProductItem) => {
+  const addToBag = async (p: ProductItem) => {
     if (!p.active || p.stock <= 0) return;
-
     if (!currentUser) {
-      redirectToCreateProfile({
-        message:
-          "অর্ডার করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
-        productForBag: p,
-      });
+      redirectToCreateProfile({ message: "অর্ডার করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।", productForBag: p });
       return;
     }
-
+    const perms = await checkCustomerPermissions(currentUser.id, currentUser.email, currentUser.phone);
+    if (!perms.canOrder) {
+      setOrderError("আপনার অ্যাকাউন্ট থেকে বর্তমানে অর্ডার করার অনুমতি বন্ধ রাখা হয়েছে।");
+      setCheckoutOpen(true);
+      return;
+    }
     const sel = getProductSelection(p);
     setCart((prev) => {
-      const idx = prev.findIndex(
-        (item) =>
-          item.productId === p.id &&
-          item.size === sel.size &&
-          item.color === sel.color
-      );
+      const idx = prev.findIndex((item) => item.productId === p.id && item.size === sel.size && item.color === sel.color);
       if (idx > -1) {
         const updated = [...prev];
         updated[idx].quantity += 1;
         return updated;
       }
-      return [
-        ...prev,
-        {
-          productId: p.id,
-          name: p.name,
-          sku: p.sku,
-          size: sel.size,
-          color: sel.color,
-          quantity: 1,
-          price: p.price,
-        },
-      ];
+      return [...prev, { productId: p.id, name: p.name, sku: p.sku, size: sel.size, color: sel.color, quantity: 1, price: p.price }];
     });
-    setCheckoutOpen(true);
+    setOrderError("");
     setOrderSuccess(null);
+    setCheckoutOpen(true);
   };
 
   const handleOpenBag = () => {
     if (!currentUser) {
-      redirectToCreateProfile({
-        message:
-          "অর্ডার বা ব্যাগ চেকআউট করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
-        openBag: true,
-      });
+      redirectToCreateProfile({ message: "অর্ডার বা ব্যাগ চেকআউট করার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।", openBag: true });
       return;
     }
+    setOrderError("");
     setCheckoutOpen(true);
   };
 
-  const handleOpenReviewModal = (p: ProductItem) => {
+  const handleOpenReviewModal = async (p: ProductItem) => {
     if (!currentUser) {
-      redirectToCreateProfile({
-        message:
-          "রেটিং বা রিভিউ দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।",
-        productForReview: p,
-      });
+      redirectToCreateProfile({ message: "রেটিং বা রিভিউ দেওয়ার আগে অনুগ্রহ করে আপনার কাস্টমার প্রোফাইল তৈরি করুন।", productForReview: p });
+      return;
+    }
+    const perms = await checkCustomerPermissions(currentUser.id, currentUser.email, currentUser.phone);
+    if (!perms.canReview) {
+      setAuthError("আপনার অ্যাকাউন্ট থেকে রিভিউ বা রেটিং দেওয়ার অনুমতি বন্ধ রাখা হয়েছে।");
+      setFullPageProfileOpen(true);
       return;
     }
     setReviewMessage("");
@@ -3457,92 +1194,50 @@ export default function Home() {
   };
 
   const saveCustomerToStore = async (profile: CustomerProfile) => {
-    const normalizedProfile: CustomerProfile = {
-      ...profile,
-      customer_code:
-        profile.customer_code ||
-        `CUS-${String(profile.id).slice(-5).toUpperCase()}`,
-      member_since: profile.member_since || "2026",
-      address: profile.address || "",
-      role: profile.role || "customer",
-    };
-
     const supabase = getSupabaseClient();
     if (supabase) {
       const { error } = await supabase.from("customer_profiles").upsert(
         {
-          id: normalizedProfile.id,
-          full_name: normalizedProfile.full_name,
-          email: normalizedProfile.email,
-          phone: normalizedProfile.phone,
-          address: normalizedProfile.address || "",
-          role: normalizedProfile.role || "customer",
-          password_text: normalizedProfile.password_text,
-          avatar_url: normalizedProfile.avatar_url || null,
+          id: profile.id,
+          full_name: profile.full_name,
+          email: profile.email,
+          phone: profile.phone,
+          address: profile.address || "",
+          role: profile.role || "customer",
+          password_text: profile.password_text,
+          avatar_url: profile.avatar_url || null,
         },
         { onConflict: "email" }
       );
-      if (error) {
-        throw new Error(error.message);
-      }
+      if (error) throw new Error(error.message);
     }
-
-    const existing: CustomerProfile[] = JSON.parse(
-      localStorage.getItem("ibro_customers") || "[]"
-    );
-    const idx = existing.findIndex(
-      (c) =>
-        c.id === normalizedProfile.id ||
-        (normalizedProfile.email &&
-          c.email.toLowerCase() === normalizedProfile.email.toLowerCase()) ||
-        c.phone === normalizedProfile.phone
-    );
-    if (idx > -1) {
-      existing[idx] = { ...existing[idx], ...normalizedProfile };
-    } else {
-      existing.unshift(normalizedProfile);
-    }
-    localStorage.setItem("ibro_customers", JSON.stringify(existing));
-    localStorage.setItem(
-      "ibro_active_customer",
-      JSON.stringify(normalizedProfile)
-    );
+    localStorage.setItem("ibro_active_customer", JSON.stringify(profile));
   };
 
   const handleSendWhatsappOtp = async () => {
     setAuthError("");
     setOtpStatusMsg("");
-
     if (!hasWhatsappAccount) {
-      setAuthError(
-        "এই নম্বরে WhatsApp অ্যাকাউন্ট না থাকলে সিস্টেমে গ্রহণ করা হবে না। সক্রিয় WhatsApp নম্বর দিন।"
-      );
+      setAuthError("এই নম্বরে WhatsApp অ্যাকাউন্ট না থাকলে সিস্টেমে গ্রহণ করা হবে না।");
       return;
     }
-
-    const targetWa = regWhatsapp.trim();
-    if (!targetWa) {
+    if (!regWhatsapp.trim()) {
       setAuthError("প্রথমে বাধ্যতামূলক WhatsApp নম্বর লিখুন।");
       return;
     }
-
     setOtpBusy(true);
     try {
       const res = await fetch("/api/whatsapp-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "send", whatsapp_number: targetWa }),
+        body: JSON.stringify({ action: "send", whatsapp_number: regWhatsapp.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "WhatsApp OTP পাঠানো যায়নি।");
-      }
+      if (!res.ok) throw new Error(data.error || "WhatsApp OTP পাঠানো যায়নি।");
       setOtpToken(data.otpToken || "");
       setOtpSent(true);
       setOtpVerified(false);
-      setOtpStatusMsg(
-        "আপনার WhatsApp নম্বরে OTP পাঠানো হয়েছে। WhatsApp চেক করে ৬ ডিজিটের কোডটি লিখুন।"
-      );
+      setOtpStatusMsg("আপনার WhatsApp নম্বরে OTP পাঠানো হয়েছে।");
     } catch (err: any) {
       setAuthError(err?.message || "OTP পাঠাতে সমস্যা হয়েছে।");
     } finally {
@@ -3553,36 +1248,19 @@ export default function Home() {
   const handleVerifyWhatsappOtp = async () => {
     setAuthError("");
     setOtpStatusMsg("");
-
-    if (!hasWhatsappAccount) {
-      setAuthError(
-        "WhatsApp অ্যাকাউন্ট ছাড়া এই নম্বরটি ভেরিফাই বা গ্রহণ করা যাবে না।"
-      );
-      return;
-    }
-
-    const targetWa = regWhatsapp.trim();
-    if (!otpInput.trim()) {
+    if (!hasWhatsappAccount || !otpInput.trim()) {
       setAuthError("WhatsApp-এ আসা ৬ ডিজিটের OTP লিখুন।");
       return;
     }
-
     setOtpBusy(true);
     try {
       const res = await fetch("/api/whatsapp-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "verify",
-          whatsapp_number: targetWa,
-          otp_code: otpInput.trim(),
-          otp_token: otpToken,
-        }),
+        body: JSON.stringify({ action: "verify", whatsapp_number: regWhatsapp.trim(), otp_code: otpInput.trim(), otp_token: otpToken }),
       });
       const data = await res.json();
-      if (!res.ok || !data.verified) {
-        throw new Error(data.error || "OTP ভেরিফাই করা যায়নি।");
-      }
+      if (!res.ok || !data.verified) throw new Error(data.error || "OTP ভেরিফাই করা যায়নি।");
       setOtpVerified(true);
       setOtpStatusMsg("✓ WhatsApp নম্বর সফলভাবে ভেরিফাই হয়েছে!");
     } catch (err: any) {
@@ -3592,79 +1270,43 @@ export default function Home() {
     }
   };
 
-  const handleCustomerRegister = async (
-    e: React.FormEvent,
-    finalAddressOverride?: string
-  ) => {
+  const handleCustomerRegister = async (e: React.FormEvent, finalAddressOverride?: string) => {
     e.preventDefault();
     setAuthError("");
-    setAuthMessage("");
-
-    if (
-      !regName.trim() ||
-      !regEmail.trim() ||
-      !regPhone.trim() ||
-      !regPassword.trim()
-    ) {
+    if (!regName.trim() || !regEmail.trim() || !regPhone.trim() || !regPassword.trim()) {
       setAuthError("নাম, ইমেইল, ফোন নাম্বার এবং পাসওয়ার্ড দিন।");
       return;
     }
-
-    if (!regWhatsapp.trim()) {
-      setAuthError("WhatsApp নম্বর বাধ্যতামূলক—অনুগ্রহ করে নম্বর দিন।");
+    if (!regWhatsapp.trim() || !hasWhatsappAccount) {
+      setAuthError("সক্রিয় WhatsApp নম্বর বাধ্যতামূলক।");
       return;
     }
-
-    if (!hasWhatsappAccount) {
-      setAuthError(
-        "যে নম্বরে WhatsApp নেই সেই নম্বর সিস্টেম নেবে না। সক্রিয় WhatsApp নম্বর দিন।"
-      );
-      return;
-    }
-
     if (!otpVerified) {
-      setAuthError("আগে WhatsApp নম্বরে OTP পাঠিয়ে Verify OTP সম্পন্ন করুন।");
+      setAuthError("আগে WhatsApp OTP ভেরিফাই সম্পন্ন করুন।");
       return;
     }
-
-    const cleanEmail = regEmail.trim().toLowerCase();
-    const cleanPhone = regPhone.trim();
-    const resolvedAddress = (finalAddressOverride ?? regAddress).trim();
-
     const newProfile: CustomerProfile = {
-      id:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `cust-${Date.now()}`,
+      id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cust-${Date.now()}`,
       customer_code: `CUS-${Math.floor(10000 + Math.random() * 89999)}`,
       member_since: "2026",
       full_name: regName.trim(),
-      email: cleanEmail,
-      phone: cleanPhone,
+      email: regEmail.trim().toLowerCase(),
+      phone: regPhone.trim(),
       whatsapp_number: regWhatsapp.trim(),
       whatsapp_verified: true,
-      address: resolvedAddress,
+      can_order: true,
+      can_review: true,
+      address: (finalAddressOverride ?? regAddress).trim(),
       role: "customer",
       password_text: regPassword,
       avatar_url: "",
     };
-
     try {
       await saveCustomerToStore(newProfile);
       syncProfileForm(newProfile);
-      setRegName("");
-      setRegEmail("");
-      setRegPhone("");
-      setRegWhatsapp("");
-      setHasWhatsappAccount(true);
-      setRegAddress("");
-      setRegPassword("");
-      setOtpInput("");
-      setOtpToken("");
-      setOtpSent(false);
-      setOtpVerified(false);
-      setOtpStatusMsg("");
-      completePendingRedirectAfterAuth(newProfile);
+      setRegName(""); setRegEmail(""); setRegPhone(""); setRegWhatsapp(""); setRegAddress(""); setRegPassword("");
+      setOtpInput(""); setOtpToken(""); setOtpSent(false); setOtpVerified(false); setOtpStatusMsg("");
+      await completePendingRedirectAfterAuth(newProfile);
     } catch (err: any) {
       setAuthError(err?.message || "প্রোফাইল তৈরি করতে সমস্যা হয়েছে।");
     }
@@ -3673,11 +1315,8 @@ export default function Home() {
   const handleCustomerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
-    setAuthMessage("");
-
     const idVal = authIdentifier.trim().toLowerCase();
     let matched: CustomerProfile | null = null;
-
     const supabase = getSupabaseClient();
     if (supabase) {
       const { data } = await supabase
@@ -3688,73 +1327,30 @@ export default function Home() {
         .maybeSingle();
       if (data) matched = data as CustomerProfile;
     }
-
-    if (!matched) {
-      const existing: CustomerProfile[] = JSON.parse(
-        localStorage.getItem("ibro_customers") || "[]"
-      );
-      matched =
-        existing.find(
-          (c) =>
-            (c.email.toLowerCase() === idVal ||
-              c.phone === authIdentifier.trim() ||
-              c.whatsapp_number === authIdentifier.trim()) &&
-            c.password_text === authPassword
-        ) || null;
-    }
-
     if (!matched) {
       setAuthError("ইমেইল/ফোন নাম্বার অথবা পাসওয়ার্ড সঠিক নয়।");
       return;
     }
-
     syncProfileForm(matched);
     localStorage.setItem("ibro_active_customer", JSON.stringify(matched));
-    setAuthIdentifier("");
-    setAuthPassword("");
-    completePendingRedirectAfterAuth(matched);
+    setAuthIdentifier(""); setAuthPassword("");
+    await completePendingRedirectAfterAuth(matched);
   };
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !currentUser) return;
-    setAuthError("");
-    setAuthMessage("");
     setUploadingAvatar(true);
-
     try {
-      let finalUrl = "";
-      try {
-        const formData = new FormData();
-        formData.append("file", file);
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          body: formData,
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.url) finalUrl = withCacheBust(data.url, Date.now());
-        }
-      } catch {
-        // fallback below
-      }
-
-      if (!finalUrl) {
-        finalUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ""));
-          reader.readAsDataURL(file);
-        });
-      }
-
-      const updated: CustomerProfile = { ...currentUser, avatar_url: finalUrl };
-      setCurrentUser(updated);
-      setEditAvatarUrl(finalUrl);
-      setDataVersion(Date.now());
+      const finalUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.readAsDataURL(file);
+      });
+      const updated = { ...currentUser, avatar_url: finalUrl };
       await saveCustomerToStore(updated);
-      setAuthMessage("প্রোফাইল ছবি আপডেট হয়েছে!");
-    } catch (err: any) {
-      setAuthError(err?.message || "ছবি আপলোড করতে সমস্যা হয়েছে।");
+      syncProfileForm(updated);
+      setDataVersion(Date.now());
     } finally {
       setUploadingAvatar(false);
     }
@@ -3763,9 +1359,6 @@ export default function Home() {
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
-    setAuthError("");
-    setAuthMessage("");
-
     const updated: CustomerProfile = {
       ...currentUser,
       full_name: editName.trim() || currentUser.full_name,
@@ -3774,45 +1367,30 @@ export default function Home() {
       password_text: editPassword.trim() || currentUser.password_text,
       avatar_url: editAvatarUrl || currentUser.avatar_url,
     };
-
-    try {
-      await saveCustomerToStore(updated);
-      syncProfileForm(updated);
-      setDataVersion(Date.now());
-      setAuthMessage("প্রোফাইল তথ্য সেভ হয়েছে!");
-    } catch (err: any) {
-      setAuthError(err?.message || "প্রোফাইল আপডেট করতে সমস্যা হয়েছে।");
-    }
+    await saveCustomerToStore(updated);
+    syncProfileForm(updated);
+    setAuthMessage("প্রোফাইল তথ্য সেভ হয়েছে!");
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
     setCustomerOrders([]);
-    setAuthMode("register");
     localStorage.removeItem("ibro_active_customer");
-    setAuthMessage("লগআউট সম্পন্ন হয়েছে।");
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewModalProduct) return;
+    if (!reviewModalProduct || !currentUser) return;
     setReviewMessage("");
 
-    if (!currentUser) {
-      const targetProd = reviewModalProduct;
-      setReviewModalProduct(null);
-      redirectToCreateProfile({
-        message: "রেটিং বা কমেন্ট দেওয়ার আগে প্রোফাইল তৈরি করুন।",
-        productForReview: targetProd,
-      });
+    const perms = await checkCustomerPermissions(currentUser.id, currentUser.email, currentUser.phone);
+    if (!perms.canReview) {
+      setReviewMessage("আপনার অ্যাকাউন্ট থেকে রিভিউ বা রেটিং দেওয়ার অনুমতি বন্ধ রাখা হয়েছে।");
       return;
     }
 
     const newReview: ProductReview = {
-      id:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `rev-${Date.now()}`,
+      id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `rev-${Date.now()}`,
       product_id: reviewModalProduct.id,
       customer_id: currentUser.id,
       customer_name: currentUser.full_name,
@@ -3838,251 +1416,89 @@ export default function Home() {
       }
     }
 
-    const updatedReviews = [newReview, ...reviews];
-    setReviews(updatedReviews);
-    localStorage.setItem(
-      "ibro_product_reviews",
-      JSON.stringify(updatedReviews)
-    );
+    setReviews((prev) => [newReview, ...prev]);
     setCommentInput("");
     setRatingInput(5);
     setReviewMessage("আপনার রেটিং ও কমেন্ট সফলভাবে যুক্ত হয়েছে!");
   };
 
-  const subtotal = cart.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0
-  );
-  const deliveryFee =
-    cart.length === 0
-      ? 0
-      : deliveryZone === "inside"
-      ? Number(settings.deliveryFeeInsideDhaka)
-      : Number(settings.deliveryFeeOutsideDhaka);
+  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const deliveryFee = cart.length === 0 ? 0 : deliveryZone === "inside" ? Number(settings.deliveryFeeInsideDhaka) : Number(settings.deliveryFeeOutsideDhaka);
   const grandTotal = subtotal + deliveryFee;
-  const requiredAdvance = Math.min(
-    Number(settings.advancePaymentAmount || 150),
-    grandTotal
-  );
+  const requiredAdvance = Math.min(Number(settings.advancePaymentAmount || 150), grandTotal);
 
-  const getMerchantNumber = () => {
-    if (paymentMethod === "bKash") return settings.bkashNumber;
-    if (paymentMethod === "Nagad") return settings.nagadNumber;
-    return settings.rocketNumber;
-  };
+  const getMerchantNumber = () =>
+    paymentMethod === "bKash" ? settings.bkashNumber : paymentMethod === "Nagad" ? settings.nagadNumber : settings.rocketNumber;
 
   const handleOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setOrderError("");
-
     if (!currentUser) {
       setCheckoutOpen(false);
-      redirectToCreateProfile({
-        message: "অর্ডার সম্পন্ন করার আগে প্রোফাইল তৈরি করুন।",
-        openBag: true,
-      });
+      redirectToCreateProfile({ message: "অর্ডার সম্পন্ন করার আগে প্রোফাইল তৈরি করুন।", openBag: true });
       return;
     }
 
-    if (cart.length === 0) {
-      setOrderError("আপনার ব্যাগে কোনো প্রোডাক্ট নেই।");
+    const perms = await checkCustomerPermissions(currentUser.id, currentUser.email, phone.trim() || currentUser.phone);
+    if (!perms.canOrder) {
+      setOrderError("আপনার অ্যাকাউন্ট থেকে বর্তমানে অর্ডার করার অনুমতি বন্ধ রাখা হয়েছে।");
       return;
     }
-    if (!customerName.trim() || !phone.trim() || !address.trim()) {
-      setOrderError("অনুগ্রহ করে নাম, মোবাইল নম্বর এবং পূর্ণ ঠিকানা দিন।");
-      return;
-    }
-    if (!senderNumber.trim() || !transactionId.trim()) {
-      setOrderError("মোবাইল নম্বর এবং Transaction ID অবশ্যই দিতে হবে।");
+
+    if (cart.length === 0 || !customerName.trim() || !phone.trim() || !address.trim() || !senderNumber.trim() || !transactionId.trim()) {
+      setOrderError("সব তথ্য এবং Transaction ID সঠিকভাবে দিন।");
       return;
     }
 
     setSubmitting(true);
-    const payload = {
-      customer_name: customerName.trim(),
-      phone: phone.trim(),
-      customer_email: currentUser.email,
-      customer_id: currentUser.id,
-      delivery_address: address.trim(),
-      items: cart,
-      subtotal,
-      delivery_fee: deliveryFee,
-      advance_amount: requiredAdvance,
-      total: grandTotal,
-      payment_method: paymentMethod,
-      sender_number: senderNumber.trim(),
-      transaction_id: transactionId.trim().toUpperCase(),
-    };
-
     try {
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          customer_name: customerName.trim(),
+          phone: phone.trim(),
+          customer_email: currentUser.email,
+          customer_id: currentUser.id,
+          delivery_address: address.trim(),
+          items: cart,
+          subtotal,
+          delivery_fee: deliveryFee,
+          advance_amount: requiredAdvance,
+          total: grandTotal,
+          payment_method: paymentMethod,
+          sender_number: senderNumber.trim(),
+          transaction_id: transactionId.trim().toUpperCase(),
+        }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "অর্ডার সাবমিট করতে সমস্যা হয়েছে।");
-      }
-
-      const existingOrders = JSON.parse(
-        localStorage.getItem("ibro_store_orders") || "[]"
-      );
-      localStorage.setItem(
-        "ibro_store_orders",
-        JSON.stringify([data.order, ...existingOrders])
-      );
-
-      setOrderSuccess({
-        orderNumber: data.order.order_number,
-        total: grandTotal,
-        advance: requiredAdvance,
-      });
+      if (!res.ok) throw new Error(data.error || "অর্ডার সাবমিট করতে সমস্যা হয়েছে।");
+      setOrderSuccess({ orderNumber: data.order.order_number, total: grandTotal, advance: requiredAdvance });
       setCart([]);
       setSenderNumber("");
       setTransactionId("");
-    } catch (err: unknown) {
-      setOrderError(err instanceof Error ? err.message : "Order failed");
+    } catch (err: any) {
+      setOrderError(err?.message || "Order failed");
     } finally {
       setSubmitting(false);
     }
   };
 
   const totalBagCount = cart.reduce((acc, item) => acc + item.quantity, 0);
-  const cleanWhatsapp = (settings.whatsappNumber || "8801700000000").replace(
-    /[^0-9]/g,
-    ""
-  );
+  const cleanWhatsapp = (settings.whatsappNumber || "8801700000000").replace(/[^0-9]/g, "");
 
   return (
     <main className="min-h-screen bg-[#FCF9F7] text-[#26211F]">
-      <div className="w-full bg-[#F6EFEA] border-b border-[#ECE2DA] py-2 px-4 text-[11px] md:text-xs text-[#5B504A]">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <span>✦ Reliable delivery across Bangladesh</span>
-          <span>✦ Verified Advance Payment Protection</span>
-          <span>✦ Customer care &amp; 24/7 support</span>
-        </div>
-      </div>
-
       <header className="sticky top-0 z-30 bg-[#FCF9F7]/95 backdrop-blur border-b border-[#EFE6DF]">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
-          <a
-            className="logo flex items-center gap-2.5 shrink-0"
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              setFullPageProfileOpen(false);
-            }}
-          >
-            {settings.logoUrl ? (
-              <img
-                src={withCacheBust(settings.logoUrl, dataVersion)}
-                alt={settings.siteName}
-                style={{
-                  width: "36px",
-                  height: "36px",
-                  objectFit: "cover",
-                  borderRadius: "9999px",
-                  border: "1px solid #E5D8CE",
-                }}
-              />
-            ) : (
-              <span className="h-8 w-8 rounded-full bg-[#F3E5E3] text-[#9E6B6B] flex items-center justify-center font-serif text-base">
-                ♡
-              </span>
-            )}
-            <span className="font-serif text-xl tracking-tight text-[#26211F]">
-              {settings.siteName}{" "}
-              <small className="block text-[10px] tracking-[0.18em] uppercase font-sans text-[#7E7068]">
-                {settings.siteSubName}
-              </small>
-            </span>
+          <a href="#" onClick={(e) => { e.preventDefault(); setFullPageProfileOpen(false); }} className="flex items-center gap-2.5">
+            <span className="font-serif text-xl text-[#26211F]">{settings.siteName}</span>
           </a>
-
-          <nav className="hidden md:flex items-center gap-7 text-sm text-[#4B413C]">
-            <a
-              href="#shop"
-              onClick={() => {
-                setFullPageProfileOpen(false);
-                setFilter("All");
-              }}
-              className="hover:text-[#9E6B6B] transition"
-            >
-              Shop
-            </a>
-            <a
-              href="#shop"
-              onClick={() => {
-                setFullPageProfileOpen(false);
-                setFilter("Men");
-              }}
-              className="hover:text-[#9E6B6B] transition"
-            >
-              Men
-            </a>
-            <a
-              href="#shop"
-              onClick={() => {
-                setFullPageProfileOpen(false);
-                setFilter("Women");
-              }}
-              className="hover:text-[#9E6B6B] transition"
-            >
-              Women
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthError("");
-                setAuthMessage("");
-                setFullPageProfileOpen(true);
-              }}
-              className="hover:text-[#9E6B6B] transition font-medium cursor-pointer"
-            >
-              Customer Portal
-            </button>
-          </nav>
-
           <div className="flex items-center gap-2.5">
-            {!fullPageProfileOpen && (
-              <div className="hidden sm:flex items-center bg-white border border-[#E5D8CE] rounded-full px-3 py-1">
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-28 md:w-36 text-xs bg-transparent focus:outline-none text-[#26211F]"
-                />
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setAuthError("");
-                setAuthMessage("");
-                setPendingProductAfterAuth(null);
-                setPendingReviewProductAfterAuth(null);
-                setOpenCheckoutAfterAuth(false);
-                if (!currentUser) setAuthMode("register");
-                setFullPageProfileOpen((prev) => !prev);
-              }}
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#E5D8CE] bg-white hover:bg-[#F7EFEA] text-xs font-medium text-[#26211F] transition cursor-pointer"
-            >
-              <span>👤</span>
-              <span className="max-w-[110px] truncate">
-                {fullPageProfileOpen
-                  ? "Storefront"
-                  : currentUser
-                  ? currentUser.full_name
-                  : "Create Profile"}
-              </span>
+            <button type="button" onClick={() => setFullPageProfileOpen((p) => !p)} className="px-3.5 py-1.5 rounded-full border border-[#E5D8CE] bg-white text-xs font-medium cursor-pointer">
+              {fullPageProfileOpen ? "Storefront" : currentUser ? currentUser.full_name : "Create Profile"}
             </button>
-
-            <button
-              type="button"
-              className="bag-btn px-4 py-2 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold tracking-wide transition cursor-pointer"
-              onClick={handleOpenBag}
-            >
+            <button type="button" onClick={handleOpenBag} className="px-4 py-2 rounded-full bg-[#9E6B6B] text-white text-xs font-semibold cursor-pointer">
               Bag ({totalBagCount})
             </button>
           </div>
@@ -4144,261 +1560,76 @@ export default function Home() {
           uploadingAvatar={uploadingAvatar}
           onAvatarUpload={handleAvatarUpload}
           onSaveProfile={handleProfileSave}
-          onSelectAddressForCheckout={(addr) => {
-            setAddress(addr);
-            setEditAddress(addr);
-          }}
+          onSelectAddressForCheckout={(addr: string) => { setAddress(addr); setEditAddress(addr); }}
           onBackToStore={() => setFullPageProfileOpen(false)}
         />
       ) : (
         <>
           {heroBanner.is_active && heroBanner.media_url && (
-            <section className="hero relative w-full min-h-[460px] md:min-h-[580px] flex items-center overflow-hidden bg-[#EFE6DF]">
-              {heroBanner.media_type === "video" ? (
-                <video
-                  key={withCacheBust(heroBanner.media_url, dataVersion)}
-                  src={withCacheBust(heroBanner.media_url, dataVersion)}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-              ) : (
-                <img
-                  src={withCacheBust(heroBanner.media_url, dataVersion)}
-                  alt={heroBanner.title || "Hero banner"}
-                  className="absolute inset-0 w-full h-full object-cover object-center"
-                />
-              )}
+            <section className="relative w-full min-h-[420px] flex items-center overflow-hidden bg-[#EFE6DF]">
+              <img src={withCacheBust(heroBanner.media_url, dataVersion)} alt={heroBanner.title || "Hero"} className="absolute inset-0 w-full h-full object-cover" />
               <div className="absolute inset-0 bg-gradient-to-r from-[#FCF9F7]/95 via-[#FCF9F7]/75 to-transparent" />
               <div className="relative z-10 max-w-7xl mx-auto w-full px-6 md:px-10 py-14">
-                <div className="max-w-xl">
-                  <small className="block text-[11px] uppercase tracking-[0.22em] text-[#8A6A62] font-semibold">
-                    {heroBanner.subtitle ||
-                      settings.heroBadge ||
-                      "NEW COLLECTION"}
-                  </small>
-                  <h1 className="mt-3 font-serif text-4xl sm:text-5xl md:text-6xl text-[#26211F] leading-[1.12]">
-                    {settings.heroTitleLine1}{" "}
-                    <i className="italic font-normal text-[#9E6B6B]">
-                      {settings.heroTitleItalic}
-                    </i>
-                  </h1>
-                  <p className="mt-4 text-sm md:text-base text-[#594E48] leading-relaxed max-w-md">
-                    {heroBanner.description || settings.heroDescription}
-                  </p>
-                  <div className="mt-7 flex flex-wrap items-center gap-3">
-                    <a
-                      className="button inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-sm font-medium transition shadow-sm"
-                      href={heroBanner.button_link || "#shop"}
-                    >
-                      {heroBanner.button_text || "Shop Now"} →
-                    </a>
-                  </div>
-                </div>
+                <h1 className="font-serif text-4xl md:text-6xl text-[#26211F]">{settings.heroTitleLine1} <i className="italic text-[#9E6B6B]">{settings.heroTitleItalic}</i></h1>
+                <a href="#shop" className="mt-6 inline-block px-7 py-3 rounded-full bg-[#9E6B6B] text-white text-sm font-medium">Shop Now →</a>
               </div>
             </section>
           )}
 
-          {settings.showTrustBar && (
-            <section className="trust border-y border-[#EFE6DF] bg-[#F8F3EF] py-3.5 px-4 text-xs text-[#594E48]">
-              <div className="max-w-7xl mx-auto flex flex-wrap justify-around gap-4 text-center">
-                <span>✦ Reliable delivery across Bangladesh</span>
-                <span>✦ Verified Advance Payment Protection</span>
-                <span>✦ Customer care</span>
-              </div>
-            </section>
-          )}
-
-          <section className="max-w-7xl mx-auto px-4 md:px-8 pt-12 pb-4">
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
-              {DEFAULT_CATEGORIES.map((cat) => (
-                <button
-                  type="button"
-                  key={cat.name}
-                  onClick={() => {
-                    setFilter(cat.filterKey);
-                    document
-                      .getElementById("shop")
-                      ?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                  className="group flex flex-col items-center gap-2 cursor-pointer"
-                >
-                  <div className="w-16 h-16 md:w-20 md:h-20 rounded-full bg-[#F5EAE7] group-hover:bg-[#EAD8D3] border border-[#EBDAD5] flex items-center justify-center text-[#7E5757] transition">
-                    <span className="text-lg font-serif">
-                      {cat.name.slice(0, 1)}
-                    </span>
-                  </div>
-                  <span className="text-xs md:text-sm font-medium text-[#2E2724] group-hover:text-[#9E6B6B]">
-                    {cat.name}
-                  </span>
-                  <span className="text-[11px] text-[#8C7D74]">Shop Now →</span>
-                </button>
-              ))}
-            </div>
+          <section className="max-w-7xl mx-auto px-4 md:px-8 pt-10 pb-2 grid grid-cols-3 sm:grid-cols-6 gap-4 text-center">
+            {DEFAULT_CATEGORIES.map((cat) => (
+              <button type="button" key={cat.name} onClick={() => setFilter(cat.filterKey)} className="p-3 rounded-2xl bg-white border border-[#EFE6DF] text-xs font-medium cursor-pointer">
+                {cat.name}
+              </button>
+            ))}
           </section>
 
-          <section
-            id="shop"
-            className="shop max-w-7xl mx-auto px-4 md:px-8 py-12"
-          >
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
-              <div>
-                <small className="text-[11px] uppercase tracking-[0.2em] text-[#8A6A62] font-semibold">
-                  PUBLISHED COLLECTION
-                </small>
-                <h2 className="mt-1 font-serif text-3xl md:text-4xl text-[#26211F]">
-                  Latest <i className="italic font-normal">Styles.</i>
-                </h2>
+          <section id="shop" className="max-w-7xl mx-auto px-4 md:px-8 py-10">
+            <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
+              <div className="flex gap-2">
+                {["All", "Women", "Men"].map((x) => (
+                  <button type="button" key={x} onClick={() => setFilter(x)} className={`px-4 py-1.5 rounded-full text-xs font-medium cursor-pointer ${filter === x ? "bg-[#9E6B6B] text-white" : "bg-[#F4ECE7] text-[#4B413C]"}`}>
+                    {x}
+                  </button>
+                ))}
               </div>
-
-              <div className="tools flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  {["All", "Women", "Men"].map((x) => (
-                    <button
-                      type="button"
-                      className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer ${
-                        filter === x
-                          ? "active bg-[#9E6B6B] text-white"
-                          : "bg-[#F4ECE7] text-[#4B413C] hover:bg-[#EAE0D9]"
-                      }`}
-                      onClick={() => setFilter(x)}
-                      key={x}
-                    >
-                      {x}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="px-4 py-1.5 rounded-full border border-[#DFD1C7] bg-white text-xs w-52 focus:outline-none focus:border-[#9E6B6B]"
-                />
-              </div>
+              <input value={search} onChange={(e) => setSearch(e.target.value)} className="px-4 py-1.5 rounded-full border border-[#DFD1C7] bg-white text-xs w-52" />
             </div>
 
             {loadingStore ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {[1, 2, 3, 4].map((skeleton) => (
-                  <div
-                    key={skeleton}
-                    className="bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden animate-pulse"
-                  >
-                    <div className="aspect-[3/4] bg-[#F2EAE4]" />
-                    <div className="p-4 space-y-2.5">
-                      <div className="h-3 w-20 bg-[#F2EAE4] rounded" />
-                      <div className="h-4 w-3/4 bg-[#F2EAE4] rounded" />
-                      <div className="h-4 w-24 bg-[#F2EAE4] rounded" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : shown.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-[#EFE6DF] py-14 px-6 text-center">
-                <p className="font-serif text-xl text-[#26211F]">
-                  কোনো পাবলিক প্রোডাক্ট পাওয়া যায়নি
-                </p>
-              </div>
+              <p className="text-sm text-[#7E7068]">Loading products...</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 {shown.map((p) => {
                   const sel = getProductSelection(p);
-                  const isOut = p.stock <= 0;
-                  const isWished = wishlist.includes(p.id);
                   const ratingInfo = getProductRatingStats(p.id);
-                  const imgSrc = withCacheBust(
-                    p.image_urls?.[0] || "",
-                    dataVersion
-                  );
-
                   return (
-                    <article
-                      key={p.id}
-                      className="group bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between transition hover:shadow-md"
-                    >
+                    <article key={p.id} className="bg-white rounded-2xl border border-[#EFE6DF] overflow-hidden flex flex-col justify-between">
                       <div>
-                        <div className="relative aspect-[3/4] bg-[#F7F2EE] overflow-hidden flex items-center justify-center">
-                          {imgSrc ? (
-                            <img
-                              src={imgSrc}
-                              alt={p.name}
-                              className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                            />
-                          ) : (
-                            <span className="text-xs text-[#8C7D74]">
-                              No Image
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => toggleWishlist(p.id)}
-                            aria-label="Wishlist"
-                            className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-sm shadow-sm cursor-pointer"
-                          >
-                            {isWished ? "❤️" : "🤍"}
+                        <div className="relative aspect-[3/4] bg-[#F7F2EE]">
+                          {p.image_urls?.[0] && <img src={withCacheBust(p.image_urls[0], dataVersion)} alt={p.name} className="w-full h-full object-cover" />}
+                          <button type="button" onClick={() => toggleWishlist(p.id)} className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 text-sm cursor-pointer">
+                            {wishlist.includes(p.id) ? "❤️" : "🤍"}
                           </button>
                         </div>
-
                         <div className="p-4">
-                          <small className="block text-[11px] text-[#8C7D74]">
-                            {p.gender} · {p.category} · {p.sku}
-                          </small>
-                          <h3 className="mt-1 font-serif text-base font-medium text-[#26211F] line-clamp-1">
-                            {p.name}
-                          </h3>
-                          <div className="mt-1.5">
-                            <b className="text-sm font-bold text-[#26211F]">
-                              ৳{Number(p.price).toLocaleString("en-BD")}
-                            </b>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenReviewModal(p)}
-                            className="mt-1.5 flex items-center gap-1.5 text-xs text-[#6E6058] hover:text-[#9E6B6B] cursor-pointer"
-                          >
-                            <span>
-                              {ratingInfo.count > 0
-                                ? `★ ${ratingInfo.avg} (${ratingInfo.count})`
-                                : "☆☆☆☆☆ Rate & Review"}
-                            </span>
+                          <h3 className="font-serif text-base text-[#26211F]">{p.name}</h3>
+                          <b className="text-sm">৳{Number(p.price).toLocaleString("en-BD")}</b>
+                          <button type="button" onClick={() => handleOpenReviewModal(p)} className="block mt-1 text-xs text-[#6E6058] cursor-pointer">
+                            {ratingInfo.count > 0 ? `★ ${ratingInfo.avg} (${ratingInfo.count})` : "☆☆☆☆☆ Rate & Review"}
                           </button>
-                          <div className="variant-pills mt-3 flex flex-wrap gap-1.5">
+                          <div className="mt-2 flex flex-wrap gap-1">
                             {(p.sizes || []).map((sz) => (
-                              <button
-                                type="button"
-                                key={sz}
-                                className={`variant-pill px-2.5 py-1 rounded-md text-[11px] border transition cursor-pointer ${
-                                  sel.size === sz
-                                    ? "selected bg-[#26211F] text-white border-[#26211F]"
-                                    : "bg-[#FAF6F3] text-[#4B413C] border-[#E6DBD3]"
-                                }`}
-                                onClick={() =>
-                                  setSelectedVariants((prev) => ({
-                                    ...prev,
-                                    [p.id]: { ...sel, size: sz },
-                                  }))
-                                }
-                              >
+                              <button type="button" key={sz} onClick={() => setSelectedVariants((prev) => ({ ...prev, [p.id]: { ...sel, size: sz } }))} className={`px-2 py-0.5 rounded text-[11px] border cursor-pointer ${sel.size === sz ? "bg-[#26211F] text-white" : "bg-[#FAF6F3]"}`}>
                                 {sz}
                               </button>
                             ))}
                           </div>
                         </div>
                       </div>
-
                       <div className="px-4 pb-4">
-                        <button
-                          type="button"
-                          disabled={isOut}
-                          onClick={() => addToBag(p)}
-                          className={`w-full py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                            isOut
-                              ? "bg-gray-200 text-gray-500 opacity-60 cursor-not-allowed"
-                              : "bg-[#F5EAE7] hover:bg-[#9E6B6B] text-[#26211F] hover:text-white"
-                          }`}
-                        >
-                          {isOut ? "Out of Stock" : "Add to bag +"}
+                        <button type="button" disabled={p.stock <= 0} onClick={() => addToBag(p)} className="w-full py-2.5 rounded-full bg-[#F5EAE7] hover:bg-[#9E6B6B] hover:text-white text-xs font-semibold cursor-pointer">
+                          {p.stock <= 0 ? "Out of Stock" : "Add to bag +"}
                         </button>
                       </div>
                     </article>
@@ -4411,238 +1642,68 @@ export default function Home() {
       )}
 
       {reviewModalProduct && (
-        <div
-          className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
-          onClick={() => setReviewModalProduct(null)}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-[#EFE6DF] max-h-[88vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3">
-              <h3 className="font-serif text-lg text-[#26211F]">
-                {reviewModalProduct.name}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setReviewModalProduct(null)}
-                className="w-8 h-8 rounded-full bg-[#F5EFEA] text-sm cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4" onClick={() => setReviewModalProduct(null)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-serif text-lg">{reviewModalProduct.name}</h3>
             <form onSubmit={handleReviewSubmit} className="mt-4 space-y-3">
-              <div className="flex items-center gap-2">
+              <div className="flex gap-2">
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    type="button"
-                    key={star}
-                    onClick={() => setRatingInput(star)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                      ratingInput >= star
-                        ? "bg-[#FDF3E2] border-[#E7C27D] text-[#B87B14]"
-                        : "bg-white border-[#E5D8CE] text-[#8C7D74]"
-                    }`}
-                  >
+                  <button type="button" key={star} onClick={() => setRatingInput(star)} className={`px-3 py-1 rounded text-xs border cursor-pointer ${ratingInput >= star ? "bg-[#FDF3E2] border-[#E7C27D]" : "bg-white"}`}>
                     {star} ★
                   </button>
                 ))}
               </div>
-              <textarea
-                rows={2}
-                value={commentInput}
-                onChange={(e) => setCommentInput(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-              />
-              {reviewMessage && (
-                <p className="text-xs text-[#9E6B6B] font-medium">
-                  {reviewMessage}
-                </p>
-              )}
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-full bg-[#9E6B6B] text-white text-xs font-semibold cursor-pointer"
-              >
-                Submit Rating &amp; Comment
-              </button>
+              <textarea rows={2} value={commentInput} onChange={(e) => setCommentInput(e.target.value)} className="w-full p-2.5 rounded-lg border border-[#DFD1C7] text-sm" />
+              {reviewMessage && <p className="text-xs text-[#9E6B6B] font-medium">{reviewMessage}</p>}
+              <button type="submit" className="px-5 py-2 rounded-full bg-[#9E6B6B] text-white text-xs font-semibold cursor-pointer">Submit Rating &amp; Comment</button>
             </form>
           </div>
         </div>
       )}
 
       {checkoutOpen && (
-        <div
-          className="modal-backdrop fixed inset-0 z-50 bg-black/45 flex justify-end"
-          onClick={() => setCheckoutOpen(false)}
-        >
-          <div
-            className="drawer-panel bg-white w-full max-w-md h-full overflow-y-auto p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#EFE6DF] pb-3.5">
-              <h2 className="font-serif text-xl text-[#26211F]">
-                Shopping Bag &amp; Checkout
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCheckoutOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#F5EFEA] text-sm cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
+        <div className="fixed inset-0 z-50 bg-black/45 flex justify-end" onClick={() => setCheckoutOpen(false)}>
+          <div className="bg-white w-full max-w-md h-full overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-serif text-xl border-b pb-3">Shopping Bag &amp; Checkout</h2>
             {orderSuccess ? (
-              <div className="mt-5 p-5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs">
-                <h3 className="text-sm font-bold text-emerald-800">
-                  ✅ অর্ডার সফলভাবে জমা হয়েছে!
-                </h3>
-                <p>
-                  <strong>Order Number:</strong> {orderSuccess.orderNumber}
-                </p>
-                <p>
-                  <strong>মোট বিল:</strong> ৳{orderSuccess.total} |{" "}
-                  <strong>অগ্রিম জমা:</strong> ৳{orderSuccess.advance}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderSuccess(null);
-                    setCheckoutOpen(false);
-                    setFullPageProfileOpen(true);
-                  }}
-                  className="mt-2 px-4 py-2 rounded-full bg-[#26211F] text-white text-xs font-semibold cursor-pointer"
-                >
+              <div className="mt-5 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-2">
+                <p className="font-bold text-emerald-800">✅ অর্ডার সফলভাবে জমা হয়েছে! ({orderSuccess.orderNumber})</p>
+                <button type="button" onClick={() => { setOrderSuccess(null); setCheckoutOpen(false); setFullPageProfileOpen(true); }} className="px-4 py-2 rounded-full bg-[#26211F] text-white cursor-pointer">
                   View in Profile Dashboard
                 </button>
               </div>
-            ) : cart.length === 0 ? (
-              <p className="text-xs text-[#718087] mt-8 text-center">
-                আপনার ব্যাগ বর্তমানে খালি।
-              </p>
             ) : (
               <form onSubmit={handleOrderSubmit} className="mt-4 space-y-3">
                 {cart.map((item, idx) => (
-                  <div
-                    key={`${item.productId}-${item.size}-${item.color}`}
-                    className="flex items-center justify-between py-2 border-b border-[#F2EAE4] text-xs"
-                  >
-                    <div>
-                      <strong>{item.name}</strong>
-                      <div className="text-[#718087]">
-                        {item.size} · {item.color} · ৳{item.price}
-                      </div>
-                    </div>
+                  <div key={`${item.productId}-${item.size}-${item.color}`} className="flex justify-between items-center text-xs border-b pb-2">
+                    <span>{item.name} ({item.size})</span>
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => updateQty(idx, -1)}
-                        className="w-6 h-6 rounded border cursor-pointer"
-                      >
-                        -
-                      </button>
+                      <button type="button" onClick={() => updateQty(idx, -1)} className="px-2 border cursor-pointer">-</button>
                       <span>{item.quantity}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateQty(idx, 1)}
-                        className="w-6 h-6 rounded border cursor-pointer"
-                      >
-                        +
-                      </button>
+                      <button type="button" onClick={() => updateQty(idx, 1)} className="px-2 border cursor-pointer">+</button>
                     </div>
                   </div>
                 ))}
-
-                <input
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                />
-                <input
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                />
-                <select
-                  value={deliveryZone}
-                  onChange={(e) =>
-                    setDeliveryZone(e.target.value as "inside" | "outside")
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
-                >
-                  <option value="inside">
-                    ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})
-                  </option>
-                  <option value="outside">
-                    ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})
-                  </option>
+                <input required value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full p-2 rounded-lg border text-sm" />
+                <input required value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full p-2 rounded-lg border text-sm" />
+                <select value={deliveryZone} onChange={(e) => setDeliveryZone(e.target.value as any)} className="w-full p-2 rounded-lg border text-sm bg-white">
+                  <option value="inside">ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})</option>
+                  <option value="outside">ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})</option>
                 </select>
-                <textarea
-                  required
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm"
-                />
-
-                <div className="p-3.5 rounded-xl bg-[#FFF9EE] border border-[#F2DCAA] text-xs space-y-2">
-                  <div className="font-bold text-[#8a5300]">
-                    নির্ধারিত অগ্রিম পেমেন্ট: ৳{requiredAdvance} (বাকি ৳
-                    {grandTotal - requiredAdvance} ডেলিভারির সময়)
-                  </div>
+                <textarea required rows={2} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full p-2 rounded-lg border text-sm" />
+                <div className="p-3 rounded-xl bg-[#FFF9EE] border border-[#F2DCAA] text-xs space-y-2">
                   <div className="flex gap-2">
                     {(["bKash", "Nagad", "Rocket"] as const).map((m) => (
-                      <button
-                        type="button"
-                        key={m}
-                        onClick={() => setPaymentMethod(m)}
-                        className={`px-3 py-1 rounded-lg font-semibold border cursor-pointer ${
-                          paymentMethod === m
-                            ? "bg-[#9E6B6B] text-white border-[#9E6B6B]"
-                            : "bg-white text-[#26211F]"
-                        }`}
-                      >
-                        {m}
-                      </button>
+                      <button type="button" key={m} onClick={() => setPaymentMethod(m)} className={`px-3 py-1 rounded border cursor-pointer ${paymentMethod === m ? "bg-[#9E6B6B] text-white" : "bg-white"}`}>{m}</button>
                     ))}
                   </div>
-                  <div className="bg-white p-2 rounded-lg border border-dashed border-[#d5b482]">
-                    {paymentMethod}: <strong>{getMerchantNumber()}</strong>
-                  </div>
-                  <input
-                    required
-                    value={senderNumber}
-                    onChange={(e) => setSenderNumber(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
-                  />
-                  <input
-                    required
-                    value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-[#DFD1C7] text-sm bg-white"
-                  />
+                  <div>{paymentMethod}: <strong>{getMerchantNumber()}</strong></div>
+                  <input required value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} className="w-full p-2 rounded border bg-white text-sm" />
+                  <input required value={transactionId} onChange={(e) => setTransactionId(e.target.value)} className="w-full p-2 rounded border bg-white text-sm" />
                 </div>
-
-                <div className="text-sm font-bold flex justify-between pt-1">
-                  <span>Grand Total:</span>
-                  <span>৳{grandTotal}</span>
-                </div>
-
-                {orderError && (
-                  <p className="text-xs text-red-600">{orderError}</p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-3 rounded-full bg-[#9E6B6B] hover:bg-[#875656] text-white text-xs font-semibold cursor-pointer"
-                >
-                  {submitting
-                    ? "অর্ডার প্রসেস হচ্ছে..."
-                    : `অগ্রিম ৳${requiredAdvance} পরিশোধ সাপেক্ষে অর্ডার সম্পন্ন করুন`}
+                {orderError && <p className="text-xs text-red-600 font-medium">{orderError}</p>}
+                <button type="submit" disabled={submitting} className="w-full py-3 rounded-full bg-[#9E6B6B] text-white text-xs font-semibold cursor-pointer">
+                  {submitting ? "অর্ডার প্রসেস হচ্ছে..." : `অগ্রিম ৳${requiredAdvance} পরিশোধ সাপেক্ষে অর্ডার সম্পন্ন করুন`}
                 </button>
               </form>
             )}
@@ -4651,12 +1712,7 @@ export default function Home() {
       )}
 
       {!fullPageProfileOpen && (
-        <a
-          className="whatsapp-float fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1EB958] text-white text-xs font-semibold shadow-lg transition"
-          href={`https://wa.me/${cleanWhatsapp}`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        <a href={`https://wa.me/${cleanWhatsapp}`} target="_blank" rel="noopener noreferrer" className="fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] text-white text-xs font-semibold shadow-lg">
           💬 WhatsApp Support
         </a>
       )}
