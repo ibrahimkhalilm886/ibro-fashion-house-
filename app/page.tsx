@@ -183,7 +183,7 @@ function classifyOrder(rawStatus?: string): {
 }
 
 function formatShortDate(rawDate?: string): string {
-  if (!rawDate) return "17 Dec 2026";
+  if (!rawDate) return "18 Dec 2026";
   const d = new Date(rawDate);
   if (Number.isNaN(d.getTime())) return String(rawDate);
   return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -206,6 +206,64 @@ function withCacheBust(url: string, versionKey?: string | number): string {
   const v = versionKey ?? Date.now();
   const sep = url.includes("?") ? "&" : "?";
   return `${url}${sep}v=${encodeURIComponent(String(v))}`;
+}
+
+interface FullPageCustomerPortalProps {
+  currentUser: CustomerProfile | null;
+  orders: any[];
+  loadingOrders: boolean;
+  wishlistCount: number;
+  authMode: "login" | "register";
+  setAuthMode: (mode: "login" | "register") => void;
+  authError: string;
+  setAuthError: (v: string) => void;
+  authMessage: string;
+  authIdentifier: string;
+  setAuthIdentifier: (v: string) => void;
+  authPassword: string;
+  setAuthPassword: (v: string) => void;
+  regName: string;
+  setRegName: (v: string) => void;
+  regEmail: string;
+  setRegEmail: (v: string) => void;
+  regPhone: string;
+  setRegPhone: (v: string) => void;
+  regWhatsapp: string;
+  setRegWhatsapp: (v: string) => void;
+  hasWhatsappAccount: boolean;
+  setHasWhatsappAccount: (v: boolean) => void;
+  regDistrict: string;
+  setRegDistrict: (v: string) => void;
+  regAddress: string;
+  setRegAddress: (v: string) => void;
+  regPassword: string;
+  setRegPassword: (v: string) => void;
+  otpInput: string;
+  setOtpInput: (v: string) => void;
+  otpSent: boolean;
+  otpVerified: boolean;
+  setOtpVerified: (v: boolean) => void;
+  otpStatusMsg: string;
+  otpBusy: boolean;
+  onSendWhatsappOtp: () => void;
+  onVerifyWhatsappOtp: () => void;
+  onRegisterSubmit: (e: React.FormEvent, finalAddressOverride?: string) => void;
+  onLoginSubmit: (e: React.FormEvent) => void;
+  onLogout: () => void;
+  editName: string;
+  setEditName: (v: string) => void;
+  editPhone: string;
+  setEditPhone: (v: string) => void;
+  editAddress: string;
+  setEditAddress: (v: string) => void;
+  editPassword: string;
+  setEditPassword: (v: string) => void;
+  editAvatarUrl: string;
+  uploadingAvatar: boolean;
+  onAvatarUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onSaveProfile: (e: React.FormEvent) => void;
+  onSelectAddressForCheckout: (addr: string) => void;
+  onBackToStore: () => void;
 }
 
 function FullPageCustomerPortal({
@@ -264,7 +322,7 @@ function FullPageCustomerPortal({
   onSaveProfile,
   onSelectAddressForCheckout,
   onBackToStore,
-}: any) {
+}: FullPageCustomerPortalProps) {
   const [activeTab, setActiveTab] = useState<ProfileWorkspaceTab>("dashboard");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
@@ -328,10 +386,19 @@ function FullPageCustomerPortal({
     }
   }, [currentUser]);
 
+  const safeOrders = useMemo<any[]>(
+    () => (Array.isArray(orders) ? orders : []),
+    [orders]
+  );
+
   const stats = useMemo(() => {
-    let delivered = 0, cancelled = 0, returned = 0, inTransit = 0, partial = 0;
-    for (const ord of orders) {
-      const raw = ord.order_status || ord.status || ord.courier_status || "Order Placed";
+    let delivered = 0;
+    let cancelled = 0;
+    let returned = 0;
+    let inTransit = 0;
+    let partial = 0;
+    for (const ord of safeOrders) {
+      const raw = ord?.order_status || ord?.status || ord?.courier_status || "Order Placed";
       const cls = classifyOrder(raw);
       if (cls.category === "delivered") delivered += 1;
       else if (cls.category === "cancelled") cancelled += 1;
@@ -341,7 +408,7 @@ function FullPageCustomerPortal({
     }
     const finalized = delivered + cancelled;
     return {
-      total: orders.length,
+      total: safeOrders.length,
       delivered,
       cancelled,
       returned,
@@ -351,32 +418,40 @@ function FullPageCustomerPortal({
       successRate: finalized > 0 ? Math.round((delivered / finalized) * 100) : 0,
       cancelRate: finalized > 0 ? Math.round((cancelled / finalized) * 100) : 0,
     };
-  }, [orders]);
+  }, [safeOrders]);
 
-  const historyOrders = useMemo(
+  const historyOrders = useMemo<any[]>(
     () =>
-      orders.filter((ord) => {
-        const cat = classifyOrder(ord.order_status || ord.status || ord.courier_status).category;
+      safeOrders.filter((ord: any) => {
+        const cat = classifyOrder(
+          ord?.order_status || ord?.status || ord?.courier_status
+        ).category;
         return cat === "delivered" || cat === "returned" || cat === "cancelled";
       }),
-    [orders]
+    [safeOrders]
   );
 
-  const filteredMyOrders = useMemo(() => {
-    if (selectedOrderFilter === "all" || selectedOrderFilter === "total") return orders;
-    return orders.filter(
-      (ord) => classifyOrder(ord.order_status || ord.status || ord.courier_status).category === selectedOrderFilter
+  const filteredMyOrders = useMemo<any[]>(() => {
+    if (selectedOrderFilter === "all" || selectedOrderFilter === "total") {
+      return safeOrders;
+    }
+    return safeOrders.filter(
+      (ord: any) =>
+        classifyOrder(ord?.order_status || ord?.status || ord?.courier_status)
+          .category === selectedOrderFilter
     );
-  }, [orders, selectedOrderFilter]);
+  }, [safeOrders, selectedOrderFilter]);
 
-  const activeTrackedOrder = useMemo(() => {
-    if (orders.length === 0) return null;
+  const activeTrackedOrder = useMemo<any>(() => {
+    if (safeOrders.length === 0) return null;
     if (selectedTrackingOrderId) {
-      const found = orders.find((o) => String(o.id || o.order_number) === selectedTrackingOrderId);
+      const found = safeOrders.find(
+        (o: any) => String(o?.id || o?.order_number) === selectedTrackingOrderId
+      );
       if (found) return found;
     }
-    return orders[0];
-  }, [orders, selectedTrackingOrderId]);
+    return safeOrders[0];
+  }, [safeOrders, selectedTrackingOrderId]);
 
   const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -387,7 +462,10 @@ function FullPageCustomerPortal({
       return;
     }
     const item: DeliveryAddressItem = {
-      id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `addr-${Date.now()}`,
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `addr-${Date.now()}`,
       customer_id: currentUser.id,
       label: addrLabel || "Home",
       recipient_name: addrRecipient.trim(),
@@ -402,7 +480,9 @@ function FullPageCustomerPortal({
     localStorage.setItem(`ibro_addresses_${currentUser.id}`, JSON.stringify(next));
     const supabase = getSupabaseClient();
     if (supabase) await supabase.from("customer_addresses").insert(item);
-    onSelectAddressForCheckout([item.full_address, item.upazila_thana, item.district].filter(Boolean).join(", "));
+    onSelectAddressForCheckout(
+      [item.full_address, item.upazila_thana, item.district].filter(Boolean).join(", ")
+    );
     setAddrThana("");
     setAddrFull("");
     setAddrNotice("নতুন ঠিকানা সংরক্ষণ করা হয়েছে।");
@@ -410,42 +490,71 @@ function FullPageCustomerPortal({
 
   const handleSetDefaultAddress = async (target: DeliveryAddressItem) => {
     if (!currentUser) return;
-    const next = addresses.map((a) => ({ ...a, is_default: a.id === target.id }));
+    const next = addresses.map((a: DeliveryAddressItem) => ({
+      ...a,
+      is_default: a.id === target.id,
+    }));
     setAddresses(next);
     localStorage.setItem(`ibro_addresses_${currentUser.id}`, JSON.stringify(next));
     const supabase = getSupabaseClient();
     if (supabase) {
-      await supabase.from("customer_addresses").update({ is_default: false }).eq("customer_id", currentUser.id);
-      await supabase.from("customer_addresses").update({ is_default: true }).eq("id", target.id);
+      await supabase
+        .from("customer_addresses")
+        .update({ is_default: false })
+        .eq("customer_id", currentUser.id);
+      await supabase
+        .from("customer_addresses")
+        .update({ is_default: true })
+        .eq("id", target.id);
     }
-    onSelectAddressForCheckout([target.full_address, target.upazila_thana, target.district].filter(Boolean).join(", "));
+    onSelectAddressForCheckout(
+      [target.full_address, target.upazila_thana, target.district].filter(Boolean).join(", ")
+    );
   };
 
   const handleMarkNotifRead = async (id: string) => {
     if (!currentUser) return;
-    const next = notifications.map((n) => (n.id === id ? { ...n, is_read: true } : n));
+    const next = notifications.map((n: CustomerNotificationItem) =>
+      n.id === id ? { ...n, is_read: true } : n
+    );
     setNotifications(next);
     localStorage.setItem(`ibro_notifications_${currentUser.id}`, JSON.stringify(next));
     const supabase = getSupabaseClient();
     if (supabase) await supabase.from("notifications").update({ is_read: true }).eq("id", id);
   };
 
-  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const unreadCount = notifications.filter((n: CustomerNotificationItem) => !n.is_read).length;
 
   const inputStyle: React.CSSProperties = {
-    width: "100%", padding: "11px 14px", borderRadius: "12px",
-    backgroundColor: "#FCF9F7", border: "1px solid #DFD1C7",
-    color: "#26211F", fontSize: "14px", outline: "none", boxSizing: "border-box",
+    width: "100%",
+    padding: "11px 14px",
+    borderRadius: "12px",
+    backgroundColor: "#FCF9F7",
+    border: "1px solid #DFD1C7",
+    color: "#26211F",
+    fontSize: "14px",
+    outline: "none",
+    boxSizing: "border-box",
   };
   const labelStyle: React.CSSProperties = {
-    display: "block", fontSize: "12px", fontWeight: 600, color: "#4B413C", marginBottom: "6px",
+    display: "block",
+    fontSize: "12px",
+    fontWeight: 600,
+    color: "#4B413C",
+    marginBottom: "6px",
   };
   const cardStyle: React.CSSProperties = {
-    backgroundColor: "#FFFFFF", border: "1px solid #EFE6DF",
-    borderRadius: "20px", padding: "24px", boxShadow: "0 4px 18px rgba(38, 33, 31, 0.04)",
+    backgroundColor: "#FFFFFF",
+    border: "1px solid #EFE6DF",
+    borderRadius: "20px",
+    padding: "24px",
+    boxShadow: "0 4px 18px rgba(38, 33, 31, 0.04)",
   };
   const subCardStyle: React.CSSProperties = {
-    backgroundColor: "#FCF9F7", border: "1px solid #EFE6DF", borderRadius: "16px", padding: "16px",
+    backgroundColor: "#FCF9F7",
+    border: "1px solid #EFE6DF",
+    borderRadius: "16px",
+    padding: "16px",
   };
 
   return (
@@ -680,7 +789,7 @@ function FullPageCustomerPortal({
                     { key: "in_transit", label: "In Transit", value: stats.inTransit, icon: "🚚" },
                     { key: "partial", label: "Partial Delivery", value: stats.partial, icon: "◰" },
                   ].map((card) => (
-                    <button type="button" key={card.key} onClick={() => { setSelectedOrderFilter(card.key === "total" ? "all" : (card.key as any)); setActiveTab("orders"); }} style={{ ...subCardStyle, display: "flex", alignItems: "center", justifyContent: "space-between", textAlign: "left", cursor: "pointer" }}>
+                    <button type="button" key={card.key} onClick={() => { setSelectedOrderFilter(card.key === "total" ? "all" : (card.key as OrderCategoryKey)); setActiveTab("orders"); }} style={{ ...subCardStyle, display: "flex", alignItems: "center", justifyContent: "space-between", textAlign: "left", cursor: "pointer" }}>
                       <div>
                         <span style={{ display: "block", fontSize: "14px", marginBottom: "8px" }}>{card.icon}</span>
                         <span style={{ fontSize: "13px", color: "#4B413C", fontWeight: 500 }}>{card.label}</span>
@@ -689,27 +798,31 @@ function FullPageCustomerPortal({
                     </button>
                   ))}
                 </div>
-                <p style={{ margin: 0, fontSize: "12px", color: "#7E7068" }}>Saved Items: {wishlistCount} · Success Rate: {stats.successRate}%</p>
+                <p style={{ margin: 0, fontSize: "12px", color: "#7E7068" }}>
+                  Saved Items: {wishlistCount} · Success Rate: {stats.successRate}%
+                </p>
               </div>
             )}
 
             {activeTab === "orders" && (
               <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "12px" }}>
-                {filteredMyOrders.length === 0 ? (
+                {loadingOrders ? (
+                  <p style={{ textAlign: "center", color: "#7E7068", fontSize: "12px" }}>Loading orders...</p>
+                ) : filteredMyOrders.length === 0 ? (
                   <p style={{ textAlign: "center", color: "#7E7068", fontSize: "12px" }}>কোনো অর্ডার পাওয়া যায়নি।</p>
                 ) : (
                   filteredMyOrders.map((ord: any) => {
-                    const cls = classifyOrder(ord.order_status || ord.status || ord.courier_status);
+                    const cls = classifyOrder(ord?.order_status || ord?.status || ord?.courier_status);
                     return (
-                      <div key={String(ord.id || ord.order_number)} style={subCardStyle}>
+                      <div key={String(ord?.id || ord?.order_number)} style={subCardStyle}>
                         <div style={{ display: "flex", justifyContent: "space-between" }}>
-                          <strong>{ord.order_number}</strong>
+                          <strong>{ord?.order_number}</strong>
                           <span style={{ fontSize: "11px", color: "#9E6B6B", fontWeight: 600 }}>{cls.badgeLabel}</span>
                         </div>
                         <div style={{ marginTop: "6px", fontSize: "13px" }}>{getOrderPrimaryTitle(ord)}</div>
                         <div style={{ marginTop: "6px", display: "flex", justifyContent: "space-between", fontSize: "12px" }}>
-                          <span>{formatShortDate(ord.created_at)}</span>
-                          <strong>৳{Number(ord.total || 0).toLocaleString("en-BD")}</strong>
+                          <span>{formatShortDate(ord?.created_at)}</span>
+                          <strong>৳{Number(ord?.total || 0).toLocaleString("en-BD")}</strong>
                         </div>
                       </div>
                     );
@@ -725,13 +838,22 @@ function FullPageCustomerPortal({
                 ) : (
                   <div style={{ ...subCardStyle, display: "flex", flexDirection: "column", gap: "10px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <strong>{activeTrackedOrder.order_number}</strong>
-                      <button type="button" onClick={() => { navigator.clipboard?.writeText(String(activeTrackedOrder.tracking_code || activeTrackedOrder.order_number)); setCopiedTracking(true); setTimeout(() => setCopiedTracking(false), 1800); }} style={{ padding: "5px 12px", borderRadius: "999px", border: "1px solid #DFD1C7", backgroundColor: "#FFF", fontSize: "11px", cursor: "pointer" }}>
+                      <strong>{activeTrackedOrder?.order_number}</strong>
+                      <button type="button" onClick={() => { navigator.clipboard?.writeText(String(activeTrackedOrder?.tracking_code || activeTrackedOrder?.order_number)); setCopiedTracking(true); setTimeout(() => setCopiedTracking(false), 1800); }} style={{ padding: "5px 12px", borderRadius: "999px", border: "1px solid #DFD1C7", backgroundColor: "#FFF", fontSize: "11px", cursor: "pointer" }}>
                         {copiedTracking ? "✓ Copied" : "Copy ID"}
                       </button>
                     </div>
+                    {safeOrders.length > 1 && (
+                      <select value={selectedTrackingOrderId || String(activeTrackedOrder?.id || activeTrackedOrder?.order_number)} onChange={(e) => setSelectedTrackingOrderId(e.target.value)} style={inputStyle}>
+                        {safeOrders.map((o: any) => (
+                          <option key={String(o?.id || o?.order_number)} value={String(o?.id || o?.order_number)}>
+                            {o?.order_number} — {getOrderPrimaryTitle(o)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     {(() => {
-                      const cls = classifyOrder(activeTrackedOrder.order_status || activeTrackedOrder.status || activeTrackedOrder.courier_status);
+                      const cls = classifyOrder(activeTrackedOrder?.order_status || activeTrackedOrder?.status || activeTrackedOrder?.courier_status);
                       return TRACKING_STEPS.map((step, i) => (
                         <div key={step} style={{ fontSize: "12px", color: i <= cls.stepIndex ? "#26211F" : "#7E7068", fontWeight: i <= cls.stepIndex ? 600 : 400 }}>
                           {i <= cls.stepIndex ? "✓" : "○"} {step}
@@ -749,8 +871,8 @@ function FullPageCustomerPortal({
                   <p style={{ textAlign: "center", color: "#7E7068", fontSize: "12px" }}>কোনো হিস্ট্রি নেই।</p>
                 ) : (
                   historyOrders.map((ord: any) => (
-                    <div key={String(ord.id || ord.order_number)} style={subCardStyle}>
-                      <strong>{ord.order_number}</strong> — {getOrderPrimaryTitle(ord)} (৳{Number(ord.total || 0).toLocaleString("en-BD")})
+                    <div key={String(ord?.id || ord?.order_number)} style={subCardStyle}>
+                      <strong>{ord?.order_number}</strong> — {getOrderPrimaryTitle(ord)} (৳{Number(ord?.total || 0).toLocaleString("en-BD")})
                     </div>
                   ))
                 )}
@@ -773,7 +895,7 @@ function FullPageCustomerPortal({
                   {addrNotice && <p style={{ margin: 0, fontSize: "12px", color: "#2E7D5B" }}>{addrNotice}</p>}
                   <button type="submit" style={{ alignSelf: "flex-start", padding: "9px 18px", borderRadius: "999px", border: "none", backgroundColor: "#9E6B6B", color: "#FFF", fontSize: "12px", cursor: "pointer" }}>+ Save Address</button>
                 </form>
-                {addresses.map((addr) => (
+                {addresses.map((addr: DeliveryAddressItem) => (
                   <div key={addr.id} style={{ ...subCardStyle, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <div style={{ fontSize: "12px" }}>
                       <strong>{addr.label}</strong> · {addr.recipient_name} · {addr.phone}
@@ -790,7 +912,7 @@ function FullPageCustomerPortal({
                 {notifications.length === 0 ? (
                   <p style={{ fontSize: "12px", color: "#7E7068" }}>কোনো নোটিফিকেশন নেই।</p>
                 ) : (
-                  notifications.map((n) => (
+                  notifications.map((n: CustomerNotificationItem) => (
                     <div key={n.id} onClick={() => !n.is_read && handleMarkNotifRead(n.id)} style={{ padding: "12px", borderRadius: "12px", backgroundColor: n.is_read ? "#FCF9F7" : "#F5EAE7", border: "1px solid #EFE6DF", cursor: "pointer" }}>
                       <strong style={{ fontSize: "13px" }}>{n.title}</strong>
                       <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#594E48" }}>{n.message}</p>
@@ -1686,7 +1808,7 @@ export default function Home() {
                 ))}
                 <input required value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full p-2 rounded-lg border text-sm" />
                 <input required value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full p-2 rounded-lg border text-sm" />
-                <select value={deliveryZone} onChange={(e) => setDeliveryZone(e.target.value as any)} className="w-full p-2 rounded-lg border text-sm bg-white">
+                <select value={deliveryZone} onChange={(e) => setDeliveryZone(e.target.value as "inside" | "outside")} className="w-full p-2 rounded-lg border text-sm bg-white">
                   <option value="inside">ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})</option>
                   <option value="outside">ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})</option>
                 </select>
