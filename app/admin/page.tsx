@@ -15,6 +15,7 @@ type AdminTab =
   | "orders"
   | "customers"
   | "reviews"
+  | "analytics"
   | "payments"
   | "editor"
   | "backup";
@@ -37,6 +38,13 @@ interface ProductReviewItem {
   customer_phone: string;
   rating: number;
   comment: string;
+  created_at: string;
+}
+
+interface SearchLogItem {
+  id: string;
+  query: string;
+  referrer?: string;
   created_at: string;
 }
 
@@ -75,6 +83,7 @@ export default function AdminPage() {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [customers, setCustomers] = useState<CustomerProfileItem[]>([]);
   const [reviews, setReviews] = useState<ProductReviewItem[]>([]);
+  const [searchLogs, setSearchLogs] = useState<SearchLogItem[]>([]);
   const [customerSearch, setCustomerSearch] = useState("");
   const [reviewFilterRating, setReviewFilterRating] = useState<string>("All");
 
@@ -111,6 +120,10 @@ export default function AdminPage() {
   );
 
   const [runningBackup, setRunningBackup] = useState(false);
+
+  const navy = settings.primaryColor || "#0F2537";
+  const gold = "#D4AF37";
+  const creamBg = "#FAF7F2";
 
   useEffect(() => {
     const linkId = "ibro-admin-fonts";
@@ -194,14 +207,17 @@ export default function AdminPage() {
     setMediaVersion(stamp);
 
     try {
-      const [pRes, oRes, sRes] = await Promise.all([
-        fetch(`/api/products?all=1&t=${stamp}`, {
-          cache: "no-store",
-        }).catch(() => null),
+      const [pRes, oRes, sRes, logRes] = await Promise.all([
+        fetch(`/api/products?all=1&t=${stamp}`, { cache: "no-store" }).catch(
+          () => null
+        ),
         fetch(`/api/orders?t=${stamp}`, { cache: "no-store" }).catch(
           () => null
         ),
         fetch(`/api/settings?t=${stamp}`, { cache: "no-store" }).catch(
+          () => null
+        ),
+        fetch(`/api/search-log?t=${stamp}`, { cache: "no-store" }).catch(
           () => null
         ),
       ]);
@@ -256,6 +272,13 @@ export default function AdminPage() {
           const mergedLocal = { ...DEFAULT_SETTINGS, ...JSON.parse(localS) };
           setSettings(mergedLocal);
           syncBannerStateFromSettings(mergedLocal);
+        }
+      }
+
+      if (logRes && logRes.ok) {
+        const logData = await logRes.json();
+        if (Array.isArray(logData.logs)) {
+          setSearchLogs(logData.logs);
         }
       }
 
@@ -473,17 +496,20 @@ export default function AdminPage() {
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    const existing = editingProductId
+      ? products.find((item) => item.id === editingProductId)
+      : null;
+
     const productObj: ProductItem = {
       id: editingProductId || `prod-${Date.now()}`,
       sku: pSku.trim() || `IBRO-${Math.floor(1000 + Math.random() * 9000)}`,
       name: pName.trim(),
       slug:
-        pName
+        existing?.slug ||
+        `${pName
           .trim()
           .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-") +
-        "-" +
-        Date.now().toString().slice(-4),
+          .replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`,
       description: pDescription.trim(),
       category: pCategory.trim(),
       gender: pGender,
@@ -733,6 +759,7 @@ export default function AdminPage() {
           settings,
           customers,
           reviews,
+          searchLogs,
         }),
       });
       const data = await res.json();
@@ -810,32 +837,39 @@ export default function AdminPage() {
   if (!isAuthenticated) {
     return (
       <main
-        style={adminFontStyle}
-        className="min-h-screen flex items-center justify-center bg-[#F4F7F5] p-5 leading-relaxed"
+        style={{ ...adminFontStyle, backgroundColor: creamBg }}
+        className="min-h-screen flex items-center justify-center p-5 leading-relaxed"
       >
-        <div className="w-full max-w-md bg-white p-8 rounded-3xl shadow-sm border border-[#E5ECE8]">
+        <div className="w-full max-w-md bg-white p-8 rounded-3xl shadow-md border border-[#E6DFD3]">
           <Link
             href="/"
-            className="text-xs font-medium text-[#6C7F87] hover:text-[#203746]"
+            className="text-xs font-semibold hover:underline"
+            style={{ color: gold }}
           >
             ← Back to Store
           </Link>
-          <p className="mt-6 text-[11px] uppercase tracking-[0.22em] text-[#7A8E96] font-semibold">
+          <p
+            className="mt-6 text-[11px] uppercase tracking-[0.22em] font-bold"
+            style={{ color: gold }}
+          >
             RESTRICTED AREA
           </p>
           <h1
-            style={adminHeadingStyle}
-            className="mt-1 text-3xl text-[#203746]"
+            style={{ ...adminHeadingStyle, color: navy }}
+            className="mt-1 text-3xl font-bold"
           >
             Admin Login
           </h1>
-          <p className="mt-2 text-xs text-[#5E727B] leading-relaxed">
+          <p className="mt-2 text-xs text-[#5A6F78] leading-relaxed">
             শুধুমাত্র অনুমোদিত Admin ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।
           </p>
 
           <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#203746] mb-1.5">
+              <label
+                className="block text-xs font-semibold mb-1.5"
+                style={{ color: navy }}
+              >
                 Admin Email
               </label>
               <input
@@ -844,11 +878,14 @@ export default function AdminPage() {
                 placeholder="admin@ibrofashion.com"
                 value={adminEmailInput}
                 onChange={(e) => setAdminEmailInput(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-[#D8E2DE] text-sm focus:outline-none focus:border-[#203746]"
+                className="w-full px-4 py-2.5 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#203746] mb-1.5">
+              <label
+                className="block text-xs font-semibold mb-1.5"
+                style={{ color: navy }}
+              >
                 Password
               </label>
               <input
@@ -857,7 +894,7 @@ export default function AdminPage() {
                 placeholder="••••••••"
                 value={adminPasswordInput}
                 onChange={(e) => setAdminPasswordInput(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-[#D8E2DE] text-sm focus:outline-none focus:border-[#203746]"
+                className="w-full px-4 py-2.5 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm focus:outline-none"
               />
             </div>
 
@@ -870,7 +907,8 @@ export default function AdminPage() {
             <button
               type="submit"
               disabled={authLoading}
-              className="w-full py-3 rounded-full bg-[#203746] hover:bg-[#172833] text-white text-xs font-semibold tracking-wide transition cursor-pointer"
+              style={{ backgroundColor: navy }}
+              className="w-full py-3 rounded-full text-white text-xs font-semibold tracking-wide transition hover:opacity-95 cursor-pointer"
             >
               {authLoading ? "যাচাই করা হচ্ছে..." : "Login to Admin Dashboard"}
             </button>
@@ -882,71 +920,83 @@ export default function AdminPage() {
 
   return (
     <main
-      style={adminFontStyle}
-      className="min-h-screen bg-[#F6F8F7] text-[#203746] leading-relaxed"
+      style={{ ...adminFontStyle, backgroundColor: creamBg, color: navy }}
+      className="min-h-screen leading-relaxed"
     >
       <div className="max-w-6xl mx-auto px-4 md:px-6 pt-7 pb-24">
-        <div className="bg-white rounded-3xl border border-[#E6ECE9] p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+        <div
+          style={{ backgroundColor: navy }}
+          className="rounded-3xl border border-[#24415A] p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 text-white shadow-sm"
+        >
           <div>
             <Link
               href="/"
-              className="text-xs font-medium text-[#6A7E87] hover:text-[#203746]"
+              style={{ color: gold }}
+              className="text-xs font-semibold hover:underline"
             >
               ← View Live Website
             </Link>
-            <h1
-              style={adminHeadingStyle}
-              className="mt-1 text-2xl md:text-4xl text-[#203746]"
-            >
+            <h1 style={adminHeadingStyle} className="mt-1 text-2xl md:text-4xl">
               {settings.siteName} Admin Dashboard
             </h1>
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3.5 py-1.5 rounded-full">
+            <span
+              style={{ backgroundColor: "rgba(212, 175, 55, 0.16)", color: gold }}
+              className="text-xs font-semibold border border-[#D4AF37]/40 px-3.5 py-1.5 rounded-full"
+            >
               ● Public Items: {publicCount} / {products.length}
             </span>
             <button
               type="button"
               onClick={handleLogout}
-              className="px-4 py-1.5 rounded-full bg-[#EEF2F0] hover:bg-[#E1E8E4] text-xs font-semibold text-[#203746] transition cursor-pointer"
+              className="px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition cursor-pointer"
             >
               Logout
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mt-5">
-          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
-              Public / Total Products
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3.5 mt-5">
+          <div className="bg-white rounded-2xl border border-[#E6DFD3] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#6E828B] font-semibold">
+              Public / Total
             </span>
-            <div className="mt-1 text-2xl font-bold text-[#203746]">
+            <div className="mt-1 text-2xl font-bold" style={{ color: navy }}>
               {publicCount} / {products.length}
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
+          <div className="bg-white rounded-2xl border border-[#E6DFD3] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#6E828B] font-semibold">
               Total Orders
             </span>
-            <div className="mt-1 text-2xl font-bold text-[#203746]">
+            <div className="mt-1 text-2xl font-bold" style={{ color: navy }}>
               {orders.length}
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
-              Customer Profiles
+          <div className="bg-white rounded-2xl border border-[#E6DFD3] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#6E828B] font-semibold">
+              Customers
             </span>
-            <div className="mt-1 text-2xl font-bold text-[#203746]">
+            <div className="mt-1 text-2xl font-bold" style={{ color: navy }}>
               {customers.length}
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-[#E6ECE9] p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#72858D] font-semibold">
-              Ratings &amp; Reviews
+          <div className="bg-white rounded-2xl border border-[#E6DFD3] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#6E828B] font-semibold">
+              Reviews
             </span>
-            <div className="mt-1 text-2xl font-bold text-[#203746]">
+            <div className="mt-1 text-2xl font-bold" style={{ color: navy }}>
               {reviews.length}
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#E6DFD3] p-4">
+            <span className="text-[11px] uppercase tracking-wider text-[#6E828B] font-semibold">
+              Search Logs
+            </span>
+            <div className="mt-1 text-2xl font-bold" style={{ color: gold }}>
+              {searchLogs.length}
             </div>
           </div>
         </div>
@@ -960,6 +1010,7 @@ export default function AdminPage() {
               label: `👥 Customer Profiles (${customers.length})`,
             },
             { id: "reviews", label: `⭐ Ratings & Reviews (${reviews.length})` },
+            { id: "analytics", label: `🔍 Search Analytics (${searchLogs.length})` },
             { id: "payments", label: "💳 Advance & Mobile Banking" },
             { id: "editor", label: "🎨 Website & Media Editor" },
             { id: "backup", label: "☁️ Google Drive Backup" },
@@ -971,10 +1022,15 @@ export default function AdminPage() {
                 setActiveTab(tab.id as AdminTab);
                 setStatusMsg("");
               }}
+              style={
+                activeTab === tab.id
+                  ? { backgroundColor: navy, color: "#FFFFFF" }
+                  : undefined
+              }
               className={`px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                 activeTab === tab.id
-                  ? "bg-[#203746] text-white shadow-xs"
-                  : "bg-white text-[#203746] border border-[#E2E9E5] hover:bg-[#EEF3F0]"
+                  ? "shadow-xs ring-1 ring-[#D4AF37]/60"
+                  : "bg-white text-[#0F2537] border border-[#E6DFD3] hover:border-[#D4AF37]"
               }`}
             >
               {tab.label}
@@ -1001,9 +1057,9 @@ export default function AdminPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <form
               onSubmit={handleSaveProduct}
-              className="lg:col-span-5 bg-white p-6 rounded-3xl border border-[#E6ECE9] space-y-3.5"
+              className="lg:col-span-5 bg-white p-6 rounded-3xl border border-[#E6DFD3] space-y-3.5"
             >
-              <h2 style={adminHeadingStyle} className="text-xl text-[#203746]">
+              <h2 style={adminHeadingStyle} className="text-xl" >
                 {editingProductId
                   ? "✏️ প্রোডাক্ট এডিট করুন"
                   : "➕ নতুন প্রোডাক্ট যোগ করুন"}
@@ -1018,7 +1074,7 @@ export default function AdminPage() {
                   value={pName}
                   onChange={(e) => setPName(e.target.value)}
                   placeholder="যেমন: Premium Cotton Panjabi"
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
 
@@ -1032,7 +1088,7 @@ export default function AdminPage() {
                     value={pSku}
                     onChange={(e) => setPSku(e.target.value)}
                     placeholder="IBRO-PJ-101"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                   />
                 </div>
                 <div>
@@ -1045,7 +1101,7 @@ export default function AdminPage() {
                     required
                     value={pStock}
                     onChange={(e) => setPStock(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                   />
                 </div>
               </div>
@@ -1059,7 +1115,7 @@ export default function AdminPage() {
                     value={pCategory}
                     onChange={(e) => setPCategory(e.target.value)}
                     placeholder="Shirts / T-Shirts / Panjabi"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                   />
                 </div>
                 <div>
@@ -1069,7 +1125,7 @@ export default function AdminPage() {
                   <select
                     value={pGender}
                     onChange={(e) => setPGender(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm bg-white"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-sm bg-white"
                   >
                     <option value="Men">Men</option>
                     <option value="Women">Women</option>
@@ -1089,7 +1145,7 @@ export default function AdminPage() {
                     value={pPrice}
                     onChange={(e) => setPPrice(e.target.value)}
                     placeholder="1490"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                   />
                 </div>
                 <div>
@@ -1102,7 +1158,7 @@ export default function AdminPage() {
                     value={pComparePrice}
                     onChange={(e) => setPComparePrice(e.target.value)}
                     placeholder="1850"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                   />
                 </div>
               </div>
@@ -1116,7 +1172,7 @@ export default function AdminPage() {
                     value={pSizes}
                     onChange={(e) => setPSizes(e.target.value)}
                     placeholder="M, L, XL, XXL"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                   />
                 </div>
                 <div>
@@ -1127,7 +1183,7 @@ export default function AdminPage() {
                     value={pColors}
                     onChange={(e) => setPColors(e.target.value)}
                     placeholder="Black, White, Navy"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                   />
                 </div>
               </div>
@@ -1141,7 +1197,7 @@ export default function AdminPage() {
                   value={pDescription}
                   onChange={(e) => setPDescription(e.target.value)}
                   placeholder="কাপড়ের মান ও বিস্তারিত বিবরণ..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
 
@@ -1170,7 +1226,7 @@ export default function AdminPage() {
                         <img
                           src={withCacheBust(img, mediaVersion)}
                           alt="Preview"
-                          className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
+                          className="w-16 h-16 object-cover rounded-xl border border-[#E6DFD3]"
                         />
                         <button
                           type="button"
@@ -1201,7 +1257,8 @@ export default function AdminPage() {
               <div className="flex items-center gap-2.5 pt-2">
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition cursor-pointer"
+                  style={{ backgroundColor: navy }}
+                  className="px-6 py-2.5 rounded-full text-white text-xs font-semibold transition hover:opacity-95 cursor-pointer"
                 >
                   {editingProductId ? "Save Changes" : "Publish Product"}
                 </button>
@@ -1209,7 +1266,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     onClick={resetProductForm}
-                    className="px-4 py-2.5 rounded-full bg-[#EEF2F0] text-xs font-semibold cursor-pointer"
+                    className="px-4 py-2.5 rounded-full bg-[#FAF7F2] border border-[#DDD4C5] text-xs font-semibold cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1217,11 +1274,8 @@ export default function AdminPage() {
               </div>
             </form>
 
-            <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-[#E6ECE9]">
-              <h2
-                style={adminHeadingStyle}
-                className="text-xl text-[#203746] mb-4"
-              >
+            <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-[#E6DFD3]">
+              <h2 style={adminHeadingStyle} className="text-xl mb-4">
                 সকল প্রোডাক্ট ({products.length}) · পাবলিক: {publicCount}
               </h2>
               {products.length === 0 ? (
@@ -1235,7 +1289,7 @@ export default function AdminPage() {
                       key={p.id}
                       className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border ${
                         p.active
-                          ? "bg-[#FAFDFB] border-[#E6ECE9]"
+                          ? "bg-[#FAF7F2] border-[#E6DFD3]"
                           : "bg-gray-50 border-gray-200 opacity-70"
                       }`}
                     >
@@ -1244,10 +1298,10 @@ export default function AdminPage() {
                           <img
                             src={withCacheBust(p.image_urls[0], mediaVersion)}
                             alt={p.name}
-                            className="w-16 h-16 object-cover rounded-xl border border-[#E2E9E5]"
+                            className="w-16 h-16 object-cover rounded-xl border border-[#E6DFD3]"
                           />
                         ) : (
-                          <div className="w-16 h-16 rounded-xl border border-[#E2E9E5] bg-[#EEF2F0] flex items-center justify-center text-[10px] text-[#72858D]">
+                          <div className="w-16 h-16 rounded-xl border border-[#E6DFD3] bg-white flex items-center justify-center text-[10px] text-[#72858D]">
                             No Img
                           </div>
                         )}
@@ -1256,9 +1310,7 @@ export default function AdminPage() {
                             SKU: <strong>{p.sku}</strong> · {p.gender} /{" "}
                             {p.category}
                           </div>
-                          <h3 className="font-semibold text-sm text-[#203746]">
-                            {p.name}
-                          </h3>
+                          <h3 className="font-semibold text-sm">{p.name}</h3>
                           <div className="text-xs mt-0.5">
                             <strong>৳{p.price}</strong> · Stock:{" "}
                             <strong>{p.stock}</strong> ·{" "}
@@ -1276,17 +1328,24 @@ export default function AdminPage() {
                       </div>
 
                       <div className="flex items-center gap-1.5">
+                        <Link
+                          href={`/product/${p.slug || p.id}`}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#DDD4C5] bg-white text-xs font-medium"
+                        >
+                          View
+                        </Link>
                         <button
                           type="button"
                           onClick={() => handleEditProductClick(p)}
-                          className="px-3 py-1.5 rounded-lg bg-[#203746] text-white text-xs font-medium cursor-pointer"
+                          style={{ backgroundColor: navy }}
+                          className="px-3 py-1.5 rounded-lg text-white text-xs font-medium cursor-pointer"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
                           onClick={() => handleToggleProductVisibility(p)}
-                          className="px-3 py-1.5 rounded-lg bg-[#EEF2F0] text-[#203746] text-xs font-medium cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-white border border-[#DDD4C5] text-xs font-medium cursor-pointer"
                         >
                           {p.active ? "Hide" : "Publish"}
                         </button>
@@ -1307,11 +1366,8 @@ export default function AdminPage() {
         )}
 
         {activeTab === "orders" && (
-          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
-            <h2
-              style={adminHeadingStyle}
-              className="text-2xl text-[#203746] mb-4"
-            >
+          <div className="bg-white p-6 rounded-3xl border border-[#E6DFD3]">
+            <h2 style={adminHeadingStyle} className="text-2xl mb-4">
               Order Management &amp; Advance Payment Verification
             </h2>
             {orders.length === 0 ? (
@@ -1329,14 +1385,12 @@ export default function AdminPage() {
                   return (
                     <div
                       key={orderKey}
-                      className="border border-[#E2E9E5] rounded-2xl p-4 md:p-5 bg-[#FAFDFB]"
+                      className="border border-[#E6DFD3] rounded-2xl p-4 md:p-5 bg-[#FAF7F2]"
                     >
-                      <div className="flex flex-wrap justify-between gap-4 border-b border-[#E8EFEA] pb-3.5">
+                      <div className="flex flex-wrap justify-between gap-4 border-b border-[#E6DFD3] pb-3.5">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <strong className="text-base text-[#203746]">
-                              {order.order_number}
-                            </strong>
+                            <strong className="text-base">{order.order_number}</strong>
                             <span className="text-xs text-[#72858D]">
                               {new Date(order.created_at).toLocaleString()}
                             </span>
@@ -1385,8 +1439,8 @@ export default function AdminPage() {
                             </button>
                           )}
 
-                          <div className="bg-white border border-[#E2E9E5] p-3.5 rounded-xl min-w-[260px] text-xs">
-                            <div className="font-bold text-[#203746]">
+                          <div className="bg-white border border-[#E6DFD3] p-3.5 rounded-xl min-w-[260px] text-xs">
+                            <div className="font-bold">
                               💳 {order.payment_method} Advance: ৳
                               {order.advance_amount} / Total: ৳{order.total}
                             </div>
@@ -1406,7 +1460,7 @@ export default function AdminPage() {
                                       .value as OrderRecord["payment_status"],
                                   })
                                 }
-                                className="px-2 py-1 rounded-lg border border-[#D8E2DE] bg-white text-xs"
+                                className="px-2 py-1 rounded-lg border border-[#DDD4C5] bg-white text-xs"
                               >
                                 <option value="pending_verification">
                                   Pending Verification
@@ -1420,7 +1474,7 @@ export default function AdminPage() {
                       </div>
 
                       <div className="my-3 text-xs">
-                        <strong className="text-[#203746]">Ordered Items:</strong>
+                        <strong>Ordered Items:</strong>
                         <ul className="mt-1.5 space-y-1 pl-4 list-disc text-[#465A62]">
                           {(order.items || []).map((it, i) => (
                             <li key={i}>
@@ -1452,12 +1506,17 @@ export default function AdminPage() {
                             onClick={() =>
                               handleUpdateOrder(order.id, { order_status: st })
                             }
+                            style={
+                              order.order_status === st && st !== "Cancelled"
+                                ? { backgroundColor: navy, color: "#FFFFFF" }
+                                : undefined
+                            }
                             className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
                               order.order_status === st
                                 ? st === "Cancelled"
                                   ? "bg-red-600 text-white"
-                                  : "bg-[#203746] text-white"
-                                : "bg-[#EEF2F0] text-[#203746] hover:bg-[#E1E8E4]"
+                                  : ""
+                                : "bg-white border border-[#DDD4C5] hover:border-[#D4AF37]"
                             }`}
                           >
                             {st}
@@ -1473,49 +1532,33 @@ export default function AdminPage() {
         )}
 
         {activeTab === "customers" && (
-          <div
-            style={{
-              boxShadow:
-                "0 14px 34px -10px rgba(32, 55, 70, 0.12), 0 4px 12px -2px rgba(32, 55, 70, 0.06)",
-            }}
-            className="bg-white p-6 md:p-7 rounded-3xl border border-[#DCE6E2]"
-          >
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#EAF0ED]">
+          <div className="bg-white p-6 md:p-7 rounded-3xl border border-[#E6DFD3]">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#E6DFD3]">
               <div>
-                <h2
-                  style={adminHeadingStyle}
-                  className="text-2xl md:text-3xl text-[#203746] font-semibold"
-                >
+                <h2 style={adminHeadingStyle} className="text-2xl md:text-3xl font-semibold">
                   Customer Profiles ({filteredCustomers.length})
                 </h2>
                 <p className="text-xs md:text-sm text-[#5A6F78] mt-1">
                   কাস্টমারদের তৈরি প্রোফাইল, যোগাযোগের তথ্য, অ্যাকাউন্ট আইডি
-                  (00000 থেকে শুরু) এবং প্রোফাইল ছবি এখানে সুন্দরভাবে সাজানো
-                  আছে।
+                  (00000 থেকে শুরু) এবং প্রোফাইল ছবি।
                 </p>
               </div>
 
-              <div
-                style={{
-                  boxShadow:
-                    "0 6px 16px -4px rgba(32, 55, 70, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9)",
-                }}
-                className="relative flex items-center bg-[#F9FBFA] border-2 border-[#203746]/25 focus-within:border-[#203746] focus-within:bg-white rounded-2xl px-3.5 py-2.5 w-full md:w-80 transition-all"
-              >
+              <div className="relative flex items-center bg-[#FAF7F2] border border-[#DDD4C5] rounded-2xl px-3.5 py-2.5 w-full md:w-80">
                 <span className="text-sm mr-2.5 select-none">🔎</span>
                 <input
                   type="text"
                   placeholder="নাম, ইমেইল, ফোন বা Account ID খুঁজুন..."
                   value={customerSearch}
                   onChange={(e) => setCustomerSearch(e.target.value)}
-                  className="w-full bg-transparent text-xs md:text-sm font-medium text-[#203746] placeholder:text-[#788C94] focus:outline-none"
+                  className="w-full bg-transparent text-xs md:text-sm font-medium focus:outline-none"
                 />
                 {customerSearch && (
                   <button
                     type="button"
                     onClick={() => setCustomerSearch("")}
                     aria-label="Clear search"
-                    className="ml-2 w-6 h-6 rounded-full bg-[#E6ECE9] hover:bg-[#D5DFDA] text-[#203746] text-xs font-bold flex items-center justify-center cursor-pointer"
+                    className="ml-2 w-6 h-6 rounded-full bg-white border border-[#DDD4C5] text-xs font-bold flex items-center justify-center cursor-pointer"
                   >
                     ✕
                   </button>
@@ -1524,7 +1567,7 @@ export default function AdminPage() {
             </div>
 
             {filteredCustomers.length === 0 ? (
-              <div className="py-12 text-center bg-[#F9FBFA] rounded-2xl border border-dashed border-[#D6E0DC] mt-5">
+              <div className="py-12 text-center bg-[#FAF7F2] rounded-2xl border border-dashed border-[#DDD4C5] mt-5">
                 <p className="text-sm font-medium text-[#6A7E87]">
                   কোনো কাস্টমার প্রোফাইল পাওয়া যায়নি।
                 </p>
@@ -1534,43 +1577,24 @@ export default function AdminPage() {
                 {filteredCustomers.map((cust) => (
                   <div
                     key={cust.id}
-                    style={{
-                      boxShadow:
-                        "0 8px 20px -6px rgba(32, 55, 70, 0.10), 0 2px 6px -1px rgba(32, 55, 70, 0.05)",
-                    }}
-                    className="group w-full rounded-2xl border border-[#DCE6E2] hover:border-[#203746]/40 bg-gradient-to-r from-white via-[#FCFDFC] to-[#F4F8F7] px-4 md:px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all hover:-translate-y-0.5"
+                    className="w-full rounded-2xl border border-[#E6DFD3] bg-[#FAF7F2] px-4 md:px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                   >
                     <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <img
-                          src={
-                            cust.avatar_url
-                              ? withCacheBust(cust.avatar_url, mediaVersion)
-                              : "https://ui-avatars.com/api/?name=" +
-                                encodeURIComponent(
-                                  cust.full_name || "Customer"
-                                ) +
-                                "&background=203746&color=ffffff"
-                          }
-                          alt={cust.full_name}
-                          style={{
-                            width: "42px",
-                            height: "42px",
-                            minWidth: "42px",
-                            minHeight: "42px",
-                            maxWidth: "42px",
-                            maxHeight: "42px",
-                            objectFit: "cover",
-                            borderRadius: "9999px",
-                            border: "2px solid #203746",
-                            boxShadow: "0 4px 10px rgba(32, 55, 70, 0.18)",
-                          }}
-                        />
-                      </div>
+                      <img
+                        src={
+                          cust.avatar_url
+                            ? withCacheBust(cust.avatar_url, mediaVersion)
+                            : "https://ui-avatars.com/api/?name=" +
+                              encodeURIComponent(cust.full_name || "Customer") +
+                              "&background=0F2537&color=D4AF37"
+                        }
+                        alt={cust.full_name}
+                        className="w-11 h-11 rounded-full object-cover border-2 border-[#D4AF37] shrink-0"
+                      />
 
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base md:text-lg font-bold text-[#182B37] truncate">
+                          <h3 className="text-base md:text-lg font-bold truncate">
                             {cust.full_name || "Unnamed Customer"}
                           </h3>
                           <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -1579,28 +1603,17 @@ export default function AdminPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs md:text-sm text-[#3A4F59]">
-                          <span className="inline-flex items-center gap-1.5 font-medium">
-                            <span>✉️</span>
-                            <span className="break-all">{cust.email || "—"}</span>
-                          </span>
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#203746]">
-                            <span>📞</span>
-                            <span>{cust.phone || "—"}</span>
-                          </span>
+                          <span>✉️ {cust.email || "—"}</span>
+                          <span className="font-semibold">📞 {cust.phone || "—"}</span>
                         </div>
                       </div>
                     </div>
 
-                    <div
-                      style={{
-                        boxShadow: "inset 0 1px 2px rgba(32, 55, 70, 0.08)",
-                      }}
-                      className="lg:text-right bg-white border border-[#DCE6E2] rounded-xl px-4 py-2.5 shrink-0"
-                    >
+                    <div className="lg:text-right bg-white border border-[#E6DFD3] rounded-xl px-4 py-2.5 shrink-0">
                       <span className="block text-[10px] uppercase tracking-wider font-bold text-[#6E828B]">
                         Account ID
                       </span>
-                      <span className="block mt-0.5 font-mono text-sm font-bold tracking-widest text-[#203746] select-all">
+                      <span className="block mt-0.5 font-mono text-sm font-bold tracking-widest select-all">
                         {cust.accountId}
                       </span>
                     </div>
@@ -1612,13 +1625,10 @@ export default function AdminPage() {
         )}
 
         {activeTab === "reviews" && (
-          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9]">
+          <div className="bg-white p-6 rounded-3xl border border-[#E6DFD3]">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
               <div>
-                <h2
-                  style={adminHeadingStyle}
-                  className="text-2xl text-[#203746]"
-                >
+                <h2 style={adminHeadingStyle} className="text-2xl">
                   Ratings &amp; Reviews ({filteredReviews.length})
                 </h2>
                 <p className="text-xs text-[#6A7E87] mt-0.5">
@@ -1631,10 +1641,15 @@ export default function AdminPage() {
                     type="button"
                     key={starOpt}
                     onClick={() => setReviewFilterRating(starOpt)}
+                    style={
+                      reviewFilterRating === starOpt
+                        ? { backgroundColor: navy, color: "#FFFFFF" }
+                        : undefined
+                    }
                     className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
                       reviewFilterRating === starOpt
-                        ? "bg-[#203746] text-white"
-                        : "bg-[#EEF2F0] text-[#203746]"
+                        ? ""
+                        : "bg-[#FAF7F2] border border-[#DDD4C5]"
                     }`}
                   >
                     {starOpt === "All" ? "All Stars" : `${starOpt} ★`}
@@ -1652,14 +1667,12 @@ export default function AdminPage() {
                 {filteredReviews.map((rev) => (
                   <div
                     key={rev.id}
-                    className="p-4 rounded-2xl border border-[#E6ECE9] bg-[#FAFDFB] flex flex-wrap items-start justify-between gap-4"
+                    className="p-4 rounded-2xl border border-[#E6DFD3] bg-[#FAF7F2] flex flex-wrap items-start justify-between gap-4"
                   >
                     <div className="space-y-1 text-xs max-w-2xl">
                       <div className="flex flex-wrap items-center gap-2">
-                        <strong className="text-sm text-[#203746]">
-                          {rev.customer_name}
-                        </strong>
-                        <span className="text-amber-500 font-bold">
+                        <strong className="text-sm">{rev.customer_name}</strong>
+                        <span style={{ color: gold }} className="font-bold">
                           {"★".repeat(rev.rating)} ({rev.rating}/5)
                         </span>
                         <span className="text-[#72858D]">
@@ -1693,12 +1706,58 @@ export default function AdminPage() {
           </div>
         )}
 
+        {activeTab === "analytics" && (
+          <div className="bg-white p-6 rounded-3xl border border-[#E6DFD3] space-y-5">
+            <div>
+              <h2 style={adminHeadingStyle} className="text-2xl">
+                Customer Search Analytics ({searchLogs.length})
+              </h2>
+              <p className="text-xs text-[#6A7E87] mt-0.5">
+                কাস্টমাররা ওয়েবসাইটে কী লিখে সার্চ করছে এবং কোন রেফারার থেকে আসছে।
+              </p>
+            </div>
+
+            {searchLogs.length === 0 ? (
+              <p className="text-sm text-[#72858D] py-8 text-center">
+                এখনো কোনো সার্চ লগ রেকর্ড হয়নি।
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E6DFD3] text-[#5A6F78]">
+                      <th className="py-2.5 px-3">Keyword / Query</th>
+                      <th className="py-2.5 px-3">Referrer</th>
+                      <th className="py-2.5 px-3">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {searchLogs.map((log) => (
+                      <tr key={log.id} className="border-b border-[#F2ECE3]">
+                        <td className="py-2.5 px-3 font-semibold">{log.query}</td>
+                        <td className="py-2.5 px-3 text-[#6A7E87] truncate max-w-xs">
+                          {log.referrer || "Direct"}
+                        </td>
+                        <td className="py-2.5 px-3 text-[#6A7E87]">
+                          {log.created_at
+                            ? new Date(log.created_at).toLocaleString()
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         {activeTab === "payments" && (
           <form
             onSubmit={handleSaveSettings}
-            className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-4"
+            className="bg-white p-6 rounded-3xl border border-[#E6DFD3] max-w-3xl space-y-4"
           >
-            <h2 style={adminHeadingStyle} className="text-2xl text-[#203746]">
+            <h2 style={adminHeadingStyle} className="text-2xl">
               Advance Payment, Mobile Banking &amp; WhatsApp Settings
             </h2>
             <p className="text-xs text-[#6A7E87]">
@@ -1717,7 +1776,7 @@ export default function AdminPage() {
                     setSettings({ ...settings, bkashNumber: e.target.value })
                   }
                   placeholder="017XXXXXXXX"
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
               <div>
@@ -1730,7 +1789,7 @@ export default function AdminPage() {
                     setSettings({ ...settings, nagadNumber: e.target.value })
                   }
                   placeholder="018XXXXXXXX"
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
               <div>
@@ -1743,7 +1802,7 @@ export default function AdminPage() {
                     setSettings({ ...settings, rocketNumber: e.target.value })
                   }
                   placeholder="019XXXXXXXX"
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
             </div>
@@ -1763,7 +1822,7 @@ export default function AdminPage() {
                       advancePaymentAmount: Number(e.target.value),
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
               <div>
@@ -1780,7 +1839,7 @@ export default function AdminPage() {
                       deliveryFeeInsideDhaka: Number(e.target.value),
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
               <div>
@@ -1797,7 +1856,7 @@ export default function AdminPage() {
                       deliveryFeeOutsideDhaka: Number(e.target.value),
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
             </div>
@@ -1812,7 +1871,7 @@ export default function AdminPage() {
                 onChange={(e) =>
                   setSettings({ ...settings, advancePaymentNote: e.target.value })
                 }
-                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
               />
             </div>
 
@@ -1826,13 +1885,14 @@ export default function AdminPage() {
                   setSettings({ ...settings, whatsappNumber: e.target.value })
                 }
                 placeholder="8801700000000"
-                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
               />
             </div>
 
             <button
               type="submit"
-              className="px-6 py-3 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition cursor-pointer"
+              style={{ backgroundColor: navy }}
+              className="px-6 py-3 rounded-full text-white text-xs font-semibold transition hover:opacity-95 cursor-pointer"
             >
               Save Payment &amp; WhatsApp Settings
             </button>
@@ -1842,9 +1902,9 @@ export default function AdminPage() {
         {activeTab === "editor" && (
           <form
             onSubmit={handleSaveSettings}
-            className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-4xl space-y-5"
+            className="bg-white p-6 rounded-3xl border border-[#E6DFD3] max-w-4xl space-y-5"
           >
-            <h2 style={adminHeadingStyle} className="text-2xl text-[#203746]">
+            <h2 style={adminHeadingStyle} className="text-2xl">
               Website Editor, Banner Photo/Video &amp; Live Theme
             </h2>
 
@@ -1858,7 +1918,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setSettings({ ...settings, siteName: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
               <div>
@@ -1870,7 +1930,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setSettings({ ...settings, siteSubName: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
             </div>
@@ -1884,11 +1944,11 @@ export default function AdminPage() {
                 onChange={(e) =>
                   setSettings({ ...settings, tagline: e.target.value })
                 }
-                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
               />
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9]">
+            <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3]">
               <label className="block text-xs font-bold mb-2">
                 Logo পরিবর্তন (URL দিন অথবা ছবি আপলোড করুন)
               </label>
@@ -1898,7 +1958,7 @@ export default function AdminPage() {
                 onChange={(e) =>
                   setSettings({ ...settings, logoUrl: e.target.value })
                 }
-                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm bg-white"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-sm bg-white"
               />
               <input
                 type="file"
@@ -1908,7 +1968,7 @@ export default function AdminPage() {
               />
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9] space-y-3">
+            <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold">
                   🎬 Hero Banner (ছবি অথবা ভিডিও আপলোড/URL)
@@ -1933,7 +1993,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setHeroMediaType(e.target.value as "image" | "video")
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                   >
                     <option value="image">Image (ছবি)</option>
                     <option value="video">Video (ভিডিও)</option>
@@ -1953,7 +2013,7 @@ export default function AdminPage() {
                       });
                     }}
                     placeholder="https://... (ছবি বা .mp4 ভিডিও লিংক)"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                   />
                 </div>
               </div>
@@ -1992,7 +2052,7 @@ export default function AdminPage() {
               )}
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAFDFB] border border-[#E6ECE9] space-y-3">
+            <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold">
                   🏷️ Special Offer / Discount Banner (ছবি বা ভিডিও)
@@ -2015,7 +2075,7 @@ export default function AdminPage() {
                   <input
                     value={discountSubtitle}
                     onChange={(e) => setDiscountSubtitle(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                   />
                 </div>
                 <div>
@@ -2025,7 +2085,7 @@ export default function AdminPage() {
                   <input
                     value={discountTitle}
                     onChange={(e) => setDiscountTitle(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                   />
                 </div>
               </div>
@@ -2037,7 +2097,7 @@ export default function AdminPage() {
                 <input
                   value={discountDescription}
                   onChange={(e) => setDiscountDescription(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                 />
               </div>
 
@@ -2051,7 +2111,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setDiscountMediaType(e.target.value as "image" | "video")
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                   >
                     <option value="image">Image (ছবি)</option>
                     <option value="video">Video (ভিডিও)</option>
@@ -2064,7 +2124,7 @@ export default function AdminPage() {
                   <input
                     value={discountMediaUrl}
                     onChange={(e) => setDiscountMediaUrl(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                   />
                 </div>
               </div>
@@ -2097,7 +2157,7 @@ export default function AdminPage() {
                       fontFamily: e.target.value as StoreSettings["fontFamily"],
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-xs bg-white"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] text-xs bg-white"
                 >
                   <option value="Hind Siliguri + Playfair Display">
                     Hind Siliguri + Playfair Display (Bangla &amp; Editorial)
@@ -2121,7 +2181,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setSettings({ ...settings, primaryColor: e.target.value })
                   }
-                  className="w-full h-10 rounded-xl border border-[#D8E2DE] p-1 bg-white"
+                  className="w-full h-10 rounded-xl border border-[#DDD4C5] p-1 bg-white"
                 />
               </div>
 
@@ -2135,7 +2195,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setSettings({ ...settings, accentBgColor: e.target.value })
                   }
-                  className="w-full h-10 rounded-xl border border-[#D8E2DE] p-1 bg-white"
+                  className="w-full h-10 rounded-xl border border-[#DDD4C5] p-1 bg-white"
                 />
               </div>
             </div>
@@ -2150,7 +2210,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setSettings({ ...settings, heroTitleLine1: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
               <div>
@@ -2162,7 +2222,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setSettings({ ...settings, heroTitleItalic: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
                 />
               </div>
             </div>
@@ -2176,7 +2236,7 @@ export default function AdminPage() {
                 onChange={(e) =>
                   setSettings({ ...settings, heroDescription: e.target.value })
                 }
-                className="w-full px-3.5 py-2 rounded-xl border border-[#D8E2DE] text-sm"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#DDD4C5] bg-[#FAF7F2] text-sm"
               />
             </div>
 
@@ -2209,7 +2269,8 @@ export default function AdminPage() {
 
             <button
               type="submit"
-              className="px-6 py-3 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition cursor-pointer"
+              style={{ backgroundColor: navy }}
+              className="px-6 py-3 rounded-full text-white text-xs font-semibold transition hover:opacity-95 cursor-pointer"
             >
               Save Website Design &amp; Content
             </button>
@@ -2217,16 +2278,16 @@ export default function AdminPage() {
         )}
 
         {activeTab === "backup" && (
-          <div className="bg-white p-6 rounded-3xl border border-[#E6ECE9] max-w-3xl space-y-5">
-            <h2 style={adminHeadingStyle} className="text-2xl text-[#203746]">
+          <div className="bg-white p-6 rounded-3xl border border-[#E6DFD3] max-w-3xl space-y-5">
+            <h2 style={adminHeadingStyle} className="text-2xl">
               Google Drive OAuth Connection &amp; Daily Full Backup
             </h2>
             <p className="text-xs text-[#6A7E87] leading-relaxed">
-              আপনার স্টোরের সকল Products, Orders, Customer Profiles, Reviews
-              এবং Website Settings ব্যাকআপ হিসেবে সংরক্ষিত হবে।
+              আপনার স্টোরের সকল Products, Orders, Customer Profiles, Reviews,
+              Search Logs এবং Website Settings ব্যাকআপ হিসেবে সংরক্ষিত হবে।
             </p>
 
-            <div className="p-4 rounded-2xl bg-[#F4F8F7] border border-[#E0EAE7] flex flex-wrap items-center justify-between gap-4">
+            <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] flex flex-wrap items-center justify-between gap-4">
               <div className="text-xs">
                 <strong>Google Drive Status: </strong>
                 {settings.googleDriveConnected ? (
@@ -2249,7 +2310,8 @@ export default function AdminPage() {
 
               <a
                 href="/api/auth/google-drive"
-                className="px-5 py-2.5 rounded-full bg-[#203746] hover:bg-[#162733] text-white text-xs font-semibold transition"
+                style={{ backgroundColor: navy }}
+                className="px-5 py-2.5 rounded-full text-white text-xs font-semibold transition hover:opacity-95"
               >
                 {settings.googleDriveConnected
                   ? "Reconnect Google Drive"
