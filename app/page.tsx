@@ -32,6 +32,11 @@ interface ProductReview {
   created_at: string;
 }
 
+type OrderWithEmail = OrderRecord & {
+  customer_email?: string;
+  customer_id?: string;
+};
+
 const CATEGORY_STRIP = [
   { name: "Men's Fashion", filterKey: "Men", icon: "👔" },
   { name: "Women's Fashion", filterKey: "Women", icon: "👗" },
@@ -70,7 +75,7 @@ export default function Home() {
   const [userOrdersCount, setUserOrdersCount] = useState<number>(0);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
 
-  // Checkout states (আগের সব ফিল্ড অক্ষুণ্ণ)
+  // Checkout states
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -194,12 +199,15 @@ export default function Home() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!Array.isArray(d?.orders)) return;
-        const count = d.orders.filter(
-          (o: OrderRecord) =>
+        const userEmail = (currentUser.email || "").toLowerCase();
+        const count = (d.orders as OrderWithEmail[]).filter((o) => {
+          const orderEmail = String(o.customer_email || "").toLowerCase();
+          return (
             o.phone === currentUser.phone ||
-            (o.customer_email &&
-              o.customer_email.toLowerCase() === currentUser.email.toLowerCase())
-        ).length;
+            (Boolean(userEmail) && orderEmail === userEmail) ||
+            (Boolean(currentUser.id) && o.customer_id === currentUser.id)
+          );
+        }).length;
         setUserOrdersCount(count);
       })
       .catch(() => null);
@@ -394,8 +402,8 @@ export default function Home() {
     ""
   );
   const isHeroVideo =
-    (settings as any).heroMediaType === "video" ||
-    /\.(mp4|webm|ogg)(\?|$)/i.test(settings.heroBannerUrl || "");
+    (settings as StoreSettings & { heroMediaType?: string }).heroMediaType ===
+      "video" || /\.(mp4|webm|ogg)(\?|$)/i.test(settings.heroBannerUrl || "");
 
   const seoJsonLd = {
     "@context": "https://schema.org",
@@ -403,17 +411,25 @@ export default function Home() {
       {
         "@type": "Organization",
         name: settings.siteName || "IBRO Fashion House",
-        url: typeof window !== "undefined" ? window.location.origin : "https://ibrofashion.com",
+        url:
+          typeof window !== "undefined"
+            ? window.location.origin
+            : "https://ibrofashion.com",
         logo: settings.logoUrl || undefined,
       },
       {
         "@type": "WebSite",
         name: settings.siteName || "IBRO Fashion House",
-        url: typeof window !== "undefined" ? window.location.origin : "https://ibrofashion.com",
+        url:
+          typeof window !== "undefined"
+            ? window.location.origin
+            : "https://ibrofashion.com",
         potentialAction: {
           "@type": "SearchAction",
           target: `${
-            typeof window !== "undefined" ? window.location.origin : "https://ibrofashion.com"
+            typeof window !== "undefined"
+              ? window.location.origin
+              : "https://ibrofashion.com"
           }/?q={search_term_string}`,
           "query-input": "required name=search_term_string",
         },
@@ -455,10 +471,9 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Main Header (Matching Screenshot) */}
+      {/* Main Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E6DFD3]">
         <div className="max-w-7xl mx-auto px-4 md:px-6 h-20 flex items-center justify-between gap-4">
-          {/* Logo */}
           <Link href="/" className="flex items-center gap-2.5 shrink-0">
             {settings.logoUrl ? (
               <img
@@ -549,10 +564,7 @@ export default function Home() {
               <span className="text-sm">🏷</span>
               <span>Offers</span>
             </button>
-            <a
-              href="#about"
-              className="flex flex-col items-center gap-0.5 hover:text-[#D4AF37]"
-            >
+            <a href="#about" className="flex flex-col items-center gap-0.5 hover:text-[#D4AF37]">
               <span className="text-sm">☆</span>
               <span>About</span>
             </a>
@@ -634,7 +646,7 @@ export default function Home() {
       </header>
 
       {/* Hero Banner */}
-      {(settings as any).showHeroBanner !== false && (
+      {(settings as StoreSettings & { showHeroBanner?: boolean }).showHeroBanner !== false && (
         <section className="max-w-7xl mx-auto px-4 md:px-6 pt-5">
           <div
             className="relative rounded-3xl overflow-hidden min-h-[340px] md:min-h-[430px] flex items-center shadow-sm"
@@ -660,7 +672,6 @@ export default function Home() {
 
             <div className="absolute inset-0 bg-gradient-to-r from-[#0F2537] via-[#0F2537]/80 to-[#0F2537]/30" />
 
-            {/* Slider Arrows */}
             <button
               type="button"
               aria-label="Previous slide"
@@ -707,7 +718,6 @@ export default function Home() {
               </a>
             </div>
 
-            {/* Right Script Watermark */}
             <div className="hidden md:block absolute right-14 bottom-1/3 z-10 text-right pointer-events-none">
               <p
                 className="text-3xl italic text-white/90 leading-snug"
@@ -719,7 +729,6 @@ export default function Home() {
               </p>
             </div>
 
-            {/* Pagination Dots */}
             <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5">
               {[0, 1, 2, 3, 4].map((dot) => (
                 <button
@@ -926,7 +935,6 @@ export default function Home() {
               );
             })}
 
-            {/* Brand Promo Card (Matching Screenshot 5th Column) */}
             <aside
               id="about"
               style={{ backgroundColor: navy }}
@@ -966,7 +974,7 @@ export default function Home() {
         )}
       </section>
 
-      {/* Shopping Bag & Advance Payment Drawer (আগের সব নিয়ম অক্ষুণ্ণ) */}
+      {/* Shopping Bag & Advance Payment Drawer */}
       {checkoutOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex justify-end"
