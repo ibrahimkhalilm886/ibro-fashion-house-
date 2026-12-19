@@ -438,108 +438,303 @@ export default function Home() {
   };
 
   return (
-    <main
-      className="min-h-screen"
-      style={{
-        backgroundColor: creamBg,
-        color: navy,
-        fontFamily: "'Hind Siliguri', 'DM Sans', sans-serif",
-      }}
-    >
-      {/* Google SEO Structured Data */}
+    <main className="ibro-page">
+      <style>{`
+        .ibro-page {
+          min-height: 100vh;
+          background: ${creamBg};
+          color: ${navy};
+          font-family: 'Hind Siliguri', 'DM Sans', sans-serif;
+          overflow-x: hidden;
+        }
+        .ibro-container {
+          width: 100%;
+          max-width: 1280px;
+          margin: 0 auto;
+          padding-left: 16px;
+          padding-right: 16px;
+        }
+        .ibro-topbar {
+          background: ${navy};
+          color: #fff;
+          font-size: 11px;
+          padding: 8px 16px;
+        }
+        .ibro-topbar-inner {
+          max-width: 1280px;
+          margin: 0 auto;
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .ibro-header {
+          position: sticky;
+          top: 0;
+          z-index: 30;
+          background: rgba(255,255,255,0.96);
+          border-bottom: 1px solid #E6DFD3;
+        }
+        .ibro-header-inner {
+          max-width: 1280px;
+          margin: 0 auto;
+          padding: 0 16px;
+          height: 76px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 14px;
+        }
+        .ibro-logo-img {
+          height: 48px !important;
+          max-height: 48px !important;
+          width: auto !important;
+          max-width: 170px !important;
+          object-fit: contain;
+          display: block;
+        }
+        .ibro-search-pill {
+          display: flex;
+          align-items: center;
+          flex: 1;
+          max-width: 420px;
+          background: #F6F3EE;
+          border: 1px solid #DFD6C7;
+          border-radius: 9999px;
+          padding: 4px 4px 4px 14px;
+          gap: 8px;
+        }
+        .ibro-search-pill input {
+          flex: 1;
+          min-width: 0;
+          border: 0;
+          background: transparent;
+          font-size: 12px;
+          outline: none;
+          color: ${navy};
+        }
+        .ibro-search-btn {
+          background: ${navy};
+          color: #fff;
+          border: 0;
+          border-radius: 9999px;
+          padding: 8px 16px;
+          font-size: 12px;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+        }
+        .ibro-nav {
+          display: flex;
+          align-items: center;
+          gap: 18px;
+          font-size: 11px;
+          font-weight: 600;
+        }
+        .ibro-nav a, .ibro-nav button {
+          background: transparent;
+          border: 0;
+          color: ${navy};
+          text-decoration: none;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 2px;
+          cursor: pointer;
+          white-space: nowrap;
+        }
+        .ibro-hero {
+          position: relative;
+          border-radius: 24px;
+          overflow: hidden;
+          min-height: 360px;
+          display: flex;
+          align-items: center;
+          background: ${navy};
+          margin-top: 18px;
+        }
+        .ibro-hero-media {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          opacity: 0.72;
+        }
+        .ibro-hero-overlay {
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(90deg, rgba(15,37,55,0.95) 0%, rgba(15,37,55,0.75) 55%, rgba(15,37,55,0.25) 100%);
+        }
+        .ibro-hero-content {
+          position: relative;
+          z-index: 2;
+          padding: 40px 56px;
+          max-width: 560px;
+          color: #fff;
+        }
+        .ibro-cat-grid {
+          display: grid;
+          grid-template-columns: repeat(8, minmax(0, 1fr));
+          gap: 10px;
+          background: #fff;
+          border: 1px solid #EAE3D9;
+          border-radius: 18px;
+          padding: 12px;
+          margin-top: 20px;
+        }
+        .ibro-cat-card {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 10px 6px;
+          border-radius: 12px;
+          border: 1px solid transparent;
+          background: #FAF7F2;
+          color: ${navy};
+          font-size: 11px;
+          font-weight: 600;
+          text-align: center;
+          cursor: pointer;
+        }
+        .ibro-prod-grid {
+          display: grid;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 16px;
+        }
+        .ibro-prod-card {
+          background: #fff;
+          border: 1px solid #EAE3D9;
+          border-radius: 18px;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+        }
+        .ibro-prod-thumb {
+          position: relative;
+          aspect-ratio: 3 / 4;
+          background: #FAF7F2;
+          overflow: hidden;
+        }
+        .ibro-prod-thumb img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+        @media (max-width: 1024px) {
+          .ibro-nav { display: none; }
+          .ibro-cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+          .ibro-prod-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 640px) {
+          .ibro-search-pill { display: none; }
+          .ibro-hero-content { padding: 28px 24px; }
+          .ibro-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .ibro-prod-grid { grid-template-columns: 1fr; }
+        }
+      `}</style>
+
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(seoJsonLd) }}
       />
 
       {/* Top Announcement Bar */}
-      <div style={{ backgroundColor: navy }} className="text-white text-[11px] py-2 px-4">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="ibro-topbar">
+        <div className="ibro-topbar-inner">
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
             <span>🚚 Fast Delivery Across Bangladesh</span>
-            <span className="opacity-40">|</span>
+            <span>|</span>
             <span>🛡️ Secure Payment</span>
-            <span className="opacity-40">|</span>
+            <span>|</span>
             <span>↺ Easy Return</span>
           </div>
-          <div className="flex items-center gap-3">
-            <span style={{ color: gold }} className="font-medium">
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span style={{ color: gold, fontWeight: 600 }}>
               Welcome to {settings.siteName || "IBRO Fashion House"}
             </span>
-            <span className="text-white/80">♡ {wishlist.length}</span>
+            <span>♡ {wishlist.length}</span>
           </div>
         </div>
       </div>
 
       {/* Main Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E6DFD3]">
-        <div className="max-w-7xl mx-auto px-4 md:px-6 h-20 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
+      <header className="ibro-header">
+        <div className="ibro-header-inner">
+          <Link
+            href="/"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              textDecoration: "none",
+              flexShrink: 0,
+            }}
+          >
             {settings.logoUrl ? (
               <img
                 src={withCacheBust(settings.logoUrl, dataVersion)}
                 alt={settings.siteName}
-                className="h-11 w-auto object-contain"
+                className="ibro-logo-img"
               />
             ) : (
-              <div className="leading-none">
-                <span
-                  className="text-2xl font-bold tracking-tight"
-                  style={{ fontFamily: "'Playfair Display', serif", color: navy }}
+              <div>
+                <div
+                  style={{
+                    fontFamily: "'Playfair Display', serif",
+                    fontSize: 24,
+                    fontWeight: 700,
+                    color: navy,
+                    lineHeight: 1,
+                  }}
                 >
                   {settings.siteName || "IBRO"}
-                </span>
-                <span
-                  className="block text-[9px] tracking-[0.26em] uppercase mt-0.5 font-semibold"
-                  style={{ color: "#5A6F78" }}
+                </div>
+                <div
+                  style={{
+                    fontSize: 9,
+                    letterSpacing: "0.24em",
+                    color: "#5A6F78",
+                    fontWeight: 600,
+                  }}
                 >
-                  — {settings.siteSubName || "FASHION HOUSE"} —
-                </span>
+                  {settings.siteSubName || "FASHION HOUSE"}
+                </div>
               </div>
             )}
           </Link>
 
-          {/* Unique Pill Search Bar */}
-          <div className="hidden lg:flex items-center flex-1 max-w-md bg-[#F6F3EE] border border-[#DFD6C7] rounded-full p-1 pl-4 shadow-inner focus-within:border-[#D4AF37] transition">
-            <span className="text-sm text-[#6E828B] mr-2">🔍</span>
+          <div className="ibro-search-pill">
+            <span>🔍</span>
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search for products, ID or category..."
-              className="flex-1 bg-transparent text-xs outline-none text-[#0F2537] placeholder:text-[#7B8B93]"
             />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                className="px-2 text-xs text-[#6E828B] hover:text-[#0F2537] cursor-pointer"
-              >
-                ✕
-              </button>
-            )}
             <button
               type="button"
               onClick={() =>
                 document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" })
               }
-              style={{ backgroundColor: navy }}
-              className="px-5 py-2 rounded-full text-xs font-semibold text-white cursor-pointer flex items-center gap-1.5 hover:opacity-95 transition"
+              className="ibro-search-btn"
             >
-              <span>Search</span>
-              <span style={{ color: gold }}>→</span>
+              Search <span style={{ color: gold }}>→</span>
             </button>
           </div>
 
-          {/* Icon Navigation */}
-          <nav className="hidden xl:flex items-center gap-5 text-[11px] font-semibold text-[#0F2537]">
+          <nav className="ibro-nav">
             <Link
               href="/"
               onClick={() => setFilter("All")}
-              className="flex flex-col items-center gap-0.5 border-b-2 pb-0.5"
-              style={{ borderColor: gold }}
+              style={{ borderBottom: `2px solid ${gold}`, paddingBottom: 2 }}
             >
-              <span className="text-sm">⌂</span>
+              <span>⌂</span>
               <span>Home</span>
             </Link>
             <button
@@ -548,9 +743,8 @@ export default function Home() {
                 setFilter("All");
                 document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
               }}
-              className="flex flex-col items-center gap-0.5 hover:text-[#D4AF37] cursor-pointer"
             >
-              <span className="text-sm">▦</span>
+              <span>▦</span>
               <span>Shop</span>
             </button>
             <button
@@ -559,46 +753,55 @@ export default function Home() {
                 setFilter("Offers");
                 document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
               }}
-              className="flex flex-col items-center gap-0.5 hover:text-[#D4AF37] cursor-pointer"
             >
-              <span className="text-sm">🏷</span>
+              <span>🏷</span>
               <span>Offers</span>
             </button>
-            <a href="#about" className="flex flex-col items-center gap-0.5 hover:text-[#D4AF37]">
-              <span className="text-sm">☆</span>
+            <a href="#about">
+              <span>☆</span>
               <span>About</span>
             </a>
             <a
               href={`https://wa.me/${cleanWhatsapp}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex flex-col items-center gap-0.5 hover:text-[#D4AF37]"
             >
-              <span className="text-sm">☎</span>
+              <span>☎</span>
               <span>Contact</span>
             </a>
           </nav>
 
-          {/* Right Actions: My Account + Cart */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
             <Link
               href="/account"
-              className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[#E2D9CB] bg-[#FAF7F2] hover:border-[#D4AF37] text-xs font-semibold transition"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "6px 12px",
+                borderRadius: 9999,
+                border: "1px solid #DFD6C7",
+                background: "#FAF7F2",
+                color: navy,
+                fontSize: 12,
+                fontWeight: 600,
+                textDecoration: "none",
+              }}
             >
-              {currentUser?.avatar_url ? (
-                <img
-                  src={withCacheBust(currentUser.avatar_url, dataVersion)}
-                  alt={currentUser.full_name}
-                  className="w-6 h-6 rounded-full object-cover border border-[#D4AF37]"
-                />
-              ) : (
-                <span className="text-sm">👤</span>
-              )}
-              <span className="hidden sm:inline">
+              <span>👤</span>
+              <span>
                 {currentUser ? currentUser.full_name.split(" ")[0] : "My Account"}
               </span>
               {currentUser && (
-                <span className="px-1.5 py-0.5 rounded-full bg-white text-[10px] border border-[#E6DFD3]">
+                <span
+                  style={{
+                    background: "#fff",
+                    border: "1px solid #E6DFD3",
+                    borderRadius: 9999,
+                    padding: "1px 6px",
+                    fontSize: 10,
+                  }}
+                >
                   {userOrdersCount}
                 </span>
               )}
@@ -607,39 +810,33 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
-              style={{ backgroundColor: navy }}
-              className="relative px-3.5 py-2 rounded-full text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "8px 14px",
+                borderRadius: 9999,
+                border: 0,
+                background: navy,
+                color: "#fff",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
             >
               <span>🛍</span>
               <span
-                style={{ backgroundColor: "#DC2626" }}
-                className="w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center text-white"
+                style={{
+                  background: "#DC2626",
+                  color: "#fff",
+                  borderRadius: 9999,
+                  padding: "1px 6px",
+                  fontSize: 10,
+                  fontWeight: 700,
+                }}
               >
                 {totalBagCount}
               </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile Search Bar */}
-        <div className="lg:hidden px-4 pb-3">
-          <div className="flex items-center bg-[#F6F3EE] border border-[#DFD6C7] rounded-full p-1 pl-4">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products, ID or category..."
-              className="flex-1 bg-transparent text-xs outline-none"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" })
-              }
-              style={{ backgroundColor: navy }}
-              className="px-4 py-1.5 rounded-full text-xs font-semibold text-white cursor-pointer"
-            >
-              Search →
             </button>
           </div>
         </div>
@@ -647,11 +844,8 @@ export default function Home() {
 
       {/* Hero Banner */}
       {(settings as StoreSettings & { showHeroBanner?: boolean }).showHeroBanner !== false && (
-        <section className="max-w-7xl mx-auto px-4 md:px-6 pt-5">
-          <div
-            className="relative rounded-3xl overflow-hidden min-h-[340px] md:min-h-[430px] flex items-center shadow-sm"
-            style={{ backgroundColor: settings.accentBgColor || navy }}
-          >
+        <div className="ibro-container">
+          <section className="ibro-hero">
             {settings.heroBannerUrl &&
               (isHeroVideo ? (
                 <video
@@ -660,23 +854,33 @@ export default function Home() {
                   loop
                   muted
                   playsInline
-                  className="absolute inset-0 w-full h-full object-cover opacity-80"
+                  className="ibro-hero-media"
                 />
               ) : (
                 <img
                   src={withCacheBust(settings.heroBannerUrl, dataVersion)}
                   alt={settings.siteName}
-                  className="absolute inset-0 w-full h-full object-cover opacity-80"
+                  className="ibro-hero-media"
                 />
               ))}
-
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0F2537] via-[#0F2537]/80 to-[#0F2537]/30" />
+            <div className="ibro-hero-overlay" />
 
             <button
               type="button"
               aria-label="Previous slide"
               onClick={() => setHeroSlide((s) => (s === 0 ? 4 : s - 1))}
-              className="hidden sm:flex absolute left-4 z-20 w-9 h-9 rounded-full border border-white/40 bg-black/20 text-white items-center justify-center hover:bg-black/40 cursor-pointer"
+              style={{
+                position: "absolute",
+                left: 14,
+                zIndex: 3,
+                width: 34,
+                height: 34,
+                borderRadius: 9999,
+                border: "1px solid rgba(255,255,255,0.45)",
+                background: "rgba(0,0,0,0.25)",
+                color: "#fff",
+                cursor: "pointer",
+              }}
             >
               ‹
             </button>
@@ -684,70 +888,103 @@ export default function Home() {
               type="button"
               aria-label="Next slide"
               onClick={() => setHeroSlide((s) => (s + 1) % 5)}
-              className="hidden sm:flex absolute right-4 z-20 w-9 h-9 rounded-full border border-white/40 bg-black/20 text-white items-center justify-center hover:bg-black/40 cursor-pointer"
+              style={{
+                position: "absolute",
+                right: 14,
+                zIndex: 3,
+                width: 34,
+                height: 34,
+                borderRadius: 9999,
+                border: "1px solid rgba(255,255,255,0.45)",
+                background: "rgba(0,0,0,0.25)",
+                color: "#fff",
+                cursor: "pointer",
+              }}
             >
               ›
             </button>
 
-            <div className="relative z-10 p-8 md:p-16 max-w-xl text-white">
-              <p
-                className="text-xs tracking-[0.24em] uppercase font-semibold"
-                style={{ color: gold }}
+            <div className="ibro-hero-content">
+              <div
+                style={{
+                  fontSize: 11,
+                  letterSpacing: "0.22em",
+                  textTransform: "uppercase",
+                  color: gold,
+                  fontWeight: 600,
+                }}
               >
                 — {settings.siteName || "IBRO FASHION HOUSE"}
-              </p>
+              </div>
               <h1
-                className="text-4xl md:text-6xl leading-tight mt-2 font-semibold"
-                style={{ fontFamily: "'Playfair Display', serif" }}
+                style={{
+                  fontFamily: "'Playfair Display', serif",
+                  fontSize: "clamp(32px, 5vw, 56px)",
+                  lineHeight: 1.08,
+                  margin: "10px 0 0",
+                }}
               >
                 {settings.heroTitleLine1 || "Style that feels"}{" "}
-                <span className="italic block" style={{ color: gold }}>
+                <span style={{ fontStyle: "italic", color: gold, display: "block" }}>
                   {settings.heroTitleItalic || "like you."}
                 </span>
               </h1>
-              <p className="mt-3 text-xs md:text-sm text-gray-200 tracking-wide">
+              <p style={{ marginTop: 12, fontSize: 13, color: "#E5E7EB" }}>
                 {settings.heroDescription ||
                   "Premium Fashion • Modern Look • Timeless Elegance"}
               </p>
               <a
                 href="#shop"
-                style={{ backgroundColor: "#F2E09D", color: navy }}
-                className="mt-6 inline-block px-7 py-3 rounded-full text-xs md:text-sm font-bold hover:opacity-95 transition"
+                style={{
+                  display: "inline-block",
+                  marginTop: 20,
+                  padding: "11px 24px",
+                  borderRadius: 9999,
+                  background: "#F2E09D",
+                  color: navy,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  textDecoration: "none",
+                }}
               >
                 Shop Now →
               </a>
             </div>
 
-            <div className="hidden md:block absolute right-14 bottom-1/3 z-10 text-right pointer-events-none">
-              <p
-                className="text-3xl italic text-white/90 leading-snug"
-                style={{ fontFamily: "'Playfair Display', serif" }}
-              >
-                Fashion
-                <br />
-                Beyond Trends
-              </p>
-            </div>
-
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5">
+            <div
+              style={{
+                position: "absolute",
+                bottom: 14,
+                left: "50%",
+                transform: "translateX(-50%)",
+                zIndex: 3,
+                display: "flex",
+                gap: 6,
+              }}
+            >
               {[0, 1, 2, 3, 4].map((dot) => (
                 <button
                   key={dot}
                   type="button"
                   onClick={() => setHeroSlide(dot)}
-                  className={`h-2 rounded-full transition-all cursor-pointer ${
-                    heroSlide === dot ? "w-5 bg-[#D4AF37]" : "w-2 bg-white/50"
-                  }`}
+                  style={{
+                    width: heroSlide === dot ? 20 : 8,
+                    height: 8,
+                    borderRadius: 9999,
+                    border: 0,
+                    background: heroSlide === dot ? gold : "rgba(255,255,255,0.5)",
+                    cursor: "pointer",
+                  }}
                 />
               ))}
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
       )}
 
-      {/* 8-Column Serial Category Strip */}
-      <section className="max-w-7xl mx-auto px-4 md:px-6 pt-6 pb-2">
-        <div className="bg-white rounded-2xl border border-[#EAE3D9] p-3 md:p-4 grid grid-cols-4 md:grid-cols-8 gap-2.5 shadow-2xs">
+      {/* 8-Column Category Strip */}
+      <div className="ibro-container">
+        <section className="ibro-cat-grid">
           {CATEGORY_STRIP.map((cat) => {
             const active = filter === cat.filterKey;
             return (
@@ -758,441 +995,543 @@ export default function Home() {
                   setFilter(active ? "All" : cat.filterKey);
                   document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
                 }}
-                className={`flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                className="ibro-cat-card"
+                style={
                   active
-                    ? "bg-[#FAF7F2] border-[#D4AF37] shadow-xs"
-                    : "bg-transparent border-transparent hover:bg-[#FAF7F2] hover:border-[#EAE3D9]"
-                }`}
+                    ? { borderColor: gold, background: "#FFF9EC" }
+                    : undefined
+                }
               >
-                <span className="text-2xl">{cat.icon}</span>
-                <span className="text-[11px] font-semibold leading-tight text-[#0F2537]">
-                  {cat.name}
-                </span>
+                <span style={{ fontSize: 22 }}>{cat.icon}</span>
+                <span>{cat.name}</span>
               </button>
             );
           })}
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* Our Collection Section */}
-      <section id="shop" className="max-w-7xl mx-auto px-4 md:px-6 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="flex items-center gap-3">
-            <span className="w-1 h-7 rounded-full" style={{ backgroundColor: gold }} />
-            <div>
-              <h2
-                className="text-2xl md:text-3xl font-bold"
-                style={{ fontFamily: "'Playfair Display', serif", color: navy }}
-              >
-                Our Collection
-              </h2>
-              <p className="text-xs text-[#6E828B]">
-                {filter === "All"
-                  ? `Discover the best from ${settings.siteName || "IBRO Fashion House"}`
-                  : `Category: ${filter} (${shown.length} items)`}
-              </p>
+      {/* Our Collection */}
+      <div className="ibro-container" style={{ paddingTop: 32, paddingBottom: 72 }}>
+        <section id="shop">
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              marginBottom: 20,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span
+                style={{
+                  width: 4,
+                  height: 28,
+                  borderRadius: 9999,
+                  background: gold,
+                  display: "inline-block",
+                }}
+              />
+              <div>
+                <h2
+                  style={{
+                    fontFamily: "'Playfair Display', serif",
+                    fontSize: 28,
+                    margin: 0,
+                    color: navy,
+                  }}
+                >
+                  Our Collection
+                </h2>
+                <div style={{ fontSize: 12, color: "#6E828B" }}>
+                  {filter === "All"
+                    ? `Discover the best from ${settings.siteName || "IBRO Fashion House"}`
+                    : `Category: ${filter} (${shown.length} items)`}
+                </div>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("All");
+                setSearch("");
+              }}
+              style={{
+                background: navy,
+                color: "#fff",
+                border: 0,
+                borderRadius: 9999,
+                padding: "10px 18px",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              View All Products →
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setFilter("All");
-              setSearch("");
-            }}
-            style={{ backgroundColor: navy }}
-            className="px-5 py-2.5 rounded-full text-white text-xs font-semibold cursor-pointer"
-          >
-            View All Products →
-          </button>
-        </div>
+          {loadingStore ? (
+            <p style={{ textAlign: "center", padding: "48px 0", color: "#6E828B" }}>
+              Loading products...
+            </p>
+          ) : (
+            <div className="ibro-prod-grid">
+              {shown.map((p, idx) => {
+                const sel = getProductSelection(p);
+                const ratingInfo = getProductRatingStats(p.id);
+                const hasDiscount = p.compare_at_price && p.compare_at_price > p.price;
+                const discountPct = hasDiscount
+                  ? Math.round(
+                      (((p.compare_at_price as number) - p.price) /
+                        (p.compare_at_price as number)) *
+                        100
+                    )
+                  : 0;
+                const productHref = `/product/${p.slug || p.id}`;
 
-        {loadingStore ? (
-          <p className="text-sm text-[#6E828B] py-12 text-center">Loading products...</p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
-            {shown.map((p, idx) => {
-              const sel = getProductSelection(p);
-              const ratingInfo = getProductRatingStats(p.id);
-              const hasDiscount = p.compare_at_price && p.compare_at_price > p.price;
-              const discountPct = hasDiscount
-                ? Math.round(
-                    (((p.compare_at_price as number) - p.price) /
-                      (p.compare_at_price as number)) *
-                      100
-                  )
-                : 0;
-              const productHref = `/product/${p.slug || p.id}`;
-
-              return (
-                <article
-                  key={p.id}
-                  className="bg-white rounded-2xl border border-[#EAE3D9] overflow-hidden flex flex-col justify-between shadow-2xs hover:shadow-md transition"
-                >
-                  <div>
-                    <div className="relative aspect-[3/4] bg-[#FAF7F2]">
-                      <Link href={productHref} className="block w-full h-full">
-                        {p.image_urls?.[0] && (
-                          <img
-                            src={withCacheBust(p.image_urls[0], dataVersion)}
-                            alt={p.name}
-                            className="w-full h-full object-cover hover:scale-105 transition duration-300"
-                          />
-                        )}
-                      </Link>
-                      {hasDiscount ? (
-                        <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
-                          -{discountPct}%
-                        </span>
-                      ) : idx === 2 ? (
+                return (
+                  <article key={p.id} className="ibro-prod-card">
+                    <div>
+                      <div className="ibro-prod-thumb">
+                        <Link href={productHref} style={{ display: "block", height: "100%" }}>
+                          {p.image_urls?.[0] && (
+                            <img
+                              src={withCacheBust(p.image_urls[0], dataVersion)}
+                              alt={p.name}
+                            />
+                          )}
+                        </Link>
                         <span
-                          style={{ backgroundColor: gold, color: navy }}
-                          className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold"
+                          style={{
+                            position: "absolute",
+                            top: 10,
+                            left: 10,
+                            padding: "3px 10px",
+                            borderRadius: 9999,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            color: hasDiscount || idx !== 2 ? "#fff" : navy,
+                            background: hasDiscount
+                              ? "#DC2626"
+                              : idx === 2
+                              ? gold
+                              : "#15803D",
+                          }}
                         >
-                          Best Seller
+                          {hasDiscount
+                            ? `-${discountPct}%`
+                            : idx === 2
+                            ? "Best Seller"
+                            : "New"}
                         </span>
-                      ) : (
-                        <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-bold">
-                          New
-                        </span>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => toggleWishlist(p.id)}
+                          style={{
+                            position: "absolute",
+                            top: 10,
+                            right: 10,
+                            width: 30,
+                            height: 30,
+                            borderRadius: 9999,
+                            border: 0,
+                            background: "rgba(255,255,255,0.95)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {wishlist.includes(p.id) ? "❤️" : "🤍"}
+                        </button>
+                      </div>
+
+                      <div style={{ padding: 14 }}>
+                        <div style={{ fontSize: 10, color: gold, fontWeight: 700 }}>
+                          {"★".repeat(Math.round(ratingInfo.avg))} {ratingInfo.avg}{" "}
+                          <span style={{ color: "#6E828B", fontWeight: 400 }}>
+                            ({ratingInfo.count || 124})
+                          </span>
+                        </div>
+                        <Link
+                          href={productHref}
+                          style={{
+                            display: "block",
+                            marginTop: 4,
+                            fontSize: 14,
+                            fontWeight: 700,
+                            color: navy,
+                            textDecoration: "none",
+                          }}
+                        >
+                          {p.name}
+                        </Link>
+                        <div style={{ fontSize: 10, color: "#6E828B", marginTop: 2 }}>
+                          ID: <strong>{p.sku}</strong>
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
+                          {(p.sizes || ["M"]).slice(0, 4).map((sz) => (
+                            <button
+                              type="button"
+                              key={sz}
+                              onClick={() =>
+                                setSelectedVariants((prev) => ({
+                                  ...prev,
+                                  [p.id]: { ...sel, size: sz },
+                                }))
+                              }
+                              style={{
+                                padding: "2px 6px",
+                                fontSize: 9,
+                                borderRadius: 4,
+                                border: "1px solid #DDD4C5",
+                                background: sel.size === sz ? navy : "#FAF7F2",
+                                color: sel.size === sz ? "#fff" : navy,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {sz}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        padding: "0 14px 14px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <div>
+                        <strong style={{ fontSize: 14 }}>
+                          ৳{Number(p.price).toLocaleString("en-BD")}
+                        </strong>
+                        {hasDiscount && (
+                          <div
+                            style={{
+                              fontSize: 10,
+                              color: "#9CA3AF",
+                              textDecoration: "line-through",
+                            }}
+                          >
+                            ৳{Number(p.compare_at_price).toLocaleString("en-BD")}
+                          </div>
+                        )}
+                      </div>
                       <button
                         type="button"
-                        onClick={() => toggleWishlist(p.id)}
-                        className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/95 shadow text-xs flex items-center justify-center cursor-pointer"
+                        disabled={p.stock <= 0}
+                        onClick={() => addToBag(p)}
+                        style={{
+                          background: navy,
+                          color: "#fff",
+                          border: 0,
+                          borderRadius: 9999,
+                          padding: "8px 12px",
+                          fontSize: 10,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
                       >
-                        {wishlist.includes(p.id) ? "❤️" : "🤍"}
+                        {p.stock <= 0 ? "Out" : "🛒 Add to Cart"}
                       </button>
                     </div>
+                  </article>
+                );
+              })}
 
-                    <div className="p-3.5 space-y-1">
-                      <div className="text-[10px] font-semibold" style={{ color: gold }}>
-                        {"★".repeat(Math.round(ratingInfo.avg))} {ratingInfo.avg}{" "}
-                        <span className="text-[#6E828B] font-normal">
-                          ({ratingInfo.count || 124})
-                        </span>
-                      </div>
-                      <Link
-                        href={productHref}
-                        className="block text-sm font-bold text-[#0F2537] hover:underline truncate"
-                      >
-                        {p.name}
-                      </Link>
-                      <div className="text-[10px] text-[#6E828B]">
-                        ID: <strong>{p.sku}</strong>
-                      </div>
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {(p.sizes || ["M"]).slice(0, 4).map((sz) => (
-                          <button
-                            type="button"
-                            key={sz}
-                            onClick={() =>
-                              setSelectedVariants((prev) => ({
-                                ...prev,
-                                [p.id]: { ...sel, size: sz },
-                              }))
-                            }
-                            style={
-                              sel.size === sz
-                                ? { backgroundColor: navy, color: "#FFF" }
-                                : undefined
-                            }
-                            className={`px-1.5 py-0.5 rounded text-[9px] border cursor-pointer ${
-                              sel.size === sz
-                                ? "border-[#0F2537]"
-                                : "bg-[#FAF7F2] border-[#E6DFD3]"
-                            }`}
-                          >
-                            {sz}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="px-3.5 pb-3.5 flex items-center justify-between gap-2">
-                    <div>
-                      <strong className="text-sm block leading-none">
-                        ৳{Number(p.price).toLocaleString("en-BD")}
-                      </strong>
-                      {hasDiscount && (
-                        <span className="text-[10px] text-gray-400 line-through">
-                          ৳{Number(p.compare_at_price).toLocaleString("en-BD")}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={p.stock <= 0}
-                      onClick={() => addToBag(p)}
-                      style={{ backgroundColor: navy }}
-                      className="px-3 py-2 rounded-full text-white text-[10px] font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      {p.stock <= 0 ? "Out" : "🛒 Add to Cart"}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-
-            <aside
-              id="about"
-              style={{ backgroundColor: navy }}
-              className="rounded-2xl p-6 text-center text-white flex flex-col items-center justify-between min-h-[300px]"
-            >
-              <div className="my-auto space-y-3">
-                <div className="text-3xl" style={{ color: gold }}>
-                  ♛
-                </div>
-                <div
-                  className="text-3xl font-bold tracking-wide"
-                  style={{ fontFamily: "'Playfair Display', serif", color: gold }}
-                >
-                  {settings.siteName || "IBRO"}
-                </div>
-                <p className="text-[10px] tracking-[0.22em] uppercase text-white/80">
-                  — {settings.siteSubName || "FASHION HOUSE"} —
-                </p>
-                <p
-                  className="text-sm italic text-white/90 pt-3"
-                  style={{ fontFamily: "'Playfair Display', serif" }}
-                >
-                  Shalintay Morjada,
-                  <br />
-                  Poshake Abhijatya
-                </p>
-              </div>
-              <a
-                href="#shop"
-                style={{ backgroundColor: "#F2E09D", color: navy }}
-                className="w-full py-2.5 rounded-full text-xs font-bold"
+              <aside
+                id="about"
+                style={{
+                  background: navy,
+                  color: "#fff",
+                  borderRadius: 18,
+                  padding: 24,
+                  textAlign: "center",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  minHeight: 320,
+                }}
               >
-                Explore More →
-              </a>
-            </aside>
-          </div>
-        )}
-      </section>
+                <div style={{ margin: "auto 0" }}>
+                  <div style={{ fontSize: 30, color: gold }}>♛</div>
+                  <div
+                    style={{
+                      fontFamily: "'Playfair Display', serif",
+                      fontSize: 32,
+                      fontWeight: 700,
+                      color: gold,
+                      marginTop: 6,
+                    }}
+                  >
+                    {settings.siteName || "IBRO"}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      letterSpacing: "0.22em",
+                      color: "rgba(255,255,255,0.8)",
+                    }}
+                  >
+                    — {settings.siteSubName || "FASHION HOUSE"} —
+                  </div>
+                  <p
+                    style={{
+                      fontFamily: "'Playfair Display', serif",
+                      fontStyle: "italic",
+                      fontSize: 14,
+                      color: "rgba(255,255,255,0.9)",
+                      marginTop: 18,
+                    }}
+                  >
+                    Shalintay Morjada,
+                    <br />
+                    Poshake Abhijatya
+                  </p>
+                </div>
+                <a
+                  href="#shop"
+                  style={{
+                    background: "#F2E09D",
+                    color: navy,
+                    padding: "10px 14px",
+                    borderRadius: 9999,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    textDecoration: "none",
+                  }}
+                >
+                  Explore More →
+                </a>
+              </aside>
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* Shopping Bag & Advance Payment Drawer */}
       {checkoutOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex justify-end"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 50,
+            background: "rgba(0,0,0,0.5)",
+            display: "flex",
+            justifyContent: "flex-end",
+          }}
           onClick={() => setCheckoutOpen(false)}
         >
           <div
-            className="bg-white w-full max-w-md h-full overflow-y-auto p-6"
+            style={{
+              background: "#fff",
+              width: "100%",
+              maxWidth: 440,
+              height: "100%",
+              overflowY: "auto",
+              padding: 24,
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E6DFD3] pb-3">
-              <h2
-                className="text-xl font-bold"
-                style={{ fontFamily: "'Playfair Display', serif" }}
-              >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                borderBottom: "1px solid #E6DFD3",
+                paddingBottom: 12,
+              }}
+            >
+              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>
                 Shopping Bag &amp; Checkout
               </h2>
               <button
                 type="button"
                 onClick={() => setCheckoutOpen(false)}
-                className="text-sm font-bold cursor-pointer"
+                style={{ background: "transparent", border: 0, fontSize: 16, cursor: "pointer" }}
               >
                 ✕
               </button>
             </div>
 
             {orderSuccess ? (
-              <div className="mt-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-2">
-                <p className="font-bold text-emerald-800">
+              <div
+                style={{
+                  marginTop: 18,
+                  padding: 16,
+                  borderRadius: 16,
+                  background: "#ECFDF5",
+                  border: "1px solid #A7F3D0",
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: "#065F46" }}>
                   ✅ অর্ডার সফলভাবে জমা হয়েছে! ({orderSuccess.orderNumber})
-                </p>
-                <div>
-                  Customer: <strong>{orderSuccess.customerName}</strong> (
-                  {orderSuccess.phone})
+                </div>
+                <div style={{ marginTop: 6 }}>
+                  Customer: <strong>{orderSuccess.customerName}</strong> ({orderSuccess.phone})
                 </div>
                 <div>Address: {orderSuccess.address}</div>
-                <ul className="list-disc pl-4 space-y-0.5">
+                <ul style={{ paddingLeft: 16, margin: "8px 0" }}>
                   {orderSuccess.items.map((it, i) => (
                     <li key={i}>
-                      {it.name} [ID: {it.sku}] — {it.size}, {it.color} ×{" "}
-                      {it.quantity}
+                      {it.name} [ID: {it.sku}] — {it.size}, {it.color} × {it.quantity}
                     </li>
                   ))}
                 </ul>
                 <div>
-                  {orderSuccess.paymentMethod} Advance:{" "}
-                  <strong>৳{orderSuccess.advance}</strong> · TrxID:{" "}
-                  <strong>{orderSuccess.transactionId}</strong>
+                  {orderSuccess.paymentMethod} Advance: <strong>৳{orderSuccess.advance}</strong> ·
+                  TrxID: <strong>{orderSuccess.transactionId}</strong>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleOrderSubmit} className="mt-4 space-y-3">
-                <div className="space-y-2 border-b border-[#E6DFD3] pb-3">
-                  {cart.length === 0 ? (
-                    <p className="text-xs text-gray-500">আপনার ব্যাগ খালি।</p>
-                  ) : (
-                    cart.map((item, idx) => (
-                      <div
-                        key={`${item.productId}-${item.size}-${item.color}`}
-                        className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DFD3] text-xs space-y-1"
-                      >
-                        <div className="flex justify-between items-start gap-2">
-                          <div>
-                            <strong>{item.name}</strong>
-                            <div className="text-[10px] text-[#6E828B]">
-                              Product ID: <strong>{item.sku}</strong> · Size:{" "}
-                              {item.size} · Color: {item.color}
-                            </div>
+              <form onSubmit={handleOrderSubmit} style={{ marginTop: 14, display: "grid", gap: 10 }}>
+                {cart.length === 0 ? (
+                  <p style={{ fontSize: 12, color: "#6B7280" }}>আপনার ব্যাগ খালি।</p>
+                ) : (
+                  cart.map((item, idx) => (
+                    <div
+                      key={`${item.productId}-${item.size}-${item.color}`}
+                      style={{
+                        padding: 10,
+                        borderRadius: 12,
+                        background: "#FAF7F2",
+                        border: "1px solid #E6DFD3",
+                        fontSize: 12,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <div>
+                          <strong>{item.name}</strong>
+                          <div style={{ fontSize: 10, color: "#6E828B" }}>
+                            Product ID: <strong>{item.sku}</strong> · Size: {item.size} · Color:{" "}
+                            {item.color}
                           </div>
-                          <span className="font-bold">
-                            ৳{item.price * item.quantity}
-                          </span>
                         </div>
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => updateQty(idx, -1)}
-                            className="px-2 py-0.5 rounded border bg-white cursor-pointer"
-                          >
-                            -
-                          </button>
-                          <span className="font-semibold">{item.quantity}</span>
-                          <button
-                            type="button"
-                            onClick={() => updateQty(idx, 1)}
-                            className="px-2 py-0.5 rounded border bg-white cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
+                        <strong>৳{item.price * item.quantity}</strong>
                       </div>
-                    ))
-                  )}
-                </div>
+                      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                        <button type="button" onClick={() => updateQty(idx, -1)}>
+                          -
+                        </button>
+                        <span>{item.quantity}</span>
+                        <button type="button" onClick={() => updateQty(idx, 1)}>
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
 
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">
-                    কাস্টমারের নাম *
-                  </label>
-                  <input
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Full Name"
-                    className="w-full p-2.5 rounded-xl border border-[#DDD4C5] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">
-                    মোবাইল নম্বর *
-                  </label>
-                  <input
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="01XXXXXXXXX"
-                    className="w-full p-2.5 rounded-xl border border-[#DDD4C5] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">
-                    ডেলিভারি জোন
-                  </label>
-                  <select
-                    value={deliveryZone}
-                    onChange={(e) =>
-                      setDeliveryZone(e.target.value as "inside" | "outside")
-                    }
-                    className="w-full p-2.5 rounded-xl border border-[#DDD4C5] text-sm bg-white"
-                  >
-                    <option value="inside">
-                      ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})
-                    </option>
-                    <option value="outside">
-                      ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})
-                    </option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">
-                    সম্পূর্ণ ঠিকানা *
-                  </label>
-                  <textarea
-                    required
-                    rows={2}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="House, Road, Area, District"
-                    className="w-full p-2.5 rounded-xl border border-[#DDD4C5] text-sm"
-                  />
-                </div>
+                <input
+                  required
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="কাস্টমারের নাম *"
+                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5" }}
+                />
+                <input
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="মোবাইল নম্বর *"
+                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5" }}
+                />
+                <select
+                  value={deliveryZone}
+                  onChange={(e) => setDeliveryZone(e.target.value as "inside" | "outside")}
+                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5", background: "#fff" }}
+                >
+                  <option value="inside">ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})</option>
+                  <option value="outside">ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})</option>
+                </select>
+                <textarea
+                  required
+                  rows={2}
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="সম্পূর্ণ ঠিকানা *"
+                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5" }}
+                />
 
-                <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-xs space-y-2">
-                  <div className="font-bold">
-                    অগ্রিম পেমেন্ট (bKash / Nagad / Rocket)
-                  </div>
-                  <p className="text-[11px] text-[#5A6F78]">
-                    {settings.advancePaymentNote ||
-                      "অর্ডার কনফার্ম করতে নির্ধারিত অগ্রিম বিকাশ/নগদ/রকেটে পাঠান।"}
-                  </p>
-                  <div className="flex gap-2">
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 14,
+                    background: "#FAF7F2",
+                    border: "1px solid #E6DFD3",
+                    fontSize: 12,
+                    display: "grid",
+                    gap: 8,
+                  }}
+                >
+                  <strong>অগ্রিম পেমেন্ট (bKash / Nagad / Rocket)</strong>
+                  <div style={{ display: "flex", gap: 6 }}>
                     {(["bKash", "Nagad", "Rocket"] as const).map((m) => (
                       <button
                         type="button"
                         key={m}
                         onClick={() => setPaymentMethod(m)}
-                        style={
-                          paymentMethod === m
-                            ? { backgroundColor: navy, color: "#FFF" }
-                            : undefined
-                        }
-                        className={`px-3 py-1 rounded-lg border cursor-pointer ${
-                          paymentMethod === m
-                            ? "border-[#0F2537]"
-                            : "bg-white border-[#DDD4C5]"
-                        }`}
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: 8,
+                          border: "1px solid #DDD4C5",
+                          background: paymentMethod === m ? navy : "#fff",
+                          color: paymentMethod === m ? "#fff" : navy,
+                          cursor: "pointer",
+                        }}
                       >
                         {m}
                       </button>
                     ))}
                   </div>
                   <div>
-                    {paymentMethod} Number: <strong>{merchantNumber}</strong> ·
-                    Advance: <strong>৳{requiredAdvance}</strong>
+                    {paymentMethod} Number: <strong>{merchantNumber}</strong> · Advance:{" "}
+                    <strong>৳{requiredAdvance}</strong>
                   </div>
                   <input
                     required
                     value={senderNumber}
                     onChange={(e) => setSenderNumber(e.target.value)}
-                    placeholder="Sender Number (যে নম্বর থেকে টাকা পাঠিয়েছেন)"
-                    className="w-full p-2 rounded-lg border bg-white text-sm"
+                    placeholder="Sender Number"
+                    style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD4C5", background: "#fff" }}
                   />
                   <input
                     required
                     value={transactionId}
                     onChange={(e) => setTransactionId(e.target.value)}
                     placeholder="Transaction ID (TrxID)"
-                    className="w-full p-2 rounded-lg border bg-white text-sm"
+                    style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD4C5", background: "#fff" }}
                   />
                 </div>
 
-                <div className="text-xs flex justify-between font-bold pt-1">
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
                   <span>
                     Subtotal: ৳{subtotal} + Delivery: ৳{deliveryFee}
                   </span>
                   <span>Total: ৳{grandTotal}</span>
                 </div>
 
-                {orderError && (
-                  <p className="text-xs text-red-600 font-semibold">
-                    {orderError}
-                  </p>
-                )}
+                {orderError && <div style={{ color: "#DC2626", fontSize: 12 }}>{orderError}</div>}
 
                 <button
                   type="submit"
                   disabled={submitting || cart.length === 0}
-                  style={{ backgroundColor: navy }}
-                  className="w-full py-3 rounded-full text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  style={{
+                    background: navy,
+                    color: "#fff",
+                    border: 0,
+                    borderRadius: 9999,
+                    padding: 12,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
                 >
                   {submitting
                     ? "অর্ডার প্রসেস হচ্ছে..."
@@ -1204,12 +1543,24 @@ export default function Home() {
         </div>
       )}
 
-      {/* WhatsApp Floating Support */}
       <a
         href={`https://wa.me/${cleanWhatsapp}`}
         target="_blank"
         rel="noopener noreferrer"
-        className="fixed bottom-5 right-5 z-40 px-4 py-2.5 rounded-full bg-[#25D366] text-white text-xs font-semibold shadow-lg"
+        style={{
+          position: "fixed",
+          bottom: 20,
+          right: 20,
+          zIndex: 40,
+          background: "#25D366",
+          color: "#fff",
+          padding: "10px 16px",
+          borderRadius: 9999,
+          fontSize: 12,
+          fontWeight: 600,
+          textDecoration: "none",
+          boxShadow: "0 8px 20px rgba(0,0,0,0.18)",
+        }}
       >
         💬 WhatsApp Support
       </a>
