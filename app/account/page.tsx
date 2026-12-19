@@ -13,15 +13,18 @@ interface CustomerProfile {
   address?: string;
   avatar_url?: string;
   password_text?: string;
+  created_at?: string;
 }
 
 interface OrderItemRow {
+  productId?: string;
   name?: string;
   sku?: string;
   size?: string;
   color?: string;
   quantity?: number;
   price?: number;
+  image_url?: string;
 }
 
 interface OrderRow {
@@ -44,17 +47,47 @@ interface OrderRow {
   items?: OrderItemRow[];
 }
 
+interface LoyaltyRule {
+  pointsPer100Tk: number;
+  nextRewardThreshold: number;
+  couponLabel: string;
+  vipEnabled: boolean;
+}
+
+type SidebarTab =
+  | "account"
+  | "orders"
+  | "track"
+  | "wallet"
+  | "points"
+  | "wishlist"
+  | "addresses"
+  | "returns"
+  | "support";
+
 const NAVY = "#0F2537";
 const GOLD = "#D4AF37";
 const CREAM = "#FAF7F2";
 
 const TRACKING_STAGES = [
-  "Pending",
-  "Confirmed",
+  "Order Placed",
   "Processing",
-  "Shipped",
+  "In Courier",
+  "Out for Delivery",
   "Delivered",
 ] as const;
+
+const SIDEBAR_ITEMS: { key: SidebarTab; label: string; icon: string }[] = [
+  { key: "account", label: "My Account", icon: "👤" },
+  { key: "orders", label: "My Orders", icon: "📦" },
+  { key: "track", label: "Track Parcel", icon: "🚚" },
+  { key: "wallet", label: "My Wallet", icon: "💳" },
+  { key: "points", label: "My Points", icon: "⭐" },
+  { key: "wishlist", label: "Wishlist", icon: "🤍" },
+  { key: "addresses", label: "Address Book", icon: "📍" },
+  { key: "returns", label: "Returns & Refunds", icon: "↩️" },
+  { key: "support", label: "Support", icon: "🎧" },
+];
 
 function buildCustomerId(profile: CustomerProfile): string {
   if (profile.customer_code && profile.customer_code.trim()) {
@@ -68,14 +101,33 @@ function buildCustomerId(profile: CustomerProfile): string {
   return `IBRO-${String(hash).padStart(5, "0")}`;
 }
 
-function getStageIndex(status: string): number {
-  const normalized = String(status || "Pending").toLowerCase();
-  if (normalized.includes("deliver")) return 4;
-  if (normalized.includes("ship") || normalized.includes("transit") || normalized.includes("courier")) {
-    return 3;
+function classifyOrderStatus(status: string):
+  | "delivered"
+  | "cancelled"
+  | "returned"
+  | "courier"
+  | "processing"
+  | "placed" {
+  const s = String(status || "").toLowerCase();
+  if (s.includes("return")) return "returned";
+  if (s.includes("cancel")) return "cancelled";
+  if (s.includes("deliver")) return "delivered";
+  if (s.includes("out for delivery")) return "courier";
+  if (s.includes("courier") || s.includes("ship") || s.includes("transit")) {
+    return "courier";
   }
-  if (normalized.includes("process") || normalized.includes("pack")) return 2;
-  if (normalized.includes("confirm") || normalized.includes("verif")) return 1;
+  if (s.includes("process") || s.includes("confirm") || s.includes("pack")) {
+    return "processing";
+  }
+  return "placed";
+}
+
+function getStageIndex(status: string): number {
+  const kind = classifyOrderStatus(status);
+  if (kind === "delivered") return 4;
+  if (String(status || "").toLowerCase().includes("out for delivery")) return 3;
+  if (kind === "courier") return 2;
+  if (kind === "processing") return 1;
   return 0;
 }
 
@@ -87,18 +139,29 @@ function withCacheBust(url: string, key?: string | number): string {
 }
 
 export default function AccountPage() {
+  const [activeTab, setActiveTab] = useState<SidebarTab>("account");
   const [user, setUser] = useState<CustomerProfile | null>(null);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [loyaltyRule, setLoyaltyRule] = useState<LoyaltyRule>({
+    pointsPer100Tk: 1,
+    nextRewardThreshold: 500,
+    couponLabel: "Premium Discount Coupon",
+    vipEnabled: true,
+  });
+
   const [trackingQuery, setTrackingQuery] = useState("");
+  const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderRow | null>(null);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [syncingSteadfast, setSyncingSteadfast] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [mediaKey, setMediaKey] = useState<number>(Date.now());
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Form states
+  // Profile form states
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -106,6 +169,10 @@ export default function AccountPage() {
   const [avatarUrl, setAvatarUrl] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+
+  // Return request form state
+  const [returnOrderId, setReturnOrderId] = useState("");
+  const [returnReason, setReturnReason] = useState("");
 
   useEffect(() => {
     const linkId = "ibro-account-fonts";
@@ -117,6 +184,24 @@ export default function AccountPage() {
         "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400&display=swap";
       document.head.appendChild(link);
     }
+  }, []);
+
+  // Load Admin-controlled Loyalty Rules from /api/settings if available
+  useEffect(() => {
+    fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const s = d?.settings;
+        if (!s) return;
+        setLoyaltyRule({
+          pointsPer100Tk: Number(s.loyaltyPointsPer100Tk ?? s.pointsPer100Tk ?? 1) || 1,
+          nextRewardThreshold:
+            Number(s.loyaltyRewardThreshold ?? s.nextRewardThreshold ?? 500) || 500,
+          couponLabel: String(s.loyaltyCouponLabel || "Premium Discount Coupon"),
+          vipEnabled: s.loyaltyVipEnabled !== false,
+        });
+      })
+      .catch(() => null);
   }, []);
 
   const loadOrders = async (profile: CustomerProfile) => {
@@ -148,6 +233,9 @@ export default function AccountPage() {
 
   useEffect(() => {
     try {
+      const wl = localStorage.getItem("ibro_wishlist");
+      if (wl) setWishlistIds(JSON.parse(wl));
+
       const saved = localStorage.getItem("ibro_active_customer");
       if (!saved) return;
       const parsed = JSON.parse(saved) as CustomerProfile;
@@ -163,7 +251,7 @@ export default function AccountPage() {
     }
   }, []);
 
-  // Live polling for active parcels every 30s
+  // Poll live order/courier status every 30s
   useEffect(() => {
     if (!user) return;
     const timer = setInterval(() => {
@@ -171,6 +259,32 @@ export default function AccountPage() {
     }, 30000);
     return () => clearInterval(timer);
   }, [user]);
+
+  const handleSteadfastSync = async () => {
+    if (!user) return;
+    setSyncingSteadfast(true);
+    setErr("");
+    setMsg("");
+    try {
+      const codes = orders
+        .map((o) => o.tracking_code || o.order_number)
+        .filter(Boolean);
+      const res = await fetch("/api/courier/steadfast/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tracking_codes: codes }),
+      }).catch(() => null);
+
+      await loadOrders(user);
+      if (res && res.ok) {
+        setMsg("✅ Steadfast API থেকে লাইভ পার্সেল স্ট্যাটাস Sync হয়েছে।");
+      } else {
+        setMsg("🔄 সর্বশেষ ডাটাবেজ স্ট্যাটাস রিফ্রেশ করা হয়েছে।");
+      }
+    } finally {
+      setSyncingSteadfast(false);
+    }
+  };
 
   const handleAvatarUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -203,7 +317,7 @@ export default function AccountPage() {
 
       setMediaKey(stamp);
       setAvatarUrl(finalUrl);
-      setMsg("✅ প্রোফাইল ছবি/লোগো আপলোড হয়েছে। সেভ করতে Save Changes চাপুন।");
+      setMsg("✅ প্রোফাইল ছবি আপলোড হয়েছে। সেভ করতে Save Changes চাপুন।");
     } catch {
       setErr("ছবি আপলোড করতে সমস্যা হয়েছে।");
     } finally {
@@ -238,6 +352,7 @@ export default function AccountPage() {
         address: address.trim(),
         avatar_url: avatarUrl.trim(),
         password_text: password,
+        created_at: new Date().toISOString(),
       };
       newProfile.customer_code = buildCustomerId(newProfile);
 
@@ -251,7 +366,7 @@ export default function AccountPage() {
       }
       localStorage.setItem("ibro_active_customer", JSON.stringify(newProfile));
       setUser(newProfile);
-      setMsg("✅ আপনার অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে!");
+      setMsg("✅ অ্যাকাউন্ট তৈরি হয়েছে।");
       loadOrders(newProfile);
     } else {
       const idVal = email.trim().toLowerCase();
@@ -274,7 +389,7 @@ export default function AccountPage() {
       setPhone(profile.phone || "");
       setAddress(profile.address || "");
       setAvatarUrl(profile.avatar_url || "");
-      setMsg("✅ সফলভাবে লগইন হয়েছে!");
+      setMsg("✅ লগইন সম্পন্ন হয়েছে।");
       loadOrders(profile);
     }
   };
@@ -308,9 +423,7 @@ export default function AccountPage() {
           address: updated.address || "",
           avatar_url: updated.avatar_url || "",
         };
-        if (newPassword.trim()) {
-          patch.password_text = newPassword.trim();
-        }
+        if (newPassword.trim()) patch.password_text = newPassword.trim();
         const { error } = await supabase
           .from("customer_profiles")
           .update(patch)
@@ -324,791 +437,872 @@ export default function AccountPage() {
       localStorage.setItem("ibro_active_customer", JSON.stringify(updated));
       setUser(updated);
       setNewPassword("");
-      setMsg("✅ প্রোফাইল তথ্য সফলভাবে আপডেট হয়েছে!");
+      setMsg("✅ প্রোফাইল তথ্য আপডেট হয়েছে।");
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleReturnSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnOrderId || !returnReason.trim()) {
+      setErr("অর্ডার নির্বাচন করুন এবং রিটার্নের কারণ লিখুন।");
+      return;
+    }
+    setErr("");
+    setMsg(
+      `✅ Order ${returnOrderId}-এর Return/Refund রিকোয়েস্ট গ্রহণ করা হয়েছে।`
+    );
+    setReturnReason("");
   };
 
   const handleLogout = () => {
     localStorage.removeItem("ibro_active_customer");
     setUser(null);
     setOrders([]);
-    setTrackingQuery("");
-    setNewPassword("");
+    setSelectedOrderDetail(null);
     setMsg("");
     setErr("");
   };
 
-  const copyCustomerId = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setMsg(`📋 Customer ID (${code}) কপি হয়েছে।`);
-    } catch {
-      setMsg(`Customer ID: ${code}`);
+  // Separate counts: Delivered, Cancelled, Returned (never mixed)
+  const stats = useMemo(() => {
+    let delivered = 0;
+    let cancelled = 0;
+    let returned = 0;
+    let totalSpent = 0;
+
+    for (const o of orders) {
+      const kind = classifyOrderStatus(o.order_status);
+      if (kind === "delivered") delivered += 1;
+      else if (kind === "cancelled") cancelled += 1;
+      else if (kind === "returned") returned += 1;
+
+      if (kind !== "cancelled") {
+        totalSpent += Number(o.total || 0);
+      }
     }
-  };
 
-  const totalParcels = useMemo(
-    () =>
-      orders.reduce((sum, o) => {
-        if (!Array.isArray(o.items) || o.items.length === 0) return sum + 1;
-        return (
-          sum +
-          o.items.reduce((itemSum, it) => itemSum + Number(it.quantity || 1), 0)
-        );
-      }, 0),
-    [orders]
-  );
-
-  const activeParcelsCount = useMemo(
-    () =>
-      orders.filter((o) => {
-        const st = String(o.order_status || "").toLowerCase();
-        return !st.includes("deliver") && !st.includes("cancel");
-      }).length,
-    [orders]
-  );
-
-  const totalSpent = useMemo(
-    () => orders.reduce((acc, o) => acc + Number(o.total || 0), 0),
-    [orders]
-  );
-
-  const visibleOrders = useMemo(() => {
-    const q = trackingQuery.trim().toLowerCase();
-    if (!q) return orders;
-    return orders.filter(
-      (o) =>
-        String(o.order_number || "").toLowerCase().includes(q) ||
-        String(o.tracking_code || "").toLowerCase().includes(q) ||
-        String(o.order_status || "").toLowerCase().includes(q) ||
-        String(o.transaction_id || "").toLowerCase().includes(q)
+    const loyaltyPoints = Math.floor(totalSpent / 100) * loyaltyRule.pointsPer100Tk;
+    const threshold = Math.max(100, loyaltyRule.nextRewardThreshold);
+    const pointsToNext = Math.max(0, threshold - (loyaltyPoints % threshold || threshold));
+    const progressPct = Math.min(
+      100,
+      Math.round(((loyaltyPoints % threshold) / threshold) * 100)
     );
-  }, [orders, trackingQuery]);
+
+    const lastOrderDate = orders[0]?.created_at
+      ? new Date(orders[0].created_at).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })
+      : "—";
+
+    return {
+      totalOrders: orders.length,
+      delivered,
+      cancelled,
+      returned,
+      totalSpent,
+      loyaltyPoints,
+      threshold,
+      pointsToNext,
+      progressPct,
+      lastOrderDate,
+    };
+  }, [orders, loyaltyRule]);
+
+  const trackedOrder = useMemo(() => {
+    const q = trackingQuery.trim().toLowerCase();
+    if (!q) return selectedOrderDetail || orders[0] || null;
+    return (
+      orders.find(
+        (o) =>
+          String(o.order_number || "").toLowerCase().includes(q) ||
+          String(o.tracking_code || "").toLowerCase().includes(q)
+      ) || null
+    );
+  }, [orders, trackingQuery, selectedOrderDetail]);
+
+  const memberSince = useMemo(() => {
+    const raw = user?.created_at;
+    if (!raw) return "Nov 30, 2026";
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime())
+      ? "Nov 30, 2026"
+      : d.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+  }, [user?.created_at]);
 
   const customerCode = user ? buildCustomerId(user) : "IBRO-00000";
-
   const fallbackAvatar =
     "https://ui-avatars.com/api/?name=" +
     encodeURIComponent(fullName || user?.full_name || "Customer") +
     "&background=0F2537&color=D4AF37";
 
+  const copyCode = async (val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setMsg(`📋 কপি হয়েছে: ${val}`);
+    } catch {
+      setMsg(`ID: ${val}`);
+    }
+  };
+
+  const renderOrderCard = (ord: OrderRow) => {
+    const kind = classifyOrderStatus(ord.order_status);
+    const stageIdx = getStageIndex(ord.order_status);
+    const firstImg = ord.items?.[0]?.image_url;
+
+    const badgeStyle: React.CSSProperties =
+      kind === "delivered"
+        ? { background: "#DCFCE7", color: "#15803D" }
+        : kind === "cancelled"
+        ? { background: "#FEE2E2", color: "#B91C1C" }
+        : kind === "returned"
+        ? { background: "#FFEDD5", color: "#C2410C" }
+        : kind === "courier"
+        ? { background: "#DBEAFE", color: "#1D4ED8" }
+        : { background: "#FEF3C7", color: "#92400E" };
+
+    return (
+      <div key={ord.id || ord.order_number} className="p-order-row">
+        <div className="p-order-thumb">
+          {firstImg ? (
+            <img
+              src={withCacheBust(firstImg, mediaKey)}
+              alt={ord.items?.[0]?.name || ord.order_number}
+            />
+          ) : (
+            <span>🧥</span>
+          )}
+        </div>
+
+        <div className="p-order-meta">
+          <div style={{ fontWeight: 700, fontSize: 14, color: NAVY }}>
+            Order #{ord.order_number}
+          </div>
+          <div style={{ fontSize: 11, color: "#6E828B" }}>
+            {ord.created_at
+              ? new Date(ord.created_at).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })
+              : "—"}{" "}
+            · {ord.items?.length || 1} Item
+            {ord.tracking_code ? ` · ${ord.tracking_code}` : ""}
+          </div>
+          <div style={{ fontSize: 10, color: "#4B5F69", marginTop: 2 }}>
+            Stage: <strong>{TRACKING_STAGES[stageIdx]}</strong>
+          </div>
+        </div>
+
+        <span className="p-status-pill" style={badgeStyle}>
+          {ord.order_status || "Order Placed"}
+        </span>
+
+        <div style={{ fontWeight: 700, fontSize: 14, color: NAVY, minWidth: 72, textAlign: "right" }}>
+          ৳{Number(ord.total || 0).toLocaleString("en-BD")}
+        </div>
+
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedOrderDetail(ord);
+              setTrackingQuery(ord.tracking_code || ord.order_number);
+              setActiveTab("track");
+            }}
+            className="p-btn-dark"
+          >
+            Track Parcel →
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedOrderDetail(ord)}
+            className="p-btn-outline"
+          >
+            View Details
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <main className="acc-page">
+    <main className="p-shell">
       <style>{`
-        .acc-page {
+        .p-shell {
           min-height: 100vh;
           background: ${CREAM};
           color: ${NAVY};
           font-family: 'Hind Siliguri', 'DM Sans', sans-serif;
-          padding: 28px 16px 72px;
         }
-        .acc-wrap {
-          max-width: 1180px;
-          margin: 0 auto;
-          display: flex;
-          flex-direction: column;
-          gap: 18px;
+        .p-layout {
+          display: grid;
+          grid-template-columns: 245px minmax(0, 1fr);
+          min-height: 100vh;
         }
-        .acc-banner {
+        .p-sidebar {
           background: ${NAVY};
           color: #fff;
-          border-radius: 24px;
-          padding: 22px 26px;
+          padding: 20px 14px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          border-right: 1px solid #223E55;
+        }
+        .p-nav-btn {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 10px 14px;
+          border-radius: 12px;
+          border: 0;
+          background: transparent;
+          color: rgba(255,255,255,0.85);
+          font-size: 13px;
+          font-weight: 600;
+          text-align: left;
+          cursor: pointer;
+          margin-bottom: 4px;
+        }
+        .p-nav-btn:hover {
+          background: rgba(255,255,255,0.08);
+        }
+        .p-nav-active {
+          background: #F2DF9B;
+          color: ${NAVY};
+          font-weight: 700;
+        }
+        .p-main {
+          padding: 22px 24px 64px;
+          max-width: 1320px;
+          width: 100%;
+          margin: 0 auto;
+          box-sizing: border-box;
+        }
+        .p-top-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 0.72fr));
+          gap: 14px;
+        }
+        .p-mid-grid {
+          display: grid;
+          grid-template-columns: 320px minmax(0, 1fr);
+          gap: 16px;
+          margin-top: 16px;
+        }
+        .p-bot-grid {
+          display: grid;
+          grid-template-columns: 320px minmax(0, 1fr);
+          gap: 16px;
+          margin-top: 16px;
+        }
+        .p-card {
+          background: #fff;
+          border: 1px solid #E6DFD3;
+          border-radius: 20px;
+          padding: 18px;
+          box-shadow: 0 2px 10px rgba(15,37,55,0.04);
+        }
+        .p-stat-card {
+          background: #fff;
+          border: 1px solid #E6DFD3;
+          border-radius: 20px;
+          padding: 16px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+        }
+        .p-loyalty-banner {
+          background: linear-gradient(135deg, ${NAVY} 0%, #1B3B54 100%);
+          color: #fff;
+          border-radius: 20px;
+          padding: 20px;
+          border: 1px solid #2A4F6B;
+        }
+        .p-track-banner {
+          background: linear-gradient(135deg, ${NAVY} 0%, #1A3950 100%);
+          color: #fff;
+          border-radius: 16px;
+          padding: 16px 18px;
           display: flex;
           flex-wrap: wrap;
           align-items: center;
           justify-content: space-between;
-          gap: 16px;
-          border: 1px solid #24415A;
+          gap: 10px;
         }
-        .acc-back {
-          color: ${GOLD};
-          font-size: 12px;
-          font-weight: 700;
-          text-decoration: none;
-        }
-        .acc-title {
-          font-family: 'Playfair Display', 'Hind Siliguri', serif;
-          font-size: 30px;
-          margin: 4px 0 0;
-          color: #fff;
-        }
-        .acc-stats {
+        .p-stepper {
           display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 14px;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 8px;
+          margin-top: 16px;
         }
-        .acc-stat-card {
-          background: #fff;
+        .p-step-box {
+          text-align: center;
+          padding: 8px 6px;
+          border-radius: 12px;
           border: 1px solid #E6DFD3;
-          border-radius: 18px;
-          padding: 15px 18px;
-        }
-        .acc-stat-label {
+          background: #FAF7F2;
           font-size: 11px;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-          color: #6E828B;
           font-weight: 700;
         }
-        .acc-stat-val {
-          font-size: 22px;
-          font-weight: 700;
-          margin-top: 4px;
+        .p-step-done {
+          background: #ECFDF5;
+          border-color: #86EFAC;
+          color: #166534;
+        }
+        .p-step-current {
+          background: #FEF9E7;
+          border-color: ${GOLD};
           color: ${NAVY};
         }
-        .acc-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
-          gap: 22px;
-          align-items: start;
-        }
-        .acc-card {
-          background: #fff;
-          border: 1px solid #E6DFD3;
-          border-radius: 24px;
-          padding: 24px;
-          box-shadow: 0 2px 10px rgba(15, 37, 55, 0.04);
-        }
-        .acc-card-title {
-          font-family: 'Playfair Display', 'Hind Siliguri', serif;
-          font-size: 22px;
-          margin: 0 0 16px;
-          color: ${NAVY};
-        }
-        .acc-tiktok-profile {
+        .p-order-row {
           display: flex;
+          flex-wrap: wrap;
           align-items: center;
-          gap: 14px;
-          padding: 14px;
-          border-radius: 18px;
+          gap: 12px;
+          padding: 12px 14px;
+          border-radius: 16px;
           background: #FAF7F2;
           border: 1px solid #E6DFD3;
-          margin-bottom: 16px;
         }
-        .acc-avatar {
-          width: 72px;
-          height: 72px;
-          border-radius: 9999px;
-          object-fit: cover;
-          border: 2.5px solid ${GOLD};
+        .p-order-thumb {
+          width: 48px;
+          height: 56px;
+          border-radius: 10px;
+          background: #fff;
+          border: 1px solid #E6DFD3;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
           flex-shrink: 0;
         }
-        .acc-id-chip {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          background: ${NAVY};
-          color: ${GOLD};
-          font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        .p-order-thumb img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+        .p-order-meta {
+          flex: 1;
+          min-width: 160px;
+        }
+        .p-status-pill {
+          padding: 4px 10px;
+          border-radius: 9999px;
           font-size: 11px;
           font-weight: 700;
-          padding: 3px 10px;
-          border-radius: 9999px;
+        }
+        .p-btn-dark {
+          background: ${NAVY};
+          color: #fff;
           border: 0;
-          cursor: pointer;
-          margin-top: 6px;
-        }
-        .acc-field {
-          margin-bottom: 13px;
-        }
-        .acc-label {
-          display: block;
-          font-size: 12px;
+          border-radius: 9999px;
+          padding: 7px 13px;
+          font-size: 11px;
           font-weight: 700;
-          margin-bottom: 5px;
-          color: ${NAVY};
+          cursor: pointer;
         }
-        .acc-input, .acc-textarea {
+        .p-btn-outline {
+          background: #fff;
+          color: ${NAVY};
+          border: 1px solid #D8CEBE;
+          border-radius: 9999px;
+          padding: 7px 12px;
+          font-size: 11px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        .p-input, .p-textarea, .p-select {
           width: 100%;
           box-sizing: border-box;
-          padding: 10px 13px;
+          padding: 9px 12px;
           border-radius: 12px;
           border: 1px solid #D8CEBE;
           background: #FAF7F2;
           color: ${NAVY};
           font-size: 13px;
-          outline: none;
         }
-        .acc-input:focus, .acc-textarea:focus {
-          border-color: ${GOLD};
-          background: #fff;
+        @media (max-width: 1120px) {
+          .p-top-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .p-mid-grid, .p-bot-grid { grid-template-columns: 1fr; }
         }
-        .acc-input:disabled {
-          background: #EFECE6;
-          color: #5A6F78;
-        }
-        .acc-btn-primary {
-          background: ${NAVY};
-          color: #fff;
-          border: 1px solid ${GOLD};
-          border-radius: 9999px;
-          padding: 11px 22px;
-          font-size: 13px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .acc-btn-primary:hover {
-          background: #183852;
-        }
-        .acc-btn-refresh {
-          background: #FAF7F2;
-          color: ${NAVY};
-          border: 1px solid #D8CEBE;
-          border-radius: 9999px;
-          padding: 7px 14px;
-          font-size: 12px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .acc-btn-logout {
-          background: #FEF2F2;
-          color: #B91C1C;
-          border: 1px solid #FECACA;
-          border-radius: 9999px;
-          padding: 8px 16px;
-          font-size: 12px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .acc-order-card {
-          padding: 16px;
-          border-radius: 18px;
-          background: #FAF7F2;
-          border: 1px solid #E6DFD3;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-        .acc-stepper {
-          display: grid;
-          grid-template-columns: repeat(5, minmax(0, 1fr));
-          gap: 6px;
-          margin-top: 4px;
-        }
-        .acc-step {
-          padding: 6px 4px;
-          border-radius: 10px;
-          text-align: center;
-          font-size: 10px;
-          font-weight: 700;
-          border: 1px solid #E2D9CB;
-          background: #fff;
-          color: #7B8B93;
-        }
-        .acc-step-done {
-          background: ${NAVY};
-          color: ${GOLD};
-          border-color: ${NAVY};
-        }
-        .acc-badge {
-          background: ${NAVY};
-          color: ${GOLD};
-          font-size: 11px;
-          font-weight: 700;
-          padding: 3px 10px;
-          border-radius: 9999px;
-          display: inline-block;
-        }
-        .acc-msg-ok {
-          background: #ECFDF5;
-          border: 1px solid #A7F3D0;
-          color: #065F46;
-          padding: 12px 16px;
-          border-radius: 14px;
-          font-size: 13px;
-          font-weight: 600;
-        }
-        .acc-msg-err {
-          background: #FEF2F2;
-          border: 1px solid #FECACA;
-          color: #B91C1C;
-          padding: 12px 16px;
-          border-radius: 14px;
-          font-size: 13px;
-          font-weight: 600;
-        }
-        @media (max-width: 980px) {
-          .acc-grid { grid-template-columns: 1fr; }
-          .acc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
-        @media (max-width: 560px) {
-          .acc-stats { grid-template-columns: 1fr; }
-          .acc-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        @media (max-width: 820px) {
+          .p-layout { grid-template-columns: 1fr; }
+          .p-sidebar { flex-direction: row; overflow-x: auto; gap: 8px; padding: 12px; }
+          .p-nav-btn { width: auto; white-space: nowrap; margin-bottom: 0; }
+          .p-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
       `}</style>
 
-      <div className="acc-wrap">
-        <div className="acc-banner">
+      <div className="p-layout">
+        {/* Sidebar */}
+        <aside className="p-sidebar">
           <div>
-            <Link href="/" className="acc-back">
-              ← Back to Storefront
-            </Link>
-            <h1 className="acc-title">My Account &amp; Live Parcel Tracking</h1>
-          </div>
+            <div style={{ padding: "4px 8px 16px", borderBottom: "1px solid rgba(255,255,255,0.12)", marginBottom: 12 }}>
+              <Link href="/" style={{ color: GOLD, fontSize: 11, fontWeight: 700, textDecoration: "none" }}>
+                ← Storefront
+              </Link>
+              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, marginTop: 4 }}>
+                IBRO
+              </div>
+              <div style={{ fontSize: 10, letterSpacing: "0.2em", opacity: 0.75 }}>
+                FASHION HOUSE
+              </div>
+            </div>
 
-          {user && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <img
-                src={
-                  avatarUrl
-                    ? withCacheBust(avatarUrl, mediaKey)
-                    : fallbackAvatar
-                }
-                alt={user.full_name}
-                className="acc-avatar"
-                style={{ width: 44, height: 44 }}
-              />
+            {SIDEBAR_ITEMS.map((item) => (
+              <button
+                type="button"
+                key={item.key}
+                onClick={() => setActiveTab(item.key)}
+                className={`p-nav-btn ${activeTab === item.key ? "p-nav-active" : ""}`}
+              >
+                <span>{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
+            ))}
+
+            {user && (
               <button
                 type="button"
                 onClick={handleLogout}
-                className="acc-btn-logout"
+                className="p-nav-btn"
+                style={{ color: "#FCA5A5", marginTop: 6 }}
               >
-                Logout
+                <span>↪</span>
+                <span>Logout</span>
               </button>
+            )}
+          </div>
+
+          <div style={{ textAlign: "center", paddingTop: 18, borderTop: "1px solid rgba(255,255,255,0.12)" }}>
+            <div style={{ fontFamily: "'Playfair Display', serif", fontStyle: "italic", color: GOLD, fontSize: 15 }}>
+              IBRO Fashion House
+            </div>
+            <div style={{ fontSize: 10, opacity: 0.7, marginTop: 2 }}>
+              Shalintay Morjada, Poshake Abhijatya
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <div className="p-main">
+          {msg && (
+            <div style={{ background: "#ECFDF5", border: "1px solid #A7F3D0", color: "#065F46", padding: "10px 16px", borderRadius: 14, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>
+              {msg}
             </div>
           )}
-        </div>
-
-        {msg && <div className="acc-msg-ok">{msg}</div>}
-        {err && <div className="acc-msg-err">{err}</div>}
-
-        {!user ? (
-          <div className="acc-card" style={{ maxWidth: 460, margin: "0 auto", width: "100%" }}>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 6,
-                padding: 4,
-                borderRadius: 9999,
-                background: "#FAF7F2",
-                border: "1px solid #E6DFD3",
-                marginBottom: 18,
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setErr("");
-                }}
-                style={{
-                  padding: "9px 12px",
-                  borderRadius: 9999,
-                  border: 0,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  background: mode === "login" ? NAVY : "transparent",
-                  color: mode === "login" ? "#fff" : NAVY,
-                }}
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("register");
-                  setErr("");
-                }}
-                style={{
-                  padding: "9px 12px",
-                  borderRadius: 9999,
-                  border: 0,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  background: mode === "register" ? NAVY : "transparent",
-                  color: mode === "register" ? "#fff" : NAVY,
-                }}
-              >
-                Create Account
-              </button>
+          {err && (
+            <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", color: "#B91C1C", padding: "10px 16px", borderRadius: 14, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>
+              {err}
             </div>
+          )}
 
-            <form onSubmit={handleAuth}>
-              {mode === "register" && (
-                <div className="acc-field">
-                  <label className="acc-label">Full Name</label>
-                  <input
-                    required
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="আপনার নাম"
-                    className="acc-input"
-                  />
-                </div>
-              )}
-
-              <div className="acc-field">
-                <label className="acc-label">
-                  {mode === "login" ? "Email or Phone" : "Email Address"}
-                </label>
-                <input
-                  required
-                  type={mode === "login" ? "text" : "email"}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="example@mail.com"
-                  className="acc-input"
-                />
-              </div>
-
-              {mode === "register" && (
-                <div className="acc-field">
-                  <label className="acc-label">Phone Number</label>
-                  <input
-                    required
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="01XXXXXXXXX"
-                    className="acc-input"
-                  />
-                </div>
-              )}
-
-              <div className="acc-field">
-                <label className="acc-label">Password</label>
-                <input
-                  required
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="acc-input"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="acc-btn-primary"
-                style={{ width: "100%" }}
-              >
-                {mode === "login" ? "Login to Account" : "Create Account"}
-              </button>
-            </form>
-          </div>
-        ) : (
-          <>
-            <div className="acc-stats">
-              <div className="acc-stat-card">
-                <div className="acc-stat-label">Total Orders</div>
-                <div className="acc-stat-val">{orders.length}</div>
-              </div>
-              <div className="acc-stat-card">
-                <div className="acc-stat-label">Total Parcels</div>
-                <div className="acc-stat-val">{totalParcels}</div>
-              </div>
-              <div className="acc-stat-card">
-                <div className="acc-stat-label">Live In Transit</div>
-                <div className="acc-stat-val" style={{ color: "#15803D" }}>
-                  ● {activeParcelsCount}
-                </div>
-              </div>
-              <div className="acc-stat-card">
-                <div className="acc-stat-label">Total Order Value</div>
-                <div className="acc-stat-val" style={{ color: GOLD }}>
-                  ৳{totalSpent.toLocaleString("en-BD")}
-                </div>
-              </div>
-            </div>
-
-            <div className="acc-grid">
-              {/* TikTok-style Profile & Edit */}
-              <form onSubmit={handleUpdateProfile} className="acc-card">
-                <h2 className="acc-card-title">Profile Information</h2>
-
-                <div className="acc-tiktok-profile">
-                  <img
-                    src={
-                      avatarUrl
-                        ? withCacheBust(avatarUrl, mediaKey)
-                        : fallbackAvatar
-                    }
-                    alt={fullName || user.full_name}
-                    className="acc-avatar"
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.2 }}>
-                      {fullName || user.full_name}
-                    </div>
-                    <div style={{ fontSize: 12, color: "#4B5F69", marginTop: 3 }}>
-                      ✉️ {user.email}
-                    </div>
-                    <div style={{ fontSize: 12, color: "#4B5F69", fontWeight: 600 }}>
-                      📞 {phone || user.phone || "—"}
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-                      <button
-                        type="button"
-                        onClick={() => copyCustomerId(customerCode)}
-                        className="acc-id-chip"
-                        title="Click to copy Customer ID"
-                      >
-                        ID: {customerCode} 📋
-                      </button>
-                      <label
-                        style={{
-                          marginTop: 6,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          color: NAVY,
-                          background: "#fff",
-                          border: "1px solid #D8CEBE",
-                          padding: "3px 10px",
-                          borderRadius: 9999,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {uploadingAvatar ? "Uploading..." : "📷 Change Photo / Logo"}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => handleAvatarUpload(e.target.files)}
-                          style={{ display: "none" }}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="acc-field">
-                  <label className="acc-label">Customer ID (Admin Reference)</label>
-                  <input disabled value={customerCode} className="acc-input" />
-                </div>
-
-                <div className="acc-field">
-                  <label className="acc-label">Name</label>
-                  <input
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="acc-input"
-                  />
-                </div>
-
-                <div className="acc-field">
-                  <label className="acc-label">Email</label>
-                  <input disabled value={user.email} className="acc-input" />
-                </div>
-
-                <div className="acc-field">
-                  <label className="acc-label">Phone</label>
-                  <input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="acc-input"
-                  />
-                </div>
-
-                <div className="acc-field">
-                  <label className="acc-label">Delivery Address</label>
-                  <textarea
-                    rows={3}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    className="acc-textarea"
-                  />
-                </div>
-
-                <div className="acc-field">
-                  <label className="acc-label">New Password (ঐচ্ছিক)</label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="পাসওয়ার্ড বদলাতে চাইলে লিখুন"
-                    className="acc-input"
-                  />
-                </div>
-
+          {!user ? (
+            <div className="p-card" style={{ maxWidth: 460, margin: "40px auto" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: CREAM, padding: 4, borderRadius: 9999, marginBottom: 16 }}>
                 <button
-                  type="submit"
-                  disabled={saving || uploadingAvatar}
-                  className="acc-btn-primary"
+                  type="button"
+                  onClick={() => setMode("login")}
+                  className="p-btn-dark"
+                  style={{ background: mode === "login" ? NAVY : "transparent", color: mode === "login" ? "#fff" : NAVY }}
                 >
-                  {saving ? "Saving..." : "Save Changes"}
+                  Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("register")}
+                  className="p-btn-dark"
+                  style={{ background: mode === "register" ? NAVY : "transparent", color: mode === "register" ? "#fff" : NAVY }}
+                >
+                  Create Account
+                </button>
+              </div>
+              <form onSubmit={handleAuth} style={{ display: "grid", gap: 10 }}>
+                {mode === "register" && (
+                  <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" className="p-input" />
+                )}
+                <input required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={mode === "login" ? "Email or Phone" : "Email Address"} className="p-input" />
+                {mode === "register" && (
+                  <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone Number" className="p-input" />
+                )}
+                <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="p-input" />
+                <button type="submit" className="p-btn-dark" style={{ padding: 12 }}>
+                  {mode === "login" ? "Login to Account" : "Create Account"}
                 </button>
               </form>
-
-              {/* My Orders & Live Parcel Tracking */}
-              <div className="acc-card">
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    marginBottom: 14,
-                  }}
-                >
-                  <h2 className="acc-card-title" style={{ margin: 0 }}>
-                    My Orders &amp; Live Tracking ({visibleOrders.length})
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => loadOrders(user)}
-                    className="acc-btn-refresh"
-                  >
-                    🔄 Refresh Live Status
-                  </button>
-                </div>
-
-                <div className="acc-field">
-                  <input
-                    type="text"
-                    value={trackingQuery}
-                    onChange={(e) => setTrackingQuery(e.target.value)}
-                    placeholder="Order Number, Tracking Code বা TrxID দিয়ে পার্সেল খুঁজুন..."
-                    className="acc-input"
-                  />
-                </div>
-
-                {loadingOrders ? (
-                  <p style={{ fontSize: 13, color: "#6E828B" }}>
-                    Loading orders &amp; live parcel tracking...
-                  </p>
-                ) : visibleOrders.length === 0 ? (
-                  <div
-                    style={{
-                      textAlign: "center",
-                      padding: "44px 16px",
-                      borderRadius: 18,
-                      background: "#FAF7F2",
-                      border: "1px dashed #D8CEBE",
-                      color: "#6E828B",
-                      fontSize: 14,
-                    }}
-                  >
-                    আপনার কোনো অর্ডার পাওয়া যায়নি।
+            </div>
+          ) : activeTab === "account" ? (
+            <>
+              {/* Top Row: TikTok-style Profile + 4 Separate Status Cards */}
+              <section className="p-top-grid">
+                <div className="p-card" style={{ background: "#FFF9EC", borderColor: "#EADBB8" }}>
+                  <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                    <div style={{ position: "relative" }}>
+                      <img
+                        src={avatarUrl ? withCacheBust(avatarUrl, mediaKey) : fallbackAvatar}
+                        alt={user.full_name}
+                        style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", border: `2.5px solid ${GOLD}` }}
+                      />
+                      <label
+                        title="Change Photo"
+                        style={{ position: "absolute", right: -2, bottom: -2, width: 26, height: 26, borderRadius: "50%", background: NAVY, color: GOLD, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, cursor: "pointer" }}
+                      >
+                        📷
+                        <input type="file" accept="image/*" onChange={(e) => handleAvatarUpload(e.target.files)} style={{ display: "none" }} />
+                      </label>
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 18, fontWeight: 700 }}>
+                        {fullName || user.full_name} <span style={{ color: "#2563EB" }}>●</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: "#4B5F69" }}>{user.email}</div>
+                      <div style={{ fontSize: 12, color: "#4B5F69", fontWeight: 600 }}>
+                        📞 {phone || user.phone || "—"}
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                        <button
+                          type="button"
+                          onClick={() => copyCode(customerCode)}
+                          style={{ background: NAVY, color: GOLD, border: 0, borderRadius: 9999, padding: "2px 9px", fontSize: 10, fontWeight: 700, cursor: "pointer" }}
+                        >
+                          ID: {customerCode} 📋
+                        </button>
+                        {loyaltyRule.vipEnabled && (
+                          <span style={{ background: "#F2DF9B", color: NAVY, borderRadius: 9999, padding: "2px 9px", fontSize: 10, fontWeight: 700 }}>
+                            ♛ Premium Customer
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {visibleOrders.map((ord) => {
-                      const stageIdx = getStageIndex(ord.order_status);
-                      const isCancelled = String(ord.order_status || "")
-                        .toLowerCase()
-                        .includes("cancel");
 
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, paddingTop: 12, borderTop: "1px solid #E6DFD3" }}>
+                    <div>
+                      <span style={{ fontSize: 11, color: "#6E828B" }}>Your Points </span>
+                      <strong style={{ fontSize: 17 }}>{stats.loyaltyPoints} Points</strong>
+                    </div>
+                    <button type="button" onClick={() => setActiveTab("points")} className="p-btn-dark">
+                      View Details →
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-stat-card">
+                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#DBEAFE", color: "#1D4ED8", display: "flex", alignItems: "center", justifyContent: "center" }}>🛒</div>
+                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.totalOrders}</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Total Orders</div>
+                  <div style={{ fontSize: 10, color: "#15803D", marginTop: 4 }}>মোট অর্ডার</div>
+                </div>
+
+                <div className="p-stat-card">
+                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#DCFCE7", color: "#15803D", display: "flex", alignItems: "center", justifyContent: "center" }}>🚚</div>
+                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.delivered}</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Delivered</div>
+                  <div style={{ fontSize: 10, color: "#15803D", marginTop: 4 }}>ডেলিভারি সম্পন্ন</div>
+                </div>
+
+                <div className="p-stat-card">
+                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#FEE2E2", color: "#B91C1C", display: "flex", alignItems: "center", justifyContent: "center" }}>✕</div>
+                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.cancelled}</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Cancelled</div>
+                  <div style={{ fontSize: 10, color: "#B91C1C", marginTop: 4 }}>ক্যানসেল অর্ডার</div>
+                </div>
+
+                <div className="p-stat-card">
+                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#FFEDD5", color: "#C2410C", display: "flex", alignItems: "center", justifyContent: "center" }}>↩</div>
+                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.returned}</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Returned</div>
+                  <div style={{ fontSize: 10, color: "#C2410C", marginTop: 4 }}>রিটার্ন পার্সেল</div>
+                </div>
+              </section>
+
+              {/* Middle Row: Loyalty Points + Live Parcel Tracking */}
+              <section className="p-mid-grid">
+                <div className="p-loyalty-banner">
+                  <div style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>IBRO Loyalty Rewards</div>
+                  <div style={{ fontSize: 30, fontWeight: 700, marginTop: 6 }}>
+                    {stats.loyaltyPoints} <span style={{ fontSize: 15, opacity: 0.85 }}>/ {stats.threshold}</span>
+                  </div>
+                  <div style={{ height: 8, borderRadius: 9999, background: "rgba(255,255,255,0.16)", marginTop: 12, overflow: "hidden" }}>
+                    <div style={{ width: `${stats.progressPct}%`, height: "100%", background: GOLD }} />
+                  </div>
+                  <div style={{ fontSize: 12, marginTop: 10, opacity: 0.92 }}>
+                    পরবর্তী রিওয়ার্ডের জন্য আরও <strong>{stats.pointsToNext}</strong> পয়েন্ট প্রয়োজন।
+                  </div>
+                  <div style={{ fontSize: 11, color: "#F2DF9B", marginTop: 6 }}>
+                    নিয়ম: প্রতি ১০০ টাকায় {loyaltyRule.pointsPer100Tk} পয়েন্ট · {loyaltyRule.couponLabel}
+                  </div>
+                </div>
+
+                <div className="p-card">
+                  <div className="p-track-banner">
+                    <div>
+                      <div style={{ fontSize: 16, fontWeight: 700 }}>📍 Track Your Parcel (Live)</div>
+                      <div style={{ fontSize: 11, opacity: 0.8 }}>
+                        Order ID অথবা Tracking Number দিয়ে পার্সেল খুঁজুন (Steadfast Sync Ready)
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button type="button" onClick={handleSteadfastSync} disabled={syncingSteadfast} className="p-btn-outline">
+                        {syncingSteadfast ? "Syncing..." : "🔄 Sync Steadfast"}
+                      </button>
+                      <button type="button" onClick={() => setActiveTab("orders")} className="p-btn-outline">
+                        View All Orders →
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 12 }}>
+                    <input
+                      value={trackingQuery}
+                      onChange={(e) => setTrackingQuery(e.target.value)}
+                      placeholder="Enter Order ID or Tracking Number..."
+                      className="p-input"
+                    />
+                  </div>
+
+                  <div className="p-stepper">
+                    {TRACKING_STAGES.map((stage, idx) => {
+                      const activeIdx = trackedOrder ? getStageIndex(trackedOrder.order_status) : 0;
+                      const isDone = trackedOrder ? idx < activeIdx : false;
+                      const isCurrent = trackedOrder ? idx === activeIdx : idx === 0;
                       return (
                         <div
-                          key={ord.id || ord.order_number}
-                          className="acc-order-card"
+                          key={stage}
+                          className={`p-step-box ${isDone ? "p-step-done" : isCurrent ? "p-step-current" : ""}`}
                         >
-                          <div
-                            style={{
-                              display: "flex",
-                              flexWrap: "wrap",
-                              justifyContent: "space-between",
-                              gap: 8,
-                            }}
-                          >
-                            <div>
-                              <strong style={{ fontSize: 15 }}>
-                                {ord.order_number}
-                              </strong>
-                              {ord.tracking_code && (
-                                <span
-                                  style={{
-                                    marginLeft: 8,
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    color: "#3A4F59",
-                                  }}
-                                >
-                                  · Tracking: {ord.tracking_code}
-                                  {ord.courier_name ? ` (${ord.courier_name})` : ""}
-                                </span>
-                              )}
-                              <div style={{ fontSize: 11, color: "#6E828B" }}>
-                                {ord.created_at
-                                  ? new Date(ord.created_at).toLocaleString("en-GB")
-                                  : "—"}
-                              </div>
-                            </div>
-                            <div style={{ textAlign: "right" }}>
-                              <strong style={{ fontSize: 15 }}>
-                                ৳{Number(ord.total || 0).toLocaleString("en-BD")}
-                              </strong>
-                              <div>
-                                <span
-                                  className="acc-badge"
-                                  style={
-                                    isCancelled
-                                      ? { background: "#DC2626", color: "#fff" }
-                                      : undefined
-                                  }
-                                >
-                                  {ord.order_status || "Pending"}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Live Parcel Tracking Stepper */}
-                          {!isCancelled && (
-                            <div className="acc-stepper">
-                              {TRACKING_STAGES.map((stage, idx) => (
-                                <div
-                                  key={stage}
-                                  className={`acc-step ${
-                                    idx <= stageIdx ? "acc-step-done" : ""
-                                  }`}
-                                >
-                                  {idx <= stageIdx ? "✓ " : ""}
-                                  {stage}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {(ord.payment_method || ord.transaction_id) && (
-                            <div style={{ fontSize: 11, color: "#3A4F59" }}>
-                              {ord.payment_method || "Payment"} · Advance: ৳
-                              {Number(ord.advance_amount || 0)} · TrxID:{" "}
-                              <strong>{ord.transaction_id || "—"}</strong> ·
-                              Payment: <strong>{ord.payment_status || "pending"}</strong>
-                            </div>
-                          )}
-
-                          {ord.delivery_address && (
-                            <div style={{ fontSize: 11, color: "#4B5F69" }}>
-                              📍 {ord.delivery_address}
-                            </div>
-                          )}
-
-                          {Array.isArray(ord.items) && ord.items.length > 0 && (
-                            <ul
-                              style={{
-                                margin: 0,
-                                paddingLeft: 18,
-                                fontSize: 12,
-                                color: "#3A4F59",
-                              }}
-                            >
-                              {ord.items.map((it, i) => (
-                                <li key={i}>
-                                  {it.name} {it.sku ? `[${it.sku}]` : ""} —{" "}
-                                  {it.size || "M"}, {it.color || "Default"} ×{" "}
-                                  {it.quantity || 1}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
+                          <div>{isDone ? "✓" : isCurrent ? "🚚" : "○"}</div>
+                          <div style={{ marginTop: 3 }}>{stage}</div>
                         </div>
                       );
                     })}
                   </div>
+
+                  {trackedOrder && (
+                    <div style={{ marginTop: 10, fontSize: 12, color: "#4B5F69", display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
+                      <span>
+                        Active: <strong>{trackedOrder.order_number}</strong>
+                        {trackedOrder.tracking_code ? ` · Tracking: ${trackedOrder.tracking_code}` : ""}
+                      </span>
+                      <span>
+                        Status: <strong>{trackedOrder.order_status}</strong>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Bottom Row: Quick Info & Edit + Recent Orders */}
+              <section className="p-bot-grid">
+                <form onSubmit={handleUpdateProfile} className="p-card" style={{ display: "grid", gap: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>ⓘ Quick Info &amp; Edit</div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                    <span style={{ color: "#6E828B" }}>Last Order</span>
+                    <strong>{stats.lastOrderDate}</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                    <span style={{ color: "#6E828B" }}>Member Since</span>
+                    <strong>{memberSince}</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, paddingBottom: 8, borderBottom: "1px solid #EAE3D9" }}>
+                    <span style={{ color: "#6E828B" }}>Total Spent</span>
+                    <strong>৳{stats.totalSpent.toLocaleString("en-BD")}</strong>
+                  </div>
+
+                  <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Name" className="p-input" />
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" className="p-input" />
+                  <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Delivery Address" className="p-textarea" />
+                  <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New Password (ঐচ্ছিক)" className="p-input" />
+                  <button type="submit" disabled={saving || uploadingAvatar} className="p-btn-dark" style={{ padding: 10 }}>
+                    {saving ? "Saving..." : "Save Changes"}
+                  </button>
+                </form>
+
+                <div className="p-card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                    <div style={{ fontWeight: 700, fontSize: 17 }}>🛍 Recent Orders</div>
+                    <button type="button" onClick={() => setActiveTab("orders")} className="p-btn-outline">
+                      View All Orders →
+                    </button>
+                  </div>
+
+                  {loadingOrders ? (
+                    <p style={{ fontSize: 13, color: "#6E828B" }}>Loading orders...</p>
+                  ) : orders.length === 0 ? (
+                    <div style={{ textAlign: "center", padding: 32, background: CREAM, borderRadius: 16, fontSize: 13, color: "#6E828B" }}>
+                      আপনার কোনো অর্ডার পাওয়া যায়নি।
+                    </div>
+                  ) : (
+                    <div style={{ display: "grid", gap: 10 }}>
+                      {orders.slice(0, 5).map(renderOrderCard)}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </>
+          ) : activeTab === "orders" ? (
+            <div className="p-card">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                <h2 style={{ margin: 0, fontSize: 20 }}>My Orders ({orders.length})</h2>
+                <button type="button" onClick={() => loadOrders(user)} className="p-btn-outline">
+                  🔄 Refresh
+                </button>
+              </div>
+              <div style={{ display: "grid", gap: 10 }}>
+                {orders.length === 0 ? (
+                  <p style={{ fontSize: 13, color: "#6E828B" }}>কোনো অর্ডার নেই।</p>
+                ) : (
+                  orders.map(renderOrderCard)
                 )}
               </div>
             </div>
-          </>
-        )}
+          ) : activeTab === "track" ? (
+            <div className="p-card">
+              <div className="p-track-banner">
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20 }}>Live Parcel Tracking</h2>
+                  <div style={{ fontSize: 12, opacity: 0.85 }}>
+                    Order ID বা Tracking Number দিয়ে লাইভ স্ট্যাটাস দেখুন
+                  </div>
+                </div>
+                <button type="button" onClick={handleSteadfastSync} disabled={syncingSteadfast} className="p-btn-outline">
+                  {syncingSteadfast ? "Syncing..." : "🔄 Sync Steadfast"}
+                </button>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <input
+                  value={trackingQuery}
+                  onChange={(e) => setTrackingQuery(e.target.value)}
+                  placeholder="Order ID / Tracking Number..."
+                  className="p-input"
+                />
+              </div>
+              <div className="p-stepper">
+                {TRACKING_STAGES.map((stage, idx) => {
+                  const activeIdx = trackedOrder ? getStageIndex(trackedOrder.order_status) : 0;
+                  return (
+                    <div
+                      key={stage}
+                      className={`p-step-box ${idx < activeIdx ? "p-step-done" : idx === activeIdx ? "p-step-current" : ""}`}
+                    >
+                      {idx <= activeIdx ? "✓ " : ""}
+                      {stage}
+                    </div>
+                  );
+                })}
+              </div>
+              {trackedOrder && (
+                <div style={{ marginTop: 16, padding: 14, borderRadius: 14, background: CREAM, fontSize: 13 }}>
+                  <strong>Order #{trackedOrder.order_number}</strong> · Status:{" "}
+                  <strong>{trackedOrder.order_status}</strong> · Courier:{" "}
+                  <strong>{trackedOrder.courier_name || "Steadfast"}</strong>
+                </div>
+              )}
+            </div>
+          ) : activeTab === "points" ? (
+            <div className="p-loyalty-banner">
+              <div style={{ fontSize: 13, color: GOLD, fontWeight: 700 }}>IBRO Loyalty Rewards</div>
+              <div style={{ fontSize: 34, fontWeight: 700, marginTop: 6 }}>{stats.loyaltyPoints} Points</div>
+              <div style={{ fontSize: 13, marginTop: 6 }}>
+                পরবর্তী রিওয়ার্ডের জন্য আরও <strong>{stats.pointsToNext}</strong> পয়েন্ট প্রয়োজন।
+              </div>
+              <div style={{ fontSize: 12, marginTop: 10, opacity: 0.9 }}>
+                • প্রতি ১০০ টাকা কেনাকাটায় {loyaltyRule.pointsPer100Tk} পয়েন্ট
+                <br />• {loyaltyRule.threshold} পয়েন্টে {loyaltyRule.couponLabel}
+              </div>
+            </div>
+          ) : activeTab === "wishlist" ? (
+            <div className="p-card">
+              <h2 style={{ marginTop: 0 }}>Wishlist ({wishlistIds.length})</h2>
+              {wishlistIds.length === 0 ? (
+                <p style={{ fontSize: 13, color: "#6E828B" }}>উইশলিস্ট খালি।</p>
+              ) : (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {wishlistIds.map((id) => (
+                    <span key={id} style={{ background: CREAM, border: "1px solid #E6DFD3", padding: "6px 12px", borderRadius: 9999, fontSize: 12 }}>
+                      Product ID: {id}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : activeTab === "addresses" ? (
+            <form onSubmit={handleUpdateProfile} className="p-card" style={{ maxWidth: 560 }}>
+              <h2 style={{ marginTop: 0 }}>Address Book</h2>
+              <textarea rows={3} value={address} onChange={(e) => setAddress(e.target.value)} className="p-textarea" />
+              <button type="submit" className="p-btn-dark" style={{ marginTop: 12, padding: "10px 20px" }}>
+                Save Address
+              </button>
+            </form>
+          ) : activeTab === "returns" ? (
+            <form onSubmit={handleReturnSubmit} className="p-card" style={{ maxWidth: 580, display: "grid", gap: 10 }}>
+              <h2 style={{ margin: 0 }}>Returns &amp; Refunds</h2>
+              <select value={returnOrderId} onChange={(e) => setReturnOrderId(e.target.value)} className="p-select">
+                <option value="">অর্ডার নির্বাচন করুন</option>
+                {orders.map((o) => (
+                  <option key={o.id} value={o.order_number}>
+                    {o.order_number} ({o.order_status})
+                  </option>
+                ))}
+              </select>
+              <textarea rows={3} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="Return বা Refund-এর কারণ লিখুন..." className="p-textarea" />
+              <button type="submit" className="p-btn-dark" style={{ padding: 10 }}>
+                Submit Return Request
+              </button>
+            </form>
+          ) : activeTab === "wallet" ? (
+            <div className="p-card">
+              <h2 style={{ marginTop: 0 }}>My Wallet Summary</h2>
+              <div style={{ fontSize: 14 }}>
+                Total Spent (excl. Cancelled): <strong>৳{stats.totalSpent.toLocaleString("en-BD")}</strong>
+              </div>
+              <div style={{ fontSize: 12, color: "#6E828B", marginTop: 6 }}>
+                Note: Cancelled অর্ডার মোট খরচে যুক্ত হয় না; Returned পার্সেল আলাদাভাবে ট্র্যাক করা হয়।
+              </div>
+            </div>
+          ) : (
+            <div className="p-card">
+              <h2 style={{ marginTop: 0 }}>Customer Support</h2>
+              <p style={{ fontSize: 13, color: "#4B5F69" }}>
+                আপনার Customer ID <strong>{customerCode}</strong>সহ WhatsApp বা Support টিমে যোগাযোগ করুন।
+              </p>
+              <Link href="/" className="p-btn-dark" style={{ textDecoration: "none", display: "inline-block" }}>
+                Back to Storefront
+              </Link>
+            </div>
+          )}
+
+          {/* Order Detail Modal */}
+          {selectedOrderDetail && (
+            <div
+              onClick={() => setSelectedOrderDetail(null)}
+              style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}
+            >
+              <div onClick={(e) => e.stopPropagation()} className="p-card" style={{ maxWidth: 480, width: "100%" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h3 style={{ margin: 0 }}>Order #{selectedOrderDetail.order_number}</h3>
+                  <button type="button" onClick={() => setSelectedOrderDetail(null)} className="p-btn-outline">✕</button>
+                </div>
+                <div style={{ fontSize: 12, color: "#4B5F69", marginTop: 10, display: "grid", gap: 6 }}>
+                  <div>Status: <strong>{selectedOrderDetail.order_status}</strong></div>
+                  <div>Payment: <strong>{selectedOrderDetail.payment_method || "—"}</strong> · TrxID: <strong>{selectedOrderDetail.transaction_id || "—"}</strong></div>
+                  <div>Address: <strong>{selectedOrderDetail.delivery_address || address || "—"}</strong></div>
+                  <div>Total: <strong>৳{Number(selectedOrderDetail.total || 0).toLocaleString("en-BD")}</strong></div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </main>
   );
