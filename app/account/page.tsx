@@ -32,6 +32,7 @@ interface OrderRow {
   order_number: string;
   tracking_code?: string;
   courier_name?: string;
+  hub_status?: string;
   total: number;
   advance_amount?: number;
   payment_method?: string;
@@ -113,7 +114,7 @@ function classifyOrderStatus(status: string):
   if (s.includes("cancel")) return "cancelled";
   if (s.includes("deliver")) return "delivered";
   if (s.includes("out for delivery")) return "courier";
-  if (s.includes("courier") || s.includes("ship") || s.includes("transit")) {
+  if (s.includes("courier") || s.includes("ship") || s.includes("transit") || s.includes("hub")) {
     return "courier";
   }
   if (s.includes("process") || s.includes("confirm") || s.includes("pack")) {
@@ -154,7 +155,7 @@ export default function AccountPage() {
   const [trackingQuery, setTrackingQuery] = useState("");
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderRow | null>(null);
   const [loadingOrders, setLoadingOrders] = useState(false);
-  const [syncingSteadfast, setSyncingSteadfast] = useState(false);
+  const [refreshingHub, setRefreshingHub] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [mediaKey, setMediaKey] = useState<number>(Date.now());
@@ -186,7 +187,7 @@ export default function AccountPage() {
     }
   }, []);
 
-  // Load Admin-controlled Loyalty Rules from /api/settings if available
+  // Load Admin-controlled Loyalty Rules from /api/settings
   useEffect(() => {
     fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -251,38 +252,24 @@ export default function AccountPage() {
     }
   }, []);
 
-  // Poll live order/courier status every 30s
+  // Poll Business Hub / orders DB every 20s for live delivery updates
   useEffect(() => {
     if (!user) return;
     const timer = setInterval(() => {
       loadOrders(user);
-    }, 30000);
+    }, 20000);
     return () => clearInterval(timer);
   }, [user]);
 
-  const handleSteadfastSync = async () => {
+  const handleRefreshFromHub = async () => {
     if (!user) return;
-    setSyncingSteadfast(true);
+    setRefreshingHub(true);
     setErr("");
-    setMsg("");
     try {
-      const codes = orders
-        .map((o) => o.tracking_code || o.order_number)
-        .filter(Boolean);
-      const res = await fetch("/api/courier/steadfast/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tracking_codes: codes }),
-      }).catch(() => null);
-
       await loadOrders(user);
-      if (res && res.ok) {
-        setMsg("✅ Steadfast API থেকে লাইভ পার্সেল স্ট্যাটাস Sync হয়েছে।");
-      } else {
-        setMsg("🔄 সর্বশেষ ডাটাবেজ স্ট্যাটাস রিফ্রেশ করা হয়েছে।");
-      }
+      setMsg("🔄 IBRO Business Hub থেকে সর্বশেষ ডেলিভারি ও স্ট্যাটাস আপডেট হয়েছে।");
     } finally {
-      setSyncingSteadfast(false);
+      setRefreshingHub(false);
     }
   };
 
@@ -473,7 +460,8 @@ export default function AccountPage() {
     let totalSpent = 0;
 
     for (const o of orders) {
-      const kind = classifyOrderStatus(o.order_status);
+      const effectiveStatus = o.hub_status || o.order_status;
+      const kind = classifyOrderStatus(effectiveStatus);
       if (kind === "delivered") delivered += 1;
       else if (kind === "cancelled") cancelled += 1;
       else if (kind === "returned") returned += 1;
@@ -484,11 +472,14 @@ export default function AccountPage() {
     }
 
     const loyaltyPoints = Math.floor(totalSpent / 100) * loyaltyRule.pointsPer100Tk;
-    const threshold = Math.max(100, loyaltyRule.nextRewardThreshold);
-    const pointsToNext = Math.max(0, threshold - (loyaltyPoints % threshold || threshold));
+    const nextRewardThreshold = Math.max(100, loyaltyRule.nextRewardThreshold);
+    const pointsToNext = Math.max(
+      0,
+      nextRewardThreshold - (loyaltyPoints % nextRewardThreshold || nextRewardThreshold)
+    );
     const progressPct = Math.min(
       100,
-      Math.round(((loyaltyPoints % threshold) / threshold) * 100)
+      Math.round(((loyaltyPoints % nextRewardThreshold) / nextRewardThreshold) * 100)
     );
 
     const lastOrderDate = orders[0]?.created_at
@@ -506,7 +497,7 @@ export default function AccountPage() {
       returned,
       totalSpent,
       loyaltyPoints,
-      threshold,
+      nextRewardThreshold,
       pointsToNext,
       progressPct,
       lastOrderDate,
@@ -554,8 +545,9 @@ export default function AccountPage() {
   };
 
   const renderOrderCard = (ord: OrderRow) => {
-    const kind = classifyOrderStatus(ord.order_status);
-    const stageIdx = getStageIndex(ord.order_status);
+    const effectiveStatus = ord.hub_status || ord.order_status || "Order Placed";
+    const kind = classifyOrderStatus(effectiveStatus);
+    const stageIdx = getStageIndex(effectiveStatus);
     const firstImg = ord.items?.[0]?.image_url;
 
     const badgeStyle: React.CSSProperties =
@@ -598,12 +590,13 @@ export default function AccountPage() {
             {ord.tracking_code ? ` · ${ord.tracking_code}` : ""}
           </div>
           <div style={{ fontSize: 10, color: "#4B5F69", marginTop: 2 }}>
-            Stage: <strong>{TRACKING_STAGES[stageIdx]}</strong>
+            Hub Stage: <strong>{TRACKING_STAGES[stageIdx]}</strong>
+            {ord.courier_name ? ` (${ord.courier_name})` : ""}
           </div>
         </div>
 
         <span className="p-status-pill" style={badgeStyle}>
-          {ord.order_status || "Order Placed"}
+          {effectiveStatus}
         </span>
 
         <div style={{ fontWeight: 700, fontSize: 14, color: NAVY, minWidth: 72, textAlign: "right" }}>
@@ -889,7 +882,7 @@ export default function AccountPage() {
               IBRO Fashion House
             </div>
             <div style={{ fontSize: 10, opacity: 0.7, marginTop: 2 }}>
-              Shalintay Morjada, Poshake Abhijatya
+              Synced with IBRO Business Hub
             </div>
           </div>
         </aside>
@@ -1026,12 +1019,13 @@ export default function AccountPage() {
                 </div>
               </section>
 
-              {/* Middle Row: Loyalty Points + Live Parcel Tracking */}
+              {/* Middle Row: Loyalty Points + Live Parcel Tracking from Hub */}
               <section className="p-mid-grid">
                 <div className="p-loyalty-banner">
                   <div style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>IBRO Loyalty Rewards</div>
                   <div style={{ fontSize: 30, fontWeight: 700, marginTop: 6 }}>
-                    {stats.loyaltyPoints} <span style={{ fontSize: 15, opacity: 0.85 }}>/ {stats.threshold}</span>
+                    {stats.loyaltyPoints}{" "}
+                    <span style={{ fontSize: 15, opacity: 0.85 }}>/ {stats.nextRewardThreshold}</span>
                   </div>
                   <div style={{ height: 8, borderRadius: 9999, background: "rgba(255,255,255,0.16)", marginTop: 12, overflow: "hidden" }}>
                     <div style={{ width: `${stats.progressPct}%`, height: "100%", background: GOLD }} />
@@ -1047,14 +1041,14 @@ export default function AccountPage() {
                 <div className="p-card">
                   <div className="p-track-banner">
                     <div>
-                      <div style={{ fontSize: 16, fontWeight: 700 }}>📍 Track Your Parcel (Live)</div>
+                      <div style={{ fontSize: 16, fontWeight: 700 }}>📍 Track Your Parcel (Live Hub Sync)</div>
                       <div style={{ fontSize: 11, opacity: 0.8 }}>
-                        Order ID অথবা Tracking Number দিয়ে পার্সেল খুঁজুন (Steadfast Sync Ready)
+                        IBRO Business Hub থেকে Webhook/API-তে ডেলিভারি আপডেট হলে এখানে লাইভ দেখাবে
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" onClick={handleSteadfastSync} disabled={syncingSteadfast} className="p-btn-outline">
-                        {syncingSteadfast ? "Syncing..." : "🔄 Sync Steadfast"}
+                      <button type="button" onClick={handleRefreshFromHub} disabled={refreshingHub} className="p-btn-outline">
+                        {refreshingHub ? "Refreshing..." : "🔄 Refresh Hub"}
                       </button>
                       <button type="button" onClick={() => setActiveTab("orders")} className="p-btn-outline">
                         View All Orders →
@@ -1073,7 +1067,8 @@ export default function AccountPage() {
 
                   <div className="p-stepper">
                     {TRACKING_STAGES.map((stage, idx) => {
-                      const activeIdx = trackedOrder ? getStageIndex(trackedOrder.order_status) : 0;
+                      const activeStatus = trackedOrder?.hub_status || trackedOrder?.order_status || "Order Placed";
+                      const activeIdx = trackedOrder ? getStageIndex(activeStatus) : 0;
                       const isDone = trackedOrder ? idx < activeIdx : false;
                       const isCurrent = trackedOrder ? idx === activeIdx : idx === 0;
                       return (
@@ -1095,7 +1090,7 @@ export default function AccountPage() {
                         {trackedOrder.tracking_code ? ` · Tracking: ${trackedOrder.tracking_code}` : ""}
                       </span>
                       <span>
-                        Status: <strong>{trackedOrder.order_status}</strong>
+                        Hub Status: <strong>{trackedOrder.hub_status || trackedOrder.order_status}</strong>
                       </span>
                     </div>
                   )}
@@ -1154,8 +1149,8 @@ export default function AccountPage() {
             <div className="p-card">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
                 <h2 style={{ margin: 0, fontSize: 20 }}>My Orders ({orders.length})</h2>
-                <button type="button" onClick={() => loadOrders(user)} className="p-btn-outline">
-                  🔄 Refresh
+                <button type="button" onClick={handleRefreshFromHub} className="p-btn-outline">
+                  🔄 Refresh Hub
                 </button>
               </div>
               <div style={{ display: "grid", gap: 10 }}>
@@ -1172,11 +1167,11 @@ export default function AccountPage() {
                 <div>
                   <h2 style={{ margin: 0, fontSize: 20 }}>Live Parcel Tracking</h2>
                   <div style={{ fontSize: 12, opacity: 0.85 }}>
-                    Order ID বা Tracking Number দিয়ে লাইভ স্ট্যাটাস দেখুন
+                    Order ID বা Tracking Number দিয়ে হাব থেকে লাইভ স্ট্যাটাস দেখুন
                   </div>
                 </div>
-                <button type="button" onClick={handleSteadfastSync} disabled={syncingSteadfast} className="p-btn-outline">
-                  {syncingSteadfast ? "Syncing..." : "🔄 Sync Steadfast"}
+                <button type="button" onClick={handleRefreshFromHub} disabled={refreshingHub} className="p-btn-outline">
+                  {refreshingHub ? "Refreshing..." : "🔄 Refresh Hub"}
                 </button>
               </div>
               <div style={{ marginTop: 14 }}>
@@ -1189,7 +1184,8 @@ export default function AccountPage() {
               </div>
               <div className="p-stepper">
                 {TRACKING_STAGES.map((stage, idx) => {
-                  const activeIdx = trackedOrder ? getStageIndex(trackedOrder.order_status) : 0;
+                  const activeStatus = trackedOrder?.hub_status || trackedOrder?.order_status || "Order Placed";
+                  const activeIdx = trackedOrder ? getStageIndex(activeStatus) : 0;
                   return (
                     <div
                       key={stage}
@@ -1203,9 +1199,9 @@ export default function AccountPage() {
               </div>
               {trackedOrder && (
                 <div style={{ marginTop: 16, padding: 14, borderRadius: 14, background: CREAM, fontSize: 13 }}>
-                  <strong>Order #{trackedOrder.order_number}</strong> · Status:{" "}
-                  <strong>{trackedOrder.order_status}</strong> · Courier:{" "}
-                  <strong>{trackedOrder.courier_name || "Steadfast"}</strong>
+                  <strong>Order #{trackedOrder.order_number}</strong> · Hub Status:{" "}
+                  <strong>{trackedOrder.hub_status || trackedOrder.order_status}</strong> · Courier:{" "}
+                  <strong>{trackedOrder.courier_name || "Business Hub"}</strong>
                 </div>
               )}
             </div>
@@ -1218,7 +1214,7 @@ export default function AccountPage() {
               </div>
               <div style={{ fontSize: 12, marginTop: 10, opacity: 0.9 }}>
                 • প্রতি ১০০ টাকা কেনাকাটায় {loyaltyRule.pointsPer100Tk} পয়েন্ট
-                <br />• {loyaltyRule.threshold} পয়েন্টে {loyaltyRule.couponLabel}
+                <br />• {loyaltyRule.nextRewardThreshold} পয়েন্টে {loyaltyRule.couponLabel}
               </div>
             </div>
           ) : activeTab === "wishlist" ? (
@@ -1251,7 +1247,7 @@ export default function AccountPage() {
                 <option value="">অর্ডার নির্বাচন করুন</option>
                 {orders.map((o) => (
                   <option key={o.id} value={o.order_number}>
-                    {o.order_number} ({o.order_status})
+                    {o.order_number} ({o.hub_status || o.order_status})
                   </option>
                 ))}
               </select>
@@ -1294,7 +1290,7 @@ export default function AccountPage() {
                   <button type="button" onClick={() => setSelectedOrderDetail(null)} className="p-btn-outline">✕</button>
                 </div>
                 <div style={{ fontSize: 12, color: "#4B5F69", marginTop: 10, display: "grid", gap: 6 }}>
-                  <div>Status: <strong>{selectedOrderDetail.order_status}</strong></div>
+                  <div>Status: <strong>{selectedOrderDetail.hub_status || selectedOrderDetail.order_status}</strong></div>
                   <div>Payment: <strong>{selectedOrderDetail.payment_method || "—"}</strong> · TrxID: <strong>{selectedOrderDetail.transaction_id || "—"}</strong></div>
                   <div>Address: <strong>{selectedOrderDetail.delivery_address || address || "—"}</strong></div>
                   <div>Total: <strong>৳{Number(selectedOrderDetail.total || 0).toLocaleString("en-BD")}</strong></div>
