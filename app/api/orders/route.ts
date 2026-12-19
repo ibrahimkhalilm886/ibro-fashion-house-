@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+export const dynamic = "force-dynamic";
+
 function getAdminSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key =
@@ -20,23 +22,50 @@ function normalizePhoneDigits(raw: unknown): string {
   return String(raw ?? "").replace(/[^0-9]/g, "");
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const supabase = getAdminSupabase();
     if (!supabase) {
       return NextResponse.json({ orders: [] });
     }
 
-    const { data, error } = await supabase
+    const { searchParams } = new URL(req.url);
+    const orderNumber = sanitizeFilterValue(searchParams.get("order_number"));
+    const trackingCode = sanitizeFilterValue(searchParams.get("tracking_code"));
+    const email = sanitizeFilterValue(searchParams.get("email")).toLowerCase();
+    const customerId = sanitizeFilterValue(searchParams.get("customer_id"));
+    const phoneDigits = normalizePhoneDigits(searchParams.get("phone"));
+
+    let query = supabase
       .from("orders")
       .select("*")
       .order("created_at", { ascending: false });
+
+    if (orderNumber) {
+      query = query.eq("order_number", orderNumber);
+    } else if (trackingCode) {
+      query = query.eq("tracking_code", trackingCode);
+    } else if (customerId) {
+      query = query.eq("customer_id", customerId);
+    } else if (email) {
+      query = query.ilike("customer_email", email);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    return NextResponse.json({ orders: data || [] });
+    let rows = data || [];
+    if (phoneDigits) {
+      rows = rows.filter(
+        (row: Record<string, unknown>) =>
+          normalizePhoneDigits(row.phone) === phoneDigits
+      );
+    }
+
+    return NextResponse.json({ orders: rows });
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || "Failed to load orders" },
@@ -99,6 +128,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const nowIso = new Date().toISOString();
     const orderNumber = `IBRO-${Date.now().toString().slice(-6)}`;
     const orderRecord = {
       order_number: orderNumber,
@@ -116,7 +146,11 @@ export async function POST(req: NextRequest) {
       sender_number: String(body?.sender_number || "").trim(),
       transaction_id: String(body?.transaction_id || "").trim().toUpperCase(),
       order_status: "Order Placed",
-      created_at: new Date().toISOString(),
+      hub_status: "Order Placed",
+      tracking_code: null,
+      courier_name: null,
+      created_at: nowIso,
+      updated_at: nowIso,
     };
 
     if (supabase) {
