@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase";
 
@@ -10,24 +10,54 @@ interface CustomerProfile {
   email: string;
   phone: string;
   address?: string;
+  avatar_url?: string;
   password_text?: string;
+}
+
+interface OrderItemRow {
+  name?: string;
+  sku?: string;
+  size?: string;
+  color?: string;
+  quantity?: number;
+  price?: number;
 }
 
 interface OrderRow {
   id: string;
   order_number: string;
   total: number;
+  advance_amount?: number;
+  payment_method?: string;
+  transaction_id?: string;
   order_status: string;
   payment_status: string;
   created_at: string;
-  items?: any[];
+  phone?: string;
+  customer_email?: string;
+  customer_id?: string;
+  items?: OrderItemRow[];
+}
+
+const NAVY = "#0F2537";
+const GOLD = "#D4AF37";
+const CREAM = "#FAF7F2";
+
+function withCacheBust(url: string, key?: string | number): string {
+  if (!url) return url;
+  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${encodeURIComponent(String(key ?? Date.now()))}`;
 }
 
 export default function AccountPage() {
   const [user, setUser] = useState<CustomerProfile | null>(null);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [orders, setOrders] = useState<OrderRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [mediaKey, setMediaKey] = useState<number>(Date.now());
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
@@ -36,43 +66,101 @@ export default function AccountPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  useEffect(() => {
+    const linkId = "ibro-account-fonts";
+    if (!document.getElementById(linkId)) {
+      const link = document.createElement("link");
+      link.id = linkId;
+      link.rel = "stylesheet";
+      link.href =
+        "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400&display=swap";
+      document.head.appendChild(link);
+    }
+  }, []);
+
+  const loadOrders = async (profile: CustomerProfile) => {
+    setLoadingOrders(true);
+    try {
+      const res = await fetch(`/api/orders?t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!Array.isArray(data.orders)) return;
+
+      const userEmail = (profile.email || "").toLowerCase();
+      const myOrders = (data.orders as OrderRow[]).filter((o) => {
+        const orderEmail = String(o.customer_email || "").toLowerCase();
+        return (
+          (profile.phone && o.phone === profile.phone) ||
+          (userEmail && orderEmail === userEmail) ||
+          (profile.id && o.customer_id === profile.id)
+        );
+      });
+      setOrders(myOrders);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingOrders(false);
+    }
+  };
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem("ibro_active_customer");
-      if (saved) {
-        const parsed = JSON.parse(saved) as CustomerProfile;
-        setUser(parsed);
-        setFullName(parsed.full_name || "");
-        setPhone(parsed.phone || "");
-        setAddress(parsed.address || "");
-        loadOrders(parsed);
-      }
+      if (!saved) return;
+      const parsed = JSON.parse(saved) as CustomerProfile;
+      setUser(parsed);
+      setFullName(parsed.full_name || "");
+      setPhone(parsed.phone || "");
+      setAddress(parsed.address || "");
+      setAvatarUrl(parsed.avatar_url || "");
+      loadOrders(parsed);
     } catch {
       // ignore
     }
   }, []);
 
-  const loadOrders = async (profile: CustomerProfile) => {
-    setLoading(true);
+  const handleAvatarUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    setUploadingAvatar(true);
+    setErr("");
+    setMsg("");
+
+    const stamp = Date.now();
     try {
-      const res = await fetch(`/api/orders?t=${Date.now()}`, { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.orders)) {
-          const myOrders = data.orders.filter(
-            (o: any) =>
-              o.phone === profile.phone ||
-              (o.customer_email &&
-                o.customer_email.toLowerCase() === profile.email.toLowerCase()) ||
-              o.customer_id === profile.id
-          );
-          setOrders(myOrders);
-        }
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      let finalUrl = "";
+      if (res.ok && data.url) {
+        finalUrl = withCacheBust(data.url, stamp);
+      } else {
+        finalUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.readAsDataURL(file);
+        });
       }
+
+      setMediaKey(stamp);
+      setAvatarUrl(finalUrl);
+      setMsg("✅ প্রোফাইল ছবি/লোগো আপলোড হয়েছে। সেভ করতে Save Changes চাপুন।");
+    } catch {
+      setErr("ছবি আপলোড করতে সমস্যা হয়েছে।");
     } finally {
-      setLoading(false);
+      setUploadingAvatar(false);
     }
   };
 
@@ -100,6 +188,7 @@ export default function AccountPage() {
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
         address: address.trim(),
+        avatar_url: avatarUrl.trim(),
         password_text: password,
       };
       const { error } = await supabase
@@ -127,107 +216,352 @@ export default function AccountPage() {
         setErr("ইমেইল/ফোন নম্বর অথবা পাসওয়ার্ড সঠিক নয়।");
         return;
       }
-      localStorage.setItem("ibro_active_customer", JSON.stringify(data));
-      setUser(data as CustomerProfile);
-      setFullName(data.full_name || "");
-      setPhone(data.phone || "");
-      setAddress(data.address || "");
+      const profile = data as CustomerProfile;
+      localStorage.setItem("ibro_active_customer", JSON.stringify(profile));
+      setUser(profile);
+      setFullName(profile.full_name || "");
+      setPhone(profile.phone || "");
+      setAddress(profile.address || "");
+      setAvatarUrl(profile.avatar_url || "");
       setMsg("✅ সফলভাবে লগইন হয়েছে!");
-      loadOrders(data as CustomerProfile);
+      loadOrders(profile);
     }
   };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    setSaving(true);
     setMsg("");
     setErr("");
-    const updated: CustomerProfile = {
-      ...user,
-      full_name: fullName.trim() || user.full_name,
-      phone: phone.trim() || user.phone,
-      address: address.trim(),
-    };
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      const { error } = await supabase
-        .from("customer_profiles")
-        .update({
+
+    try {
+      const updated: CustomerProfile = {
+        ...user,
+        full_name: fullName.trim() || user.full_name,
+        phone: phone.trim() || user.phone,
+        address: address.trim(),
+        avatar_url: avatarUrl.trim(),
+        password_text: newPassword.trim()
+          ? newPassword.trim()
+          : user.password_text,
+      };
+
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const patch: Record<string, string> = {
           full_name: updated.full_name,
           phone: updated.phone,
-          address: updated.address,
-        })
-        .eq("id", user.id);
-      if (error) {
-        setErr(error.message);
-        return;
+          address: updated.address || "",
+          avatar_url: updated.avatar_url || "",
+        };
+        if (newPassword.trim()) {
+          patch.password_text = newPassword.trim();
+        }
+        const { error } = await supabase
+          .from("customer_profiles")
+          .update(patch)
+          .eq("id", user.id);
+        if (error) {
+          setErr(error.message);
+          return;
+        }
       }
+
+      localStorage.setItem("ibro_active_customer", JSON.stringify(updated));
+      setUser(updated);
+      setNewPassword("");
+      setMsg("✅ প্রোফাইল তথ্য সফলভাবে আপডেট হয়েছে!");
+    } finally {
+      setSaving(false);
     }
-    localStorage.setItem("ibro_active_customer", JSON.stringify(updated));
-    setUser(updated);
-    setMsg("✅ প্রোফাইল তথ্য আপডেট হয়েছে!");
   };
 
   const handleLogout = () => {
     localStorage.removeItem("ibro_active_customer");
     setUser(null);
     setOrders([]);
+    setNewPassword("");
     setMsg("");
     setErr("");
   };
 
+  const totalSpent = useMemo(
+    () => orders.reduce((acc, o) => acc + Number(o.total || 0), 0),
+    [orders]
+  );
+
+  const fallbackAvatar =
+    "https://ui-avatars.com/api/?name=" +
+    encodeURIComponent(fullName || user?.full_name || "Customer") +
+    "&background=0F2537&color=D4AF37";
+
   return (
-    <main className="min-h-screen bg-[#FAF7F2] text-[#0F2537] px-4 md:px-8 py-8">
-      <div className="max-w-5xl mx-auto space-y-6">
-        {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5DDD2] pb-4">
+    <main className="acc-page">
+      <style>{`
+        .acc-page {
+          min-height: 100vh;
+          background: ${CREAM};
+          color: ${NAVY};
+          font-family: 'Hind Siliguri', 'DM Sans', sans-serif;
+          padding: 28px 16px 72px;
+        }
+        .acc-wrap {
+          max-width: 1140px;
+          margin: 0 auto;
+          display: flex;
+          flex-direction: column;
+          gap: 20px;
+        }
+        .acc-banner {
+          background: ${NAVY};
+          color: #fff;
+          border-radius: 24px;
+          padding: 22px 26px;
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          border: 1px solid #24415A;
+        }
+        .acc-back {
+          color: ${GOLD};
+          font-size: 12px;
+          font-weight: 700;
+          text-decoration: none;
+        }
+        .acc-title {
+          font-family: 'Playfair Display', 'Hind Siliguri', serif;
+          font-size: 30px;
+          margin: 4px 0 0;
+          color: #fff;
+        }
+        .acc-stats {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 14px;
+        }
+        .acc-stat-card {
+          background: #fff;
+          border: 1px solid #E6DFD3;
+          border-radius: 18px;
+          padding: 16px 18px;
+        }
+        .acc-stat-label {
+          font-size: 11px;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          color: #6E828B;
+          font-weight: 700;
+        }
+        .acc-stat-val {
+          font-size: 22px;
+          font-weight: 700;
+          margin-top: 4px;
+          color: ${NAVY};
+        }
+        .acc-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+          gap: 22px;
+          align-items: start;
+        }
+        .acc-card {
+          background: #fff;
+          border: 1px solid #E6DFD3;
+          border-radius: 24px;
+          padding: 24px;
+          box-shadow: 0 2px 10px rgba(15, 37, 55, 0.04);
+        }
+        .acc-card-title {
+          font-family: 'Playfair Display', 'Hind Siliguri', serif;
+          font-size: 22px;
+          margin: 0 0 16px;
+          color: ${NAVY};
+        }
+        .acc-field {
+          margin-bottom: 13px;
+        }
+        .acc-label {
+          display: block;
+          font-size: 12px;
+          font-weight: 700;
+          margin-bottom: 5px;
+          color: ${NAVY};
+        }
+        .acc-input, .acc-textarea {
+          width: 100%;
+          box-sizing: border-box;
+          padding: 10px 13px;
+          border-radius: 12px;
+          border: 1px solid #D8CEBE;
+          background: #FAF7F2;
+          color: ${NAVY};
+          font-size: 13px;
+          outline: none;
+        }
+        .acc-input:focus, .acc-textarea:focus {
+          border-color: ${GOLD};
+          background: #fff;
+        }
+        .acc-input:disabled {
+          background: #EFECE6;
+          color: #5A6F78;
+        }
+        .acc-btn-primary {
+          background: ${NAVY};
+          color: #fff;
+          border: 1px solid ${GOLD};
+          border-radius: 9999px;
+          padding: 11px 22px;
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+          opacity: 1;
+        }
+        .acc-btn-primary:hover {
+          background: #183852;
+        }
+        .acc-btn-primary:disabled {
+          opacity: 0.65;
+          cursor: not-allowed;
+        }
+        .acc-btn-logout {
+          background: #FEF2F2;
+          color: #B91C1C;
+          border: 1px solid #FECACA;
+          border-radius: 9999px;
+          padding: 8px 16px;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        .acc-avatar-row {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 12px;
+          border-radius: 16px;
+          background: #FAF7F2;
+          border: 1px solid #E6DFD3;
+          margin-bottom: 16px;
+        }
+        .acc-avatar {
+          width: 64px;
+          height: 64px;
+          border-radius: 9999px;
+          object-fit: cover;
+          border: 2px solid ${GOLD};
+          flex-shrink: 0;
+        }
+        .acc-order-card {
+          padding: 16px;
+          border-radius: 18px;
+          background: #FAF7F2;
+          border: 1px solid #E6DFD3;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .acc-badge {
+          background: ${NAVY};
+          color: ${GOLD};
+          font-size: 11px;
+          font-weight: 700;
+          padding: 3px 10px;
+          border-radius: 9999px;
+          display: inline-block;
+        }
+        .acc-msg-ok {
+          background: #ECFDF5;
+          border: 1px solid #A7F3D0;
+          color: #065F46;
+          padding: 12px 16px;
+          border-radius: 14px;
+          font-size: 13px;
+          font-weight: 600;
+        }
+        .acc-msg-err {
+          background: #FEF2F2;
+          border: 1px solid #FECACA;
+          color: #B91C1C;
+          padding: 12px 16px;
+          border-radius: 14px;
+          font-size: 13px;
+          font-weight: 600;
+        }
+        @media (max-width: 900px) {
+          .acc-grid { grid-template-columns: 1fr; }
+          .acc-stats { grid-template-columns: 1fr; }
+        }
+      `}</style>
+
+      <div className="acc-wrap">
+        <div className="acc-banner">
           <div>
-            <Link
-              href="/"
-              className="text-xs font-semibold text-[#D4AF37] hover:underline"
-            >
+            <Link href="/" className="acc-back">
               ← Back to Storefront
             </Link>
-            <h1 className="font-serif text-3xl font-bold mt-1 text-[#0F2537]">
-              My Account
-            </h1>
+            <h1 className="acc-title">My Account</h1>
           </div>
+
           {user && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="px-4 py-2 rounded-full bg-red-50 text-red-700 border border-red-200 text-xs font-semibold cursor-pointer"
-            >
-              Logout
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <img
+                src={
+                  avatarUrl
+                    ? withCacheBust(avatarUrl, mediaKey)
+                    : fallbackAvatar
+                }
+                alt={user.full_name}
+                className="acc-avatar"
+                style={{ width: 44, height: 44 }}
+              />
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="acc-btn-logout"
+              >
+                Logout
+              </button>
+            </div>
           )}
         </div>
 
-        {msg && (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
-            {msg}
-          </div>
-        )}
-        {err && (
-          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-            {err}
-          </div>
-        )}
+        {msg && <div className="acc-msg-ok">{msg}</div>}
+        {err && <div className="acc-msg-err">{err}</div>}
 
         {!user ? (
-          <div className="max-w-md mx-auto bg-white p-6 md:p-8 rounded-3xl border border-[#EAE3D9] shadow-sm">
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[#F5F1EB] mb-6">
+          <div className="acc-card" style={{ maxWidth: 460, margin: "0 auto", width: "100%" }}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 6,
+                padding: 4,
+                borderRadius: 9999,
+                background: "#FAF7F2",
+                border: "1px solid #E6DFD3",
+                marginBottom: 18,
+              }}
+            >
               <button
                 type="button"
                 onClick={() => {
                   setMode("login");
                   setErr("");
                 }}
-                className={`py-2 rounded-full text-xs font-semibold cursor-pointer ${
-                  mode === "login"
-                    ? "bg-[#0F2537] text-white"
-                    : "text-[#0F2537]"
-                }`}
+                style={{
+                  padding: "9px 12px",
+                  borderRadius: 9999,
+                  border: 0,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  background: mode === "login" ? NAVY : "transparent",
+                  color: mode === "login" ? "#fff" : NAVY,
+                }}
               >
                 Login
               </button>
@@ -237,35 +571,38 @@ export default function AccountPage() {
                   setMode("register");
                   setErr("");
                 }}
-                className={`py-2 rounded-full text-xs font-semibold cursor-pointer ${
-                  mode === "register"
-                    ? "bg-[#0F2537] text-white"
-                    : "text-[#0F2537]"
-                }`}
+                style={{
+                  padding: "9px 12px",
+                  borderRadius: 9999,
+                  border: 0,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  background: mode === "register" ? NAVY : "transparent",
+                  color: mode === "register" ? "#fff" : NAVY,
+                }}
               >
                 Create Account
               </button>
             </div>
 
-            <form onSubmit={handleAuth} className="space-y-4">
+            <form onSubmit={handleAuth}>
               {mode === "register" && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Full Name
-                  </label>
+                <div className="acc-field">
+                  <label className="acc-label">Full Name</label>
                   <input
                     required
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="আপনার নাম"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD6C7] text-sm"
+                    className="acc-input"
                   />
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold mb-1">
+              <div className="acc-field">
+                <label className="acc-label">
                   {mode === "login" ? "Email or Phone" : "Email Address"}
                 </label>
                 <input
@@ -274,141 +611,255 @@ export default function AccountPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="example@mail.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD6C7] text-sm"
+                  className="acc-input"
                 />
               </div>
 
               {mode === "register" && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Phone Number
-                  </label>
+                <div className="acc-field">
+                  <label className="acc-label">Phone Number</label>
                   <input
                     required
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="01XXXXXXXXX"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD6C7] text-sm"
+                    className="acc-input"
                   />
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold mb-1">
-                  Password
-                </label>
+              <div className="acc-field">
+                <label className="acc-label">Password</label>
                 <input
                   required
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD6C7] text-sm"
+                  className="acc-input"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-full bg-[#0F2537] hover:bg-[#1A3852] text-white text-xs font-bold cursor-pointer"
+                className="acc-btn-primary"
+                style={{ width: "100%" }}
               >
                 {mode === "login" ? "Login to Account" : "Create Account"}
               </button>
             </form>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Profile Info */}
-            <form
-              onSubmit={handleUpdateProfile}
-              className="lg:col-span-5 bg-white p-6 rounded-3xl border border-[#EAE3D9] space-y-4"
-            >
-              <h2 className="font-serif text-xl font-semibold">
-                Profile Information
-              </h2>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Name</label>
-                <input
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#DFD6C7] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Email</label>
-                <input
-                  disabled
-                  value={user.email}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#EAE3D9] bg-[#F6F3EE] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Phone</label>
-                <input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#DFD6C7] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">
-                  Delivery Address
-                </label>
-                <textarea
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#DFD6C7] text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                className="px-6 py-2.5 rounded-full bg-[#0F2537] text-white text-xs font-semibold cursor-pointer"
-              >
-                Save Changes
-              </button>
-            </form>
-
-            {/* Order History */}
-            <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-[#EAE3D9] space-y-4">
-              <h2 className="font-serif text-xl font-semibold">
-                My Orders ({orders.length})
-              </h2>
-              {loading ? (
-                <p className="text-xs text-gray-500">Loading orders...</p>
-              ) : orders.length === 0 ? (
-                <p className="text-sm text-gray-500 py-8 text-center">
-                  আপনার কোনো অর্ডার পাওয়া যায়নি।
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {orders.map((ord) => (
-                    <div
-                      key={ord.id || ord.order_number}
-                      className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#EAE3D9] flex flex-wrap items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <strong className="text-sm text-[#0F2537]">
-                          {ord.order_number}
-                        </strong>
-                        <p className="text-gray-500 mt-0.5">
-                          {new Date(ord.created_at).toLocaleDateString("en-GB")}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <strong className="block text-sm text-[#0F2537]">
-                          ৳{Number(ord.total || 0).toLocaleString("en-BD")}
-                        </strong>
-                        <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-[#0F2537] text-[#D4AF37] font-semibold text-[10px]">
-                          {ord.order_status || "Pending"}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+          <>
+            <div className="acc-stats">
+              <div className="acc-stat-card">
+                <div className="acc-stat-label">Account Status</div>
+                <div className="acc-stat-val" style={{ color: "#15803D" }}>
+                  ● Active Member
                 </div>
-              )}
+              </div>
+              <div className="acc-stat-card">
+                <div className="acc-stat-label">Total Orders</div>
+                <div className="acc-stat-val">{orders.length}</div>
+              </div>
+              <div className="acc-stat-card">
+                <div className="acc-stat-label">Total Order Value</div>
+                <div className="acc-stat-val" style={{ color: GOLD }}>
+                  ৳{totalSpent.toLocaleString("en-BD")}
+                </div>
+              </div>
             </div>
-          </div>
+
+            <div className="acc-grid">
+              {/* Profile Information & Edit */}
+              <form onSubmit={handleUpdateProfile} className="acc-card">
+                <h2 className="acc-card-title">Profile Information</h2>
+
+                <div className="acc-avatar-row">
+                  <img
+                    src={
+                      avatarUrl
+                        ? withCacheBust(avatarUrl, mediaKey)
+                        : fallbackAvatar
+                    }
+                    alt={fullName || user.full_name}
+                    className="acc-avatar"
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>
+                      {fullName || user.full_name}
+                    </div>
+                    <label
+                      style={{
+                        display: "inline-block",
+                        marginTop: 6,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: NAVY,
+                        background: "#fff",
+                        border: "1px solid #D8CEBE",
+                        padding: "5px 10px",
+                        borderRadius: 9999,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {uploadingAvatar ? "Uploading..." : "📷 Change Photo / Logo"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleAvatarUpload(e.target.files)}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="acc-field">
+                  <label className="acc-label">Name</label>
+                  <input
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="acc-input"
+                  />
+                </div>
+
+                <div className="acc-field">
+                  <label className="acc-label">Email</label>
+                  <input disabled value={user.email} className="acc-input" />
+                </div>
+
+                <div className="acc-field">
+                  <label className="acc-label">Phone</label>
+                  <input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="acc-input"
+                  />
+                </div>
+
+                <div className="acc-field">
+                  <label className="acc-label">Delivery Address</label>
+                  <textarea
+                    rows={3}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="acc-textarea"
+                  />
+                </div>
+
+                <div className="acc-field">
+                  <label className="acc-label">New Password (ঐচ্ছিক)</label>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="পাসওয়ার্ড বদলাতে চাইলে লিখুন"
+                    className="acc-input"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={saving || uploadingAvatar}
+                  className="acc-btn-primary"
+                >
+                  {saving ? "Saving..." : "Save Changes"}
+                </button>
+              </form>
+
+              {/* My Orders */}
+              <div className="acc-card">
+                <h2 className="acc-card-title">My Orders ({orders.length})</h2>
+
+                {loadingOrders ? (
+                  <p style={{ fontSize: 13, color: "#6E828B" }}>
+                    Loading orders...
+                  </p>
+                ) : orders.length === 0 ? (
+                  <div
+                    style={{
+                      textAlign: "center",
+                      padding: "44px 16px",
+                      borderRadius: 18,
+                      background: "#FAF7F2",
+                      border: "1px dashed #D8CEBE",
+                      color: "#6E828B",
+                      fontSize: 14,
+                    }}
+                  >
+                    আপনার কোনো অর্ডার পাওয়া যায়নি।
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    {orders.map((ord) => (
+                      <div
+                        key={ord.id || ord.order_number}
+                        className="acc-order-card"
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            justifyContent: "space-between",
+                            gap: 8,
+                          }}
+                        >
+                          <div>
+                            <strong style={{ fontSize: 15 }}>
+                              {ord.order_number}
+                            </strong>
+                            <div style={{ fontSize: 11, color: "#6E828B" }}>
+                              {ord.created_at
+                                ? new Date(ord.created_at).toLocaleString("en-GB")
+                                : "—"}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: "right" }}>
+                            <strong style={{ fontSize: 15 }}>
+                              ৳{Number(ord.total || 0).toLocaleString("en-BD")}
+                            </strong>
+                            <div>
+                              <span className="acc-badge">
+                                {ord.order_status || "Pending"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {(ord.payment_method || ord.transaction_id) && (
+                          <div style={{ fontSize: 11, color: "#3A4F59" }}>
+                            {ord.payment_method || "Payment"} · Advance: ৳
+                            {Number(ord.advance_amount || 0)} · TrxID:{" "}
+                            <strong>{ord.transaction_id || "—"}</strong>
+                          </div>
+                        )}
+
+                        {Array.isArray(ord.items) && ord.items.length > 0 && (
+                          <ul
+                            style={{
+                              margin: 0,
+                              paddingLeft: 18,
+                              fontSize: 12,
+                              color: "#3A4F59",
+                            }}
+                          >
+                            {ord.items.map((it, i) => (
+                              <li key={i}>
+                                {it.name} {it.sku ? `[${it.sku}]` : ""} —{" "}
+                                {it.size || "M"}, {it.color || "Default"} ×{" "}
+                                {it.quantity || 1}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
         )}
       </div>
     </main>
