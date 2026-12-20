@@ -173,11 +173,22 @@ export async function POST(req: NextRequest) {
     };
 
     if (supabase) {
-      const { data: inserted, error: insErr } = await supabase
+      let { data: inserted, error: insErr } = await supabase
         .from("orders")
         .insert(orderRecord)
         .select()
         .single();
+
+      // Foreign key mismatch (23503) হলে customer_id null করে একবার retry
+      if (insErr && insErr.code === "23503" && orderRecord.customer_id) {
+        const retry = await supabase
+          .from("orders")
+          .insert({ ...orderRecord, customer_id: null })
+          .select()
+          .single();
+        inserted = retry.data;
+        insErr = retry.error;
+      }
 
       if (insErr) {
         return NextResponse.json({ error: insErr.message }, { status: 400 });
