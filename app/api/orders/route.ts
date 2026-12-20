@@ -3,6 +3,9 @@ import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function getAdminSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key =
@@ -22,6 +25,11 @@ function normalizePhoneDigits(raw: unknown): string {
   return String(raw ?? "").replace(/[^0-9]/g, "");
 }
 
+function toValidUuidOrNull(raw: unknown): string | null {
+  const val = sanitizeFilterValue(raw);
+  return UUID_REGEX.test(val) ? val : null;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = getAdminSupabase();
@@ -33,7 +41,7 @@ export async function GET(req: NextRequest) {
     const orderNumber = sanitizeFilterValue(searchParams.get("order_number"));
     const trackingCode = sanitizeFilterValue(searchParams.get("tracking_code"));
     const email = sanitizeFilterValue(searchParams.get("email")).toLowerCase();
-    const customerId = sanitizeFilterValue(searchParams.get("customer_id"));
+    const customerId = toValidUuidOrNull(searchParams.get("customer_id"));
     const phoneDigits = normalizePhoneDigits(searchParams.get("phone"));
 
     let query = supabase
@@ -79,14 +87,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const supabase = getAdminSupabase();
 
-    const customerId = sanitizeFilterValue(body?.customer_id);
+    const candidateCustomerId = toValidUuidOrNull(body?.customer_id);
     const customerEmail = sanitizeFilterValue(body?.customer_email).toLowerCase();
     const rawPhone = sanitizeFilterValue(body?.phone);
     const phoneDigits = normalizePhoneDigits(rawPhone);
 
+    let verifiedCustomerId: string | null = null;
+
     if (supabase) {
       const filters: string[] = [];
-      if (customerId) filters.push(`id.eq.${customerId}`);
+      if (candidateCustomerId) filters.push(`id.eq.${candidateCustomerId}`);
       if (customerEmail) filters.push(`email.eq.${customerEmail}`);
       if (rawPhone) filters.push(`phone.eq.${rawPhone}`);
       if (phoneDigits && phoneDigits !== rawPhone) {
@@ -117,6 +127,15 @@ export async function POST(req: NextRequest) {
             { status: 403 }
           );
         }
+
+        if (candidateCustomerId) {
+          const matched = (profiles || []).find(
+            (p) => p.id === candidateCustomerId
+          );
+          if (matched?.id) {
+            verifiedCustomerId = matched.id;
+          }
+        }
       }
     }
 
@@ -132,7 +151,7 @@ export async function POST(req: NextRequest) {
     const orderNumber = `IBRO-${Date.now().toString().slice(-6)}`;
     const orderRecord = {
       order_number: orderNumber,
-      customer_id: customerId || null,
+      customer_id: verifiedCustomerId,
       customer_name: String(body?.customer_name || "").trim(),
       customer_email: customerEmail,
       phone: rawPhone,
