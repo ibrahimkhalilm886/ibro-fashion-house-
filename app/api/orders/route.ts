@@ -30,6 +30,77 @@ function toValidUuidOrNull(raw: unknown): string | null {
   return UUID_REGEX.test(val) ? val : null;
 }
 
+function escapeTelegramHtml(input: unknown): string {
+  return String(input ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+async function sendTelegramOrderNotification(order: Record<string, any>): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const chatId = process.env.TELEGRAM_ORDER_CHAT_ID?.trim();
+
+  if (!token || !chatId || !order?.order_number) return;
+
+  const items = Array.isArray(order.items) ? order.items : [];
+  const itemsText =
+    items.length > 0
+      ? items
+          .map((item: any, idx: number) => {
+            const name = escapeTelegramHtml(item?.name || item?.title || "Item");
+            const qty = Number(item?.quantity ?? item?.qty ?? 1);
+            const meta = [item?.size, item?.color].filter(Boolean).join(" / ");
+            const price =
+              typeof item?.price === "number" ? ` — ৳${item.price}` : "";
+            return `${idx + 1}. ${name}${meta ? ` (${escapeTelegramHtml(meta)})` : ""} ×${qty}${price}`;
+          })
+          .join("\n")
+      : "• Item details unavailable";
+
+  const message = [
+    "🛒 <b>New Order — IBRO Fashion House</b>",
+    `<b>Order ID:</b> <code>${escapeTelegramHtml(order.order_number)}</code>`,
+    `<b>Customer:</b> ${escapeTelegramHtml(order.customer_name || "N/A")}`,
+    `<b>Phone:</b> <code>${escapeTelegramHtml(order.phone || "N/A")}</code>`,
+    `<b>Address:</b> ${escapeTelegramHtml(order.delivery_address || "N/A")}`,
+    "",
+    "<b>Items:</b>",
+    itemsText,
+    "",
+    `<b>Subtotal:</b> ৳${Number(order.subtotal || 0)} | <b>Delivery:</b> ৳${Number(order.delivery_fee || 0)}`,
+    `<b>Total:</b> ৳${Number(order.total || 0)} | <b>Advance:</b> ৳${Number(order.advance_amount || 0)}`,
+    `<b>Payment:</b> ${escapeTelegramHtml(order.payment_method || "bKash")} (${escapeTelegramHtml(order.sender_number || "-")})`,
+    `<b>Txn ID:</b> <code>${escapeTelegramHtml(order.transaction_id || "-")}</code>`,
+  ].join("\n");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error("Telegram order notify failed:", res.status, errText);
+    }
+  } catch (err) {
+    console.error("Telegram order notify error:", err);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = getAdminSupabase();
@@ -193,9 +264,12 @@ export async function POST(req: NextRequest) {
       if (insErr) {
         return NextResponse.json({ error: insErr.message }, { status: 400 });
       }
+
+      await sendTelegramOrderNotification(inserted || orderRecord);
       return NextResponse.json({ ok: true, order: inserted }, { status: 201 });
     }
 
+    await sendTelegramOrderNotification(orderRecord);
     return NextResponse.json({ ok: true, order: orderRecord }, { status: 201 });
   } catch (err: any) {
     return NextResponse.json(
