@@ -10,7 +10,8 @@ export function buildWhatsAppLink(
   whatsappNumber: string,
   text = "Hello IBRO Fashion House"
 ): string {
-  const clean = String(whatsappNumber || "").replace(/\D/g, "");
+  const normalized = normalizeBdPhone(whatsappNumber);
+  const clean = (normalized || String(whatsappNumber || "")).replace(/\D/g, "");
   if (!clean) return "https://wa.me/";
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
