@@ -27,55 +27,31 @@ interface AuthModalOrPageProps {
   defaultMode?: "login" | "register";
 }
 
-function UserIcon() {
+function IconBadge({
+  children,
+  accent = "#9A7521",
+}: {
+  children: React.ReactNode;
+  accent?: string;
+}) {
   return (
-    <svg className="h-4 w-4 text-[#9A7B2C]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M20 21a8 8 0 0 0-16 0" />
-      <circle cx="12" cy="8" r="4" />
-    </svg>
-  );
-}
-
-function MailIcon() {
-  return (
-    <svg className="h-4 w-4 text-[#9A7B2C]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="3" y="5" width="18" height="14" rx="2.5" />
-      <path d="m3 7 9 6 9-6" />
-    </svg>
-  );
-}
-
-function PhoneIcon() {
-  return (
-    <svg className="h-4 w-4 text-[#9A7B2C]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" />
-    </svg>
-  );
-}
-
-function WhatsAppIcon() {
-  return (
-    <svg className="h-4 w-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-    </svg>
-  );
-}
-
-function LockIcon() {
-  return (
-    <svg className="h-4 w-4 text-[#9A7B2C]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="4" y="11" width="16" height="10" rx="2.5" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  );
-}
-
-function ShieldKeyIcon() {
-  return (
-    <svg className="h-4 w-4 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      <circle cx="12" cy="11" r="2" />
-    </svg>
+    <span
+      style={{
+        width: 34,
+        height: 34,
+        minWidth: 34,
+        borderRadius: 11,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color: accent,
+        background: "linear-gradient(145deg, #FFFDF7, #F1E6CE)",
+        border: "1px solid rgba(180, 142, 48, 0.35)",
+        boxShadow: "0 4px 10px -5px rgba(15, 37, 55, 0.25), inset 0 1px 0 #ffffff",
+      }}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -104,13 +80,13 @@ export function AuthModalOrPage({
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    const id = "ibro-auth-fonts";
+    const id = "ibro-auth-fonts-v3";
     if (typeof document !== "undefined" && !document.getElementById(id)) {
       const link = document.createElement("link");
       link.id = id;
       link.rel = "stylesheet";
       link.href =
-        "https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;600;700&family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
+        "https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Hind+Siliguri:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
       document.head.appendChild(link);
     }
   }, []);
@@ -298,218 +274,422 @@ export function AuthModalOrPage({
     "Hello IBRO Fashion House, I need help with my account."
   );
 
-  const inputShellClass =
-    "group flex items-center gap-3 rounded-2xl border border-[#DFD3BE] bg-gradient-to-b from-white to-[#FAF6EE] px-4 py-3 shadow-[inset_0_2px_4px_rgba(15,37,55,0.04),0_6px_14px_-10px_rgba(15,37,55,0.35)] transition-all focus-within:-translate-y-0.5 focus-within:border-[#D4AF37] focus-within:ring-4 focus-within:ring-[#D4AF37]/15";
+  const svgStyle: React.CSSProperties = {
+    width: 17,
+    height: 17,
+    display: "block",
+    flexShrink: 0,
+  };
+
+  const fieldRowStyle: React.CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 11,
+    padding: "9px 12px",
+    borderRadius: 16,
+    background: "linear-gradient(180deg, #FFFFFF 0%, #FAF5EA 100%)",
+    border: "1px solid #DFD2B6",
+    boxShadow:
+      "inset 0 2px 4px rgba(15, 37, 55, 0.05), 0 8px 18px -14px rgba(15, 37, 55, 0.45)",
+  };
+
+  const inputStyle: React.CSSProperties = {
+    flex: 1,
+    minWidth: 0,
+    border: 0,
+    background: "transparent",
+    outline: "none",
+    fontSize: 13.5,
+    fontWeight: 500,
+    lineHeight: 1.4,
+    color: "#0F2537",
+  };
+
+  const primaryBtnStyle: React.CSSProperties = {
+    width: "100%",
+    padding: "12.5px 18px",
+    borderRadius: 16,
+    border: "1px solid #D9B75A",
+    cursor: "pointer",
+    fontSize: 13.5,
+    fontWeight: 700,
+    letterSpacing: "0.02em",
+    color: "#FBE8A6",
+    background: "linear-gradient(180deg, #1B4161 0%, #0C1E2E 100%)",
+    boxShadow: "0 14px 26px -12px rgba(15, 37, 55, 0.65), 0 4px 0 #07131D",
+  };
 
   return (
     <div
-      className="relative mx-auto my-6 w-full max-w-xl"
-      style={{ fontFamily: "'Plus Jakarta Sans', 'Hind Siliguri', sans-serif" }}
+      style={{
+        width: "100%",
+        minHeight: "74vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "28px 16px",
+        boxSizing: "border-box",
+        fontFamily: "'Plus Jakarta Sans', 'Hind Siliguri', sans-serif",
+      }}
     >
-      <div className="pointer-events-none absolute -inset-2 rounded-[34px] bg-gradient-to-br from-[#D4AF37]/30 via-transparent to-[#0F2537]/20 blur-xl" />
-
-      <div className="relative overflow-hidden rounded-[30px] border border-[#E6DAC3] bg-gradient-to-b from-[#FFFEFA] via-[#FAF7F0] to-[#F3ECE0] p-6 text-[#0F2537] shadow-[0_28px_60px_-22px_rgba(15,37,55,0.38),0_2px_0_rgba(255,255,255,0.9)_inset] sm:p-8">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-[#E2D3B2] bg-white px-3.5 py-1 text-[11px] font-bold tracking-wider text-[#8C6A1E] uppercase shadow-sm">
-            <span className="h-2 w-2 rounded-full bg-[#D4AF37]" />
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 540,
+          borderRadius: 28,
+          padding: "28px 24px",
+          boxSizing: "border-box",
+          background:
+            "linear-gradient(165deg, #FFFDF8 0%, #FAF5EB 55%, #F0E6D1 100%)",
+          border: "1.5px solid #E2D1AC",
+          boxShadow:
+            "0 30px 60px -24px rgba(15, 37, 55, 0.38), 0 8px 0 -3px #E6D7B7, 0 12px 0 -5px #0F2537, inset 0 1.5px 0 #FFFFFF",
+          color: "#0F2537",
+        }}
+      >
+        <div style={{ textAlign: "center", marginBottom: 20 }}>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "5px 12px",
+              borderRadius: 999,
+              fontSize: 10.5,
+              fontWeight: 700,
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+              color: "#8D6A1D",
+              background: "#FFFFFF",
+              border: "1px solid #E3D2AE",
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: "#D4AF37",
+                display: "inline-block",
+              }}
+            />
             IBRO Fashion House
           </div>
+
           <h2
-            className="text-2xl font-bold tracking-tight text-[#0F2537] sm:text-3xl"
-            style={{ fontFamily: "'Playfair Display', 'Hind Siliguri', serif" }}
+            style={{
+              margin: "10px 0 4px",
+              fontSize: 25,
+              lineHeight: 1.2,
+              fontWeight: 700,
+              fontFamily: "'Cinzel', 'Hind Siliguri', serif",
+              color: "#0F2537",
+            }}
           >
             {otpStep
-              ? "Verify Your Email"
+              ? "Verify Email OTP"
               : mode === "register"
-                ? "Create Member Account"
-                : "Welcome Back"}
+                ? "Create Account"
+                : "Member Login"}
           </h2>
-          <p className="mt-1 text-xs text-[#5B707A] sm:text-sm">
+          <p style={{ margin: 0, fontSize: 12.5, color: "#586D77" }}>
             {otpStep
               ? "৬ ডিজিটের কোড দিয়ে অ্যাকাউন্ট সক্রিয় করুন"
               : mode === "register"
-                ? "অর্ডার ট্র্যাকিং, লয়্যালটি পয়েন্ট ও দ্রুত চেকআউটের জন্য যুক্ত হোন"
-                : "আপনার অ্যাকাউন্টে প্রবেশ করুন"}
+                ? "নতুন কাস্টমার প্রোফাইল, অর্ডার ট্র্যাকিং ও রিওয়ার্ডস"
+                : "আপনার অ্যাকাউন্টে সাইন ইন করুন"}
           </p>
         </div>
 
         {msg ? (
-          <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-2.5 text-xs font-semibold text-emerald-900 shadow-sm">
+          <div
+            style={{
+              marginBottom: 12,
+              padding: "9px 12px",
+              borderRadius: 12,
+              fontSize: 12,
+              fontWeight: 600,
+              background: "#ECFDF5",
+              color: "#065F46",
+              border: "1px solid #A7F3D0",
+            }}
+          >
             {msg}
           </div>
         ) : null}
+
         {err ? (
-          <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50/90 px-4 py-2.5 text-xs font-semibold text-rose-800 shadow-sm">
+          <div
+            style={{
+              marginBottom: 12,
+              padding: "9px 12px",
+              borderRadius: 12,
+              fontSize: 12,
+              fontWeight: 600,
+              background: "#FEF2F2",
+              color: "#991B1B",
+              border: "1px solid #FECACA",
+            }}
+          >
             {err}
           </div>
         ) : null}
 
         {otpStep ? (
-          <form onSubmit={handleVerifyOtp} className="space-y-4">
-            <div className="rounded-2xl border border-[#E6DAC3] bg-white/80 p-3.5 text-xs text-[#4C616B]">
-              <strong className="text-[#0F2537]">{email}</strong> — মেয়াদ:{" "}
-              <span className="font-bold text-[#9A7B2C]">
+          <form onSubmit={handleVerifyOtp} style={{ display: "grid", gap: 12 }}>
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: 14,
+                background: "#FFFFFF",
+                border: "1px solid #E5D6B7",
+                fontSize: 12,
+              }}
+            >
+              <strong>{email}</strong> — মেয়াদ:{" "}
+              <strong style={{ color: "#9A7521" }}>
                 {Math.floor(otpSecondsLeft / 60)}:
                 {String(otpSecondsLeft % 60).padStart(2, "0")}
-              </span>
+              </strong>
             </div>
 
-            <div className={inputShellClass}>
-              <ShieldKeyIcon />
+            <div style={fieldRowStyle}>
+              <IconBadge accent="#0F766E">
+                <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              </IconBadge>
               <input
                 required
                 value={otpCode}
                 onChange={(e) => setOtpCode(e.target.value)}
                 placeholder="Enter 6-digit OTP"
-                className="w-full bg-transparent text-sm font-semibold tracking-[0.25em] text-[#0F2537] outline-none placeholder:tracking-normal placeholder:font-normal placeholder:text-[#8A9AA3]"
+                style={{ ...inputStyle, letterSpacing: "0.2em", fontWeight: 700 }}
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-2xl bg-gradient-to-b from-[#173854] to-[#0B1B29] py-3.5 text-sm font-bold text-[#F6E29E] shadow-[0_12px_24px_-10px_rgba(15,37,55,0.65),0_1px_0_rgba(255,255,255,0.22)_inset] transition-all hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-60"
-            >
-              {loading ? "Verifying..." : "Verify OTP & Activate"}
+            <button type="submit" disabled={loading} style={primaryBtnStyle}>
+              {loading ? "Verifying..." : "Verify OTP"}
             </button>
           </form>
         ) : (
           <>
-            <div className="mb-6 grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E3D7C1] bg-[#EFE8DA] p-1.5 shadow-inner">
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 6,
+                padding: 5,
+                borderRadius: 18,
+                background: "#EAE0CA",
+                boxShadow: "inset 0 2px 5px rgba(15, 37, 55, 0.14)",
+                marginBottom: 16,
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setMode("login")}
-                className={`rounded-xl py-2.5 text-xs font-bold transition-all sm:text-sm ${
-                  mode === "login"
-                    ? "bg-gradient-to-b from-[#173854] to-[#0F2537] text-[#F6E29E] shadow-[0_6px_14px_-4px_rgba(15,37,55,0.55)]"
-                    : "text-[#0F2537]/80 hover:text-[#0F2537]"
-                }`}
+                style={{
+                  padding: "9.5px 12px",
+                  borderRadius: 13,
+                  border: 0,
+                  cursor: "pointer",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: mode === "login" ? "#FBE8A6" : "#0F2537",
+                  background:
+                    mode === "login"
+                      ? "linear-gradient(180deg, #1B4161 0%, #0F2537 100%)"
+                      : "transparent",
+                }}
               >
                 Login
               </button>
               <button
                 type="button"
                 onClick={() => setMode("register")}
-                className={`rounded-xl py-2.5 text-xs font-bold transition-all sm:text-sm ${
-                  mode === "register"
-                    ? "bg-gradient-to-b from-[#173854] to-[#0F2537] text-[#F6E29E] shadow-[0_6px_14px_-4px_rgba(15,37,55,0.55)]"
-                    : "text-[#0F2537]/80 hover:text-[#0F2537]"
-                }`}
+                style={{
+                  padding: "9.5px 12px",
+                  borderRadius: 13,
+                  border: 0,
+                  cursor: "pointer",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: mode === "register" ? "#FBE8A6" : "#0F2537",
+                  background:
+                    mode === "register"
+                      ? "linear-gradient(180deg, #1B4161 0%, #0F2537 100%)"
+                      : "transparent",
+                }}
               >
                 Create Account
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-3.5">
+            <form onSubmit={handleSubmit} style={{ display: "grid", gap: 11 }}>
               {mode === "register" ? (
-                <div className={inputShellClass}>
-                  <UserIcon />
+                <div style={fieldRowStyle}>
+                  <IconBadge>
+                    <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                      <path d="M20 21a8 8 0 0 0-16 0" />
+                      <circle cx="12" cy="8" r="4" />
+                    </svg>
+                  </IconBadge>
                   <input
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Full Name (Customer)"
-                    className="w-full bg-transparent text-sm text-[#0F2537] outline-none placeholder:text-[#8A9AA3]"
+                    placeholder="Customer Full Name"
+                    style={inputStyle}
                   />
                 </div>
               ) : null}
 
-              <div className={inputShellClass}>
-                <MailIcon />
+              <div style={fieldRowStyle}>
+                <IconBadge>
+                  <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                    <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                    <path d="m3 7 9 6 9-6" />
+                  </svg>
+                </IconBadge>
                 <input
                   required
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email Address"
-                  className="w-full bg-transparent text-sm text-[#0F2537] outline-none placeholder:text-[#8A9AA3]"
+                  style={inputStyle}
                 />
               </div>
 
               {mode === "register" ? (
-                <div className="grid gap-3.5 sm:grid-cols-2">
-                  <div className={inputShellClass}>
-                    <PhoneIcon />
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: 11,
+                  }}
+                >
+                  <div style={fieldRowStyle}>
+                    <IconBadge>
+                      <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" />
+                      </svg>
+                    </IconBadge>
                     <input
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="Mobile (01XXXXXXXXX)"
-                      className="w-full bg-transparent text-sm text-[#0F2537] outline-none placeholder:text-[#8A9AA3]"
+                      style={inputStyle}
                     />
                   </div>
-                  <div className={inputShellClass}>
-                    <WhatsAppIcon />
+
+                  <div style={fieldRowStyle}>
+                    <IconBadge accent="#15803D">
+                      <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                      </svg>
+                    </IconBadge>
                     <input
                       required
                       value={whatsappNumber}
                       onChange={(e) => setWhatsappNumber(e.target.value)}
                       placeholder="WhatsApp Number"
-                      className="w-full bg-transparent text-sm text-[#0F2537] outline-none placeholder:text-[#8A9AA3]"
+                      style={inputStyle}
                     />
                   </div>
                 </div>
               ) : null}
 
-              <div className={inputShellClass}>
-                <LockIcon />
+              <div style={fieldRowStyle}>
+                <IconBadge>
+                  <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                    <rect x="4" y="11" width="16" height="10" rx="2.5" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  </svg>
+                </IconBadge>
                 <input
                   required
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password (min 8 chars)"
-                  className="w-full bg-transparent text-sm text-[#0F2537] outline-none placeholder:text-[#8A9AA3]"
+                  style={inputStyle}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="text-[11px] font-bold text-[#6B7E87] hover:text-[#0F2537]"
+                  style={{
+                    border: 0,
+                    background: "transparent",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: "#0F2537",
+                    cursor: "pointer",
+                    padding: "2px 6px",
+                  }}
                 >
                   {showPassword ? "Hide" : "Show"}
                 </button>
               </div>
 
               {mode === "register" ? (
-                <div className={inputShellClass}>
-                  <LockIcon />
+                <div style={fieldRowStyle}>
+                  <IconBadge>
+                    <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    </svg>
+                  </IconBadge>
                   <input
                     required
                     type={showPassword ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Confirm Password"
-                    className="w-full bg-transparent text-sm text-[#0F2537] outline-none placeholder:text-[#8A9AA3]"
+                    style={inputStyle}
                   />
                 </div>
               ) : null}
 
               {mode === "login" ? (
-                <div className="flex items-center justify-between pt-0.5 text-xs">
-                  <label className="flex cursor-pointer items-center gap-2 font-medium text-[#4C616B]">
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 12,
+                    padding: "2px 2px",
+                  }}
+                >
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                     <input
                       type="checkbox"
                       checked={rememberSession}
                       onChange={(e) => setRememberSession(e.target.checked)}
-                      className="accent-[#0F2537]"
                     />
                     Remember Session
                   </label>
                   <button
                     type="button"
                     onClick={() => void handleForgotPassword()}
-                    className="font-bold text-[#0F2537] underline decoration-[#D4AF37] underline-offset-4"
+                    style={{
+                      border: 0,
+                      background: "transparent",
+                      fontWeight: 700,
+                      color: "#0F2537",
+                      textDecoration: "underline",
+                      textDecorationColor: "#D4AF37",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
                   >
                     Forgot Password?
                   </button>
                 </div>
               ) : null}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="mt-2 w-full rounded-2xl bg-gradient-to-b from-[#173854] to-[#0B1B29] py-3.5 text-sm font-bold text-[#F6E29E] shadow-[0_14px_26px_-10px_rgba(15,37,55,0.68),0_1px_0_rgba(255,255,255,0.24)_inset] transition-all hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-60"
-              >
+              <button type="submit" disabled={loading} style={{ ...primaryBtnStyle, marginTop: 4 }}>
                 {loading
                   ? "Please wait..."
                   : mode === "login"
@@ -518,13 +698,20 @@ export function AuthModalOrPage({
               </button>
             </form>
 
-            <div className="mt-5 flex items-center justify-center gap-2 border-t border-[#E8DEC9] pt-4 text-xs">
-              <WhatsAppIcon />
+            <div
+              style={{
+                marginTop: 16,
+                paddingTop: 12,
+                borderTop: "1px solid #E6D7B7",
+                textAlign: "center",
+                fontSize: 12,
+              }}
+            >
               <a
                 href={supportWhatsAppHref}
                 target="_blank"
                 rel="noreferrer"
-                className="font-semibold text-emerald-800 underline underline-offset-4"
+                style={{ color: "#15803D", fontWeight: 700, textDecoration: "underline" }}
               >
                 Need help? Chat on WhatsApp
               </a>
