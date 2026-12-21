@@ -201,8 +201,8 @@ export function AuthModalOrPage({
   async function verifyOtpToken(code: string) {
     const cleanEmail = email.trim().toLowerCase();
     const cleanToken = code.replace(/\D/g, "").trim();
-    if (!cleanEmail || !/^\d{6,8}$/.test(cleanToken)) {
-      setErr("ইমেইলে আসা ৬ থেকে ৮ ডিজিটের কোডটি দিন।");
+    if (!cleanEmail || !/^\d{6,12}$/.test(cleanToken)) {
+      setErr("ইমেইলে আসা কোডটি সঠিকভাবে লিখুন (কমপক্ষে ৬ ডিজিট)।");
       return;
     }
 
@@ -265,7 +265,7 @@ export function AuthModalOrPage({
   }
 
   async function handleOtpChange(val: string) {
-    const digitsOnly = val.replace(/\D/g, "").slice(0, 8);
+    const digitsOnly = val.replace(/\D/g, "").slice(0, 12);
     setOtpCode(digitsOnly);
     if (
       digitsOnly.length >= 7 &&
@@ -736,9 +736,10 @@ export function AuthModalOrPage({
             >
               <input
                 inputMode="numeric"
+                maxLength={12}
                 value={otpCode}
                 onChange={(e) => void handleOtpChange(e.target.value)}
-                placeholder="6-8 digit Email OTP"
+                placeholder="Email OTP (6–12 digits)"
                 style={{ ...inputStyle, letterSpacing: "0.22em", fontWeight: 700 }}
               />
               {otpSecondsLeft > 0 ? (
