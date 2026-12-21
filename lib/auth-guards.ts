@@ -1,24 +1,14 @@
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
-
-export function normalizeBdPhone(raw: string): string | null {
-  const digits = raw.replace(/\D/g, "");
-  if (/^8801[3-9]\d{8}$/.test(digits)) return `+${digits}`;
-  if (/^01[3-9]\d{8}$/.test(digits)) return `+880${digits.slice(1)}`;
-  if (/^1[3-9]\d{8}$/.test(digits)) return `+880${digits}`;
-  return null;
-}
-
-export function buildWhatsAppLink(
-  whatsappNumber: string,
-  text = "Hello IBRO Fashion House"
-): string {
-  const clean = whatsappNumber.replace(/\D/g, "");
-  return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
+function getAdminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) {
+    throw new Error("Missing Supabase server environment variables");
+  }
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }
 
 export async function checkRateLimit(params: {
@@ -27,8 +17,10 @@ export async function checkRateLimit(params: {
   windowSeconds: number;
   lockSeconds: number;
 }) {
+  const admin = getAdminClient();
   const now = new Date();
-  const { data } = await supabaseAdmin
+
+  const { data } = await admin
     .from("auth_rate_limits")
     .select("*")
     .eq("key", params.key)
@@ -47,7 +39,7 @@ export async function checkRateLimit(params: {
   const expiredWindow =
     (now.getTime() - windowStart.getTime()) / 1000 > params.windowSeconds;
 
-  const nextAttempts = !data || expiredWindow ? 1 : data.attempts + 1;
+  const nextAttempts = !data || expiredWindow ? 1 : Number(data.attempts || 0) + 1;
   const nextWindowStart =
     !data || expiredWindow ? now.toISOString() : data.window_started_at;
   const lockedUntil =
@@ -55,7 +47,7 @@ export async function checkRateLimit(params: {
       ? new Date(now.getTime() + params.lockSeconds * 1000).toISOString()
       : null;
 
-  await supabaseAdmin.from("auth_rate_limits").upsert({
+  await admin.from("auth_rate_limits").upsert({
     key: params.key,
     attempts: nextAttempts,
     window_started_at: nextWindowStart,
@@ -65,5 +57,6 @@ export async function checkRateLimit(params: {
   if (lockedUntil) {
     return { allowed: false, retryAfterSec: params.lockSeconds };
   }
+
   return { allowed: true, retryAfterSec: 0 };
 }
