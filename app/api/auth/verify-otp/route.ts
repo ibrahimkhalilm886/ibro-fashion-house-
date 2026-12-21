@@ -29,11 +29,11 @@ export async function POST(req: NextRequest) {
   }
 
   const cleanEmail = String(body.email || "").trim().toLowerCase();
-  const cleanToken = String(body.token || "").trim();
+  const cleanToken = String(body.token || "").replace(/\D/g, "").trim();
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanToken.length < 6) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !/^\d{6,12}$/.test(cleanToken)) {
     return NextResponse.json(
-      { error: "সঠিক Email ও ৬ ডিজিটের OTP দিন।" },
+      { error: "সঠিক Email ও ৬–১২ ডিজিটের OTP দিন।" },
       { status: 400 }
     );
   }
@@ -55,11 +55,21 @@ export async function POST(req: NextRequest) {
   try {
     const { client, admin } = getClients();
 
-    const { data, error } = await client.auth.verifyOtp({
+    let { data, error } = await client.auth.verifyOtp({
       email: cleanEmail,
       token: cleanToken,
       type: "email",
     });
+
+    if (error || !data.user) {
+      const retry = await client.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanToken,
+        type: "signup",
+      });
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error || !data.user) {
       return NextResponse.json(
