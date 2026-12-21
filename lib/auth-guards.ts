@@ -16,30 +16,42 @@ export async function checkRateLimit(params: {
   maxAttempts: number;
   windowSeconds: number;
   lockSeconds: number;
-}) {
+}): Promise<{ allowed: boolean; retryAfterSec: number }> {
   const admin = getAdminClient();
   const now = new Date();
 
-  const { data } = await admin
+  const { data, error: selectErr } = await admin
     .from("auth_rate_limits")
-    .select("*")
+    .select("key, attempts, window_started_at, locked_until")
     .eq("key", params.key)
     .maybeSingle();
 
-  if (data?.locked_until && new Date(data.locked_until) > now) {
-    return {
-      allowed: false,
-      retryAfterSec: Math.ceil(
-        (new Date(data.locked_until).getTime() - now.getTime()) / 1000
-      ),
-    };
+  if (selectErr) {
+    console.error("Rate limit select error:", selectErr.message);
+    return { allowed: true, retryAfterSec: 0 };
   }
 
-  const windowStart = data ? new Date(data.window_started_at) : now;
+  if (data?.locked_until) {
+    const lockedUntilDate = new Date(data.locked_until);
+    if (lockedUntilDate > now) {
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(
+          1,
+          Math.ceil((lockedUntilDate.getTime() - now.getTime()) / 1000)
+        ),
+      };
+    }
+  }
+
+  const windowStart = data?.window_started_at
+    ? new Date(data.window_started_at)
+    : now;
   const expiredWindow =
     (now.getTime() - windowStart.getTime()) / 1000 > params.windowSeconds;
 
-  const nextAttempts = !data || expiredWindow ? 1 : Number(data.attempts || 0) + 1;
+  const nextAttempts =
+    !data || expiredWindow ? 1 : Number(data.attempts || 0) + 1;
   const nextWindowStart =
     !data || expiredWindow ? now.toISOString() : data.window_started_at;
   const lockedUntil =
@@ -47,12 +59,20 @@ export async function checkRateLimit(params: {
       ? new Date(now.getTime() + params.lockSeconds * 1000).toISOString()
       : null;
 
-  await admin.from("auth_rate_limits").upsert({
-    key: params.key,
-    attempts: nextAttempts,
-    window_started_at: nextWindowStart,
-    locked_until: lockedUntil,
-  });
+  const { error: upsertErr } = await admin.from("auth_rate_limits").upsert(
+    {
+      key: params.key,
+      attempts: nextAttempts,
+      window_started_at: nextWindowStart,
+      locked_until: lockedUntil,
+    },
+    { onConflict: "key" }
+  );
+
+  if (upsertErr) {
+    console.error("Rate limit upsert error:", upsertErr.message);
+    return { allowed: true, retryAfterSec: 0 };
+  }
 
   if (lockedUntil) {
     return { allowed: false, retryAfterSec: params.lockSeconds };
