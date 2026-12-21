@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildWhatsAppLink } from "@/lib/phone";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+function getBrowserSupabase(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+  return createClient(url, anonKey);
+}
 
 type CustomerRow = {
   id: string;
@@ -40,6 +42,7 @@ type OrderRow = {
 };
 
 export function AdminCustomersPanel() {
+  const supabase = useMemo(() => getBrowserSupabase(), []);
   const [tab, setTab] = useState<"customers" | "orders" | "logs">("customers");
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [logs, setLogs] = useState<LoginLogRow[]>([]);
@@ -52,6 +55,7 @@ export function AdminCustomersPanel() {
   const [error, setError] = useState<string | null>(null);
 
   async function getAccessToken() {
+    if (!supabase) return "";
     const { data } = await supabase.auth.getSession();
     return data.session?.access_token || "";
   }
@@ -72,18 +76,22 @@ export function AdminCustomersPanel() {
     setCustomers(data.customers || []);
     setLogs(data.login_logs || []);
 
-    const { data: ordData } = await supabase
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    setOrders((ordData as OrderRow[]) || []);
+    if (supabase) {
+      const { data: ordData } = await supabase
+        .from("orders")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      setOrders((ordData as OrderRow[]) || []);
+    } else {
+      setOrders([]);
+    }
     setLoading(false);
   }
 
   useEffect(() => {
     void loadAll();
-  }, []);
+  }, [supabase]);
 
   async function patchCustomer(id: string, patch: Partial<CustomerRow>) {
     setSavingId(id);
@@ -417,3 +425,5 @@ export function AdminCustomersPanel() {
     </div>
   );
 }
+
+export default AdminCustomersPanel;
