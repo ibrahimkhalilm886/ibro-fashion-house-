@@ -96,6 +96,7 @@ const SIDEBAR_ITEMS: { key: SidebarTab; label: string; icon: string }[] = [
 export default function AccountPage() {
   const [activeTab, setActiveTab] = useState<SidebarTab>("account");
   const [user, setUser] = useState<CustomerProfile | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [otpStep, setOtpStep] = useState(false);
   const [otpCode, setOtpCode] = useState("");
@@ -195,7 +196,10 @@ export default function AccountPage() {
       if (!supabase) return;
       const { data } = await supabase.auth.getUser();
       const authUser = data.user;
-      if (!authUser) return;
+      if (!authUser) {
+        setUser(null);
+        return;
+      }
 
       const { data: prof } = await supabase
         .from("customer_profiles")
@@ -229,6 +233,8 @@ export default function AccountPage() {
       void loadOrders(authUser.id);
     } catch {
       // ignore
+    } finally {
+      setCheckingSession(false);
     }
   };
 
@@ -240,6 +246,22 @@ export default function AccountPage() {
       // ignore
     }
     void hydrateFromSupabaseSession();
+
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        setUser(null);
+        setOrders([]);
+        setCheckingSession(false);
+      } else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+        void hydrateFromSupabaseSession();
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -572,6 +594,7 @@ export default function AccountPage() {
           </div>
           <div style={{ fontSize: 11, color: "#6E828B" }}>
             Hub Stage: <strong>{TRACKING_STAGES[stageIdx]}</strong>
+            {ord.tracking_code ? ` • Tracking: ${ord.tracking_code}` : ""}
           </div>
         </div>
         <span className="p-status-pill" style={badgeStyle}>
@@ -669,7 +692,11 @@ export default function AccountPage() {
             </div>
           )}
 
-          {!user ? (
+          {checkingSession ? (
+            <div className="p-card" style={{ maxWidth: 460, margin: "40px auto", textAlign: "center" }}>
+              Session যাচাই করা হচ্ছে...
+            </div>
+          ) : !user ? (
             <div className="p-card" style={{ maxWidth: 460, margin: "40px auto" }}>
               {otpStep ? (
                 <form onSubmit={handleVerifyOtpSubmit} style={{ display: "grid", gap: 10 }}>
@@ -934,10 +961,20 @@ export default function AccountPage() {
           {selectedOrderDetail && (
             <div onClick={() => setSelectedOrderDetail(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}>
               <div onClick={(e) => e.stopPropagation()} className="p-card" style={{ maxWidth: 480, width: "100%" }}>
-                <h3 style={{ margin: 0 }}>Order #{selectedOrderDetail.order_number}</h3>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h3 style={{ margin: 0 }}>Order #{selectedOrderDetail.order_number}</h3>
+                  <button type="button" onClick={() => setSelectedOrderDetail(null)} className="p-btn-outline">
+                    Close
+                  </button>
+                </div>
                 <div style={{ fontSize: 12, marginTop: 10 }}>
                   Status: <strong>{selectedOrderDetail.hub_status || selectedOrderDetail.order_status}</strong>
                 </div>
+                {selectedOrderDetail.tracking_code ? (
+                  <div style={{ fontSize: 12, marginTop: 6 }}>
+                    Tracking Code: <strong>{selectedOrderDetail.tracking_code}</strong>
+                  </div>
+                ) : null}
               </div>
             </div>
           )}
