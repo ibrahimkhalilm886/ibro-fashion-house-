@@ -392,3 +392,5 @@ export function AuthModalOrPage({
     </div>
   );
 }
+export default AuthModalOrPage;
+
