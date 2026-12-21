@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { checkRateLimit, normalizeBdPhone } from "@/lib/auth-guards";
+import { checkRateLimit } from "@/lib/auth-guards";
+import { normalizeBdPhone } from "@/lib/phone";
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
     .from("customer_profiles")
     .select("id, phone");
 
-  if (existingPhones?.some((r) => r.phone.replace(/\D/g, "") === phoneDigits)) {
+  if (existingPhones?.some((r) => String(r.phone || "").replace(/\D/g, "") === phoneDigits)) {
     return NextResponse.json(
       { error: "এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট রয়েছে।" },
       { status: 409 }
