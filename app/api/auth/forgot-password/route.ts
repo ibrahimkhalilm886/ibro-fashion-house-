@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
     windowSeconds: 300,
     lockSeconds: 300,
   });
+
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "অতিরিক্ত অনুরোধ। ৫ মিনিট পর চেষ্টা করুন।" },
