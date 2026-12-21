@@ -3,12 +3,28 @@ import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/lib/auth-guards";
 import { normalizeBdPhone } from "@/lib/phone";
 
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+function getAdminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) {
+    throw new Error("Missing Supabase server environment variables");
+  }
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
 export async function POST(req: NextRequest) {
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json(
+      { error: "অবৈধ JSON রিকোয়েস্ট।" },
+      { status: 400 }
+    );
+  }
+
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   const rl = await checkRateLimit({
@@ -20,22 +36,35 @@ export async function POST(req: NextRequest) {
 
   if (!rl.allowed) {
     return NextResponse.json(
-      { error: "অতিরিক্ত চেষ্টা হয়েছে। ৫ মিনিট পর চেষ্টা করুন।" },
+      {
+        error: "অতিরিক্ত চেষ্টা হয়েছে। ৫ মিনিট পর চেষ্টা করুন।",
+        retry_after_sec: rl.retryAfterSec,
+      },
       { status: 429 }
     );
   }
 
-  const body = await req.json();
   const fullName = String(body.full_name || "").trim();
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
   const confirmPassword = String(body.confirm_password || "");
   const phone = normalizeBdPhone(String(body.phone || ""));
-  const whatsapp = normalizeBdPhone(String(body.whatsapp_number || ""));
+  const whatsapp = normalizeBdPhone(
+    String(body.whatsapp_number || body.phone || "")
+  );
 
-  if (!fullName || !email || !phone || !whatsapp || password.length < 8) {
+  if (
+    !fullName ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    !phone ||
+    !whatsapp ||
+    password.length < 8
+  ) {
     return NextResponse.json(
-      { error: "সব বাধ্যতামূলক তথ্য ও সঠিক নম্বর দিন (পাসওয়ার্ড কমপক্ষে ৮ অক্ষর)।" },
+      {
+        error:
+          "সব বাধ্যতামূলক তথ্য ও সঠিক নম্বর দিন (পাসওয়ার্ড কমপক্ষে ৮ অক্ষর)।",
+      },
       { status: 400 }
     );
   }
@@ -47,12 +76,33 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let admin: ReturnType<typeof getAdminClient>;
+  try {
+    admin = getAdminClient();
+  } catch {
+    return NextResponse.json(
+      { error: "Supabase server configuration অনুপস্থিত।" },
+      { status: 500 }
+    );
+  }
+
   const phoneDigits = phone.replace(/\D/g, "");
-  const { data: existingPhones } = await admin
+  const { data: existingPhones, error: phoneErr } = await admin
     .from("customer_profiles")
     .select("id, phone");
 
-  if (existingPhones?.some((r) => String(r.phone || "").replace(/\D/g, "") === phoneDigits)) {
+  if (phoneErr) {
+    return NextResponse.json(
+      { error: "নম্বর যাচাই করা যায়নি।" },
+      { status: 500 }
+    );
+  }
+
+  if (
+    existingPhones?.some(
+      (r) => String(r.phone || "").replace(/\D/g, "") === phoneDigits
+    )
+  ) {
     return NextResponse.json(
       { error: "এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট রয়েছে।" },
       { status: 409 }
@@ -92,18 +142,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const otpClient = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let otpSent = false;
 
-  await otpClient.auth.signInWithOtp({
-    email,
-    options: { shouldCreateUser: false },
-  });
+  if (supabaseUrl && anonKey) {
+    const otpClient = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error: otpErr } = await otpClient.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false },
+    });
+    otpSent = !otpErr;
+  }
 
   return NextResponse.json(
-    { ok: true, requires_otp: true, email },
+    {
+      ok: true,
+      requires_otp: true,
+      otp_sent: otpSent,
+      email,
+    },
     { status: 201 }
   );
 }
