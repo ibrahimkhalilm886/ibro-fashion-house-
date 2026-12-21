@@ -5,6 +5,10 @@ import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase";
 import { buildWhatsAppLink } from "@/lib/phone";
 import {
+  AuthModalOrPage,
+  type AuthCustomerProfile,
+} from "@/components/AuthModalOrPage";
+import {
   buildCustomerId,
   classifyOrderStatus,
   getStageIndex,
@@ -97,11 +101,6 @@ export default function AccountPage() {
   const [activeTab, setActiveTab] = useState<SidebarTab>("account");
   const [user, setUser] = useState<CustomerProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [otpStep, setOtpStep] = useState(false);
-  const [otpCode, setOtpCode] = useState("");
-  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
-  const [rememberSession, setRememberSession] = useState(true);
 
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
@@ -123,13 +122,10 @@ export default function AccountPage() {
   const [err, setErr] = useState("");
 
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [address, setAddress] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
 
   const [returnOrderId, setReturnOrderId] = useState("");
   const [returnReason, setReturnReason] = useState("");
@@ -145,12 +141,6 @@ export default function AccountPage() {
       document.head.appendChild(link);
     }
   }, []);
-
-  useEffect(() => {
-    if (otpSecondsLeft <= 0) return;
-    const t = setInterval(() => setOtpSecondsLeft((s) => s - 1), 1000);
-    return () => clearInterval(t);
-  }, [otpSecondsLeft]);
 
   useEffect(() => {
     fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" })
@@ -225,7 +215,6 @@ export default function AccountPage() {
 
       setUser(merged);
       setFullName(merged.full_name);
-      setEmail(merged.email);
       setPhone(merged.phone);
       setWhatsappNumber(merged.whatsapp_number || "");
       setAddress(merged.address || "");
@@ -272,6 +261,28 @@ export default function AccountPage() {
     return () => clearInterval(timer);
   }, [user?.id]);
 
+  const handleAuthSuccess = (profile: AuthCustomerProfile) => {
+    const merged: CustomerProfile = {
+      id: profile.id,
+      full_name: profile.full_name,
+      email: profile.email,
+      phone: profile.phone,
+      whatsapp_number: profile.whatsapp_number || "",
+      address: "",
+      avatar_url: "",
+      email_verified: profile.email_verified,
+      whatsapp_verified: profile.whatsapp_verified,
+      account_status: profile.account_status || "active",
+    };
+    merged.customer_code = buildCustomerId(merged);
+    setUser(merged);
+    setFullName(merged.full_name);
+    setPhone(merged.phone);
+    setWhatsappNumber(merged.whatsapp_number || "");
+    setMsg("✅ অ্যাকাউন্টে প্রবেশ সম্পন্ন হয়েছে।");
+    void hydrateFromSupabaseSession();
+  };
+
   const handleRefreshFromHub = async () => {
     if (!user?.id) return;
     setRefreshingHub(true);
@@ -316,110 +327,6 @@ export default function AccountPage() {
     } finally {
       setUploadingAvatar(false);
     }
-  };
-
-  const handleAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr("");
-    setMsg("");
-
-    if (mode === "register") {
-      if (password !== confirmPassword) {
-        setErr("Password ও Confirm Password মিলছে না।");
-        return;
-      }
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          full_name: fullName.trim(),
-          email: email.trim().toLowerCase(),
-          phone: phone.trim(),
-          whatsapp_number: (whatsappNumber || phone).trim(),
-          password,
-          confirm_password: confirmPassword,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErr(data.error || "রেজিস্ট্রেশন ব্যর্থ হয়েছে।");
-        return;
-      }
-      setOtpStep(true);
-      setOtpSecondsLeft(300);
-      setMsg("📧 ইমেইলে ৬ ডিজিটের OTP পাঠানো হয়েছে (৫ মিনিট মেয়াদ)।");
-      return;
-    }
-
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErr(data.error || "লগইন ব্যর্থ হয়েছে।");
-      return;
-    }
-
-    const supabase = getSupabaseClient();
-    if (supabase && data.session?.access_token && data.session?.refresh_token) {
-      await supabase.auth.setSession({
-        access_token: data.session.access_token,
-        refresh_token: data.session.refresh_token,
-      });
-      if (!rememberSession && typeof window !== "undefined") {
-        window.sessionStorage.setItem("ibro_ephemeral_session", "1");
-      }
-    }
-    await hydrateFromSupabaseSession();
-    setMsg("✅ লগইন সম্পন্ন হয়েছে।");
-  };
-
-  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr("");
-    const res = await fetch("/api/auth/verify-otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim().toLowerCase(), token: otpCode.trim() }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErr(data.error || "OTP যাচাই করা যায়নি।");
-      return;
-    }
-
-    const supabase = getSupabaseClient();
-    if (supabase && data.session?.access_token && data.session?.refresh_token) {
-      await supabase.auth.setSession({
-        access_token: data.session.access_token,
-        refresh_token: data.session.refresh_token,
-      });
-    }
-    setOtpStep(false);
-    setOtpCode("");
-    await hydrateFromSupabaseSession();
-    setMsg("✅ ইমেইল ভেরিফাই হয়েছে। অ্যাকাউন্ট Active!");
-  };
-
-  const handleForgotPassword = async () => {
-    setErr("");
-    if (!email.trim()) {
-      setErr("আগে Email Address লিখুন।");
-      return;
-    }
-    const res = await fetch("/api/auth/forgot-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim().toLowerCase() }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErr(data.error || "রিসেট লিংক পাঠানো যায়নি।");
-      return;
-    }
-    setMsg("📩 পাসওয়ার্ড রিসেট লিংক ইমেইলে পাঠানো হয়েছে।");
   };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
@@ -508,14 +415,6 @@ export default function AccountPage() {
       Math.round(((loyaltyPoints % nextRewardThreshold) / nextRewardThreshold) * 100)
     );
 
-    const lastOrderDate = orders[0]?.created_at
-      ? new Date(orders[0].created_at).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })
-      : "—";
-
     return {
       totalOrders: orders.length,
       delivered,
@@ -526,7 +425,6 @@ export default function AccountPage() {
       nextRewardThreshold,
       pointsToNext,
       progressPct,
-      lastOrderDate,
     };
   }, [orders, loyaltyRule]);
 
@@ -697,71 +595,7 @@ export default function AccountPage() {
               Session যাচাই করা হচ্ছে...
             </div>
           ) : !user ? (
-            <div className="p-card" style={{ maxWidth: 460, margin: "40px auto" }}>
-              {otpStep ? (
-                <form onSubmit={handleVerifyOtpSubmit} style={{ display: "grid", gap: 10 }}>
-                  <h3 style={{ margin: 0 }}>Email OTP Verification</h3>
-                  <div style={{ fontSize: 12, color: "#4B5F69" }}>
-                    {email} — মেয়াদ: {Math.floor(otpSecondsLeft / 60)}:{String(otpSecondsLeft % 60).padStart(2, "0")}
-                  </div>
-                  <input required value={otpCode} onChange={(e) => setOtpCode(e.target.value)} placeholder="6-digit OTP" className="p-input" />
-                  <button type="submit" className="p-btn-dark" style={{ padding: 12 }}>
-                    Verify OTP
-                  </button>
-                </form>
-              ) : (
-                <>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: CREAM, padding: 4, borderRadius: 9999, marginBottom: 16 }}>
-                    <button
-                      type="button"
-                      onClick={() => setMode("login")}
-                      className="p-btn-dark"
-                      style={{ background: mode === "login" ? NAVY : "transparent", color: mode === "login" ? "#fff" : NAVY }}
-                    >
-                      Login
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMode("register")}
-                      className="p-btn-dark"
-                      style={{ background: mode === "register" ? NAVY : "transparent", color: mode === "register" ? "#fff" : NAVY }}
-                    >
-                      Create Account
-                    </button>
-                  </div>
-                  <form onSubmit={handleAuth} style={{ display: "grid", gap: 10 }}>
-                    {mode === "register" && (
-                      <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" className="p-input" />
-                    )}
-                    <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address" className="p-input" />
-                    {mode === "register" && (
-                      <>
-                        <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number (01XXXXXXXXX)" className="p-input" />
-                        <input required value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" className="p-input" />
-                      </>
-                    )}
-                    <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 8 chars)" className="p-input" />
-                    {mode === "register" && (
-                      <input required type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm Password" className="p-input" />
-                    )}
-                    {mode === "login" && (
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}>
-                        <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <input type="checkbox" checked={rememberSession} onChange={(e) => setRememberSession(e.target.checked)} />
-                          Remember Session
-                        </label>
-                        <button type="button" onClick={handleForgotPassword} style={{ background: "none", border: 0, color: NAVY, fontWeight: 700, cursor: "pointer" }}>
-                          Forgot Password?
-                        </button>
-                      </div>
-                    )}
-                    <button type="submit" className="p-btn-dark" style={{ padding: 12 }}>
-                      {mode === "login" ? "Login to Account" : "Send Email OTP"}
-                    </button>
-                  </form>
-                </>
-              )}
-            </div>
+            <AuthModalOrPage defaultMode="login" onSuccess={handleAuthSuccess} />
           ) : activeTab === "account" ? (
             <>
               <section className="p-top-grid">
