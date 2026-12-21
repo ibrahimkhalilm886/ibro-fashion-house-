@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildWhatsAppLink } from "@/lib/phone";
 
@@ -62,9 +62,6 @@ export function AuthModalOrPage({
   const supabase = useMemo(() => getBrowserSupabase(), []);
 
   const [mode, setMode] = useState<"login" | "register">(defaultMode);
-  const [otpStep, setOtpStep] = useState(false);
-  const [otpCode, setOtpCode] = useState("");
-  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
   const [rememberSession, setRememberSession] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -75,12 +72,25 @@ export function AuthModalOrPage({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  const [otpBoxOpen, setOtpBoxOpen] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [verifiedEmailValue, setVerifiedEmailValue] = useState("");
+  const [otpSessionTokens, setOtpSessionTokens] = useState<{
+    access_token: string;
+    refresh_token: string;
+  } | null>(null);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const lastAutoCheckedOtpRef = useRef("");
+
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    const id = "ibro-auth-fonts-v3";
+    const id = "ibro-auth-fonts-v4";
     if (typeof document !== "undefined" && !document.getElementById(id)) {
       const link = document.createElement("link");
       link.id = id;
@@ -96,6 +106,16 @@ export function AuthModalOrPage({
     const timer = setInterval(() => setOtpSecondsLeft((s) => s - 1), 1000);
     return () => clearInterval(timer);
   }, [otpSecondsLeft]);
+
+  function handleEmailChange(val: string) {
+    setEmail(val);
+    const normalized = val.trim().toLowerCase();
+    if (emailVerified && normalized !== verifiedEmailValue) {
+      setEmailVerified(false);
+      setVerifiedEmailValue("");
+      setOtpSessionTokens(null);
+    }
+  }
 
   async function hydrateAndFinish(authUserId: string) {
     if (!supabase) return;
@@ -116,13 +136,129 @@ export function AuthModalOrPage({
       whatsapp_number:
         prof?.whatsapp_number ||
         authData.user?.user_metadata?.whatsapp_number ||
-        whatsappNumber.trim(),
-      email_verified: Boolean(prof?.email_verified),
+        whatsappNumber.trim() ||
+        null,
+      email_verified: Boolean(prof?.email_verified ?? emailVerified),
       whatsapp_verified: Boolean(prof?.whatsapp_verified),
       account_status: prof?.account_status || "active",
     };
 
     onSuccess?.(profile);
+  }
+
+  async function handleSendEmailOtp() {
+    setErr("");
+    setMsg("");
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErr("আগে সঠিক Email Address লিখুন।");
+      return;
+    }
+
+    setSendingOtp(true);
+    try {
+      let sent = false;
+      const apiRes = await fetch("/api/auth/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, purpose: "register" }),
+      });
+
+      if (apiRes.status !== 404) {
+        const apiData = await apiRes.json().catch(() => ({}));
+        if (!apiRes.ok) {
+          setErr(apiData.error || "OTP পাঠানো যায়নি।");
+          return;
+        }
+        sent = true;
+      }
+
+      if (!sent && supabase) {
+        const { error } = await supabase.auth.signInWithOtp({
+          email: cleanEmail,
+          options: { shouldCreateUser: true },
+        });
+        if (error) {
+          setErr(error.message || "OTP পাঠানো যায়নি।");
+          return;
+        }
+      }
+
+      setOtpBoxOpen(true);
+      setOtpCode("");
+      lastAutoCheckedOtpRef.current = "";
+      setOtpSecondsLeft(300);
+      setMsg(`📧 ${cleanEmail} ঠিকানায় ৬ ডিজিটের OTP পাঠানো হয়েছে। নিচের ঘরে কোড দিন।`);
+    } catch {
+      setErr("OTP পাঠাতে নেটওয়ার্ক সমস্যা হয়েছে।");
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
+  async function verifyOtpToken(code: string) {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = code.trim();
+    if (!cleanEmail || cleanToken.length < 6) return;
+
+    setVerifyingOtp(true);
+    setErr("");
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, token: cleanToken }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok && supabase) {
+        const { data: supaData, error: supaErr } = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanToken,
+          type: "email",
+        });
+        if (supaErr) {
+          setErr(data.error || supaErr.message || "OTP মেলেনি। আবার চেষ্টা করুন।");
+          return;
+        }
+        if (supaData.session?.access_token && supaData.session?.refresh_token) {
+          setOtpSessionTokens({
+            access_token: supaData.session.access_token,
+            refresh_token: supaData.session.refresh_token,
+          });
+        }
+      } else if (!res.ok) {
+        setErr(data.error || "OTP মেলেনি। আবার চেষ্টা করুন।");
+        return;
+      } else if (data.session?.access_token && data.session?.refresh_token) {
+        setOtpSessionTokens({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        });
+      }
+
+      setEmailVerified(true);
+      setVerifiedEmailValue(cleanEmail);
+      setOtpBoxOpen(false);
+      setMsg("✅ ইমেইল ভেরিফাই হয়েছে। এখন Create Account চাপুন।");
+    } catch {
+      setErr("OTP যাচাই করতে সমস্যা হয়েছে।");
+    } finally {
+      setVerifyingOtp(false);
+    }
+  }
+
+  async function handleOtpChange(val: string) {
+    const digitsOnly = val.replace(/\D/g, "").slice(0, 6);
+    setOtpCode(digitsOnly);
+    if (
+      digitsOnly.length === 6 &&
+      !verifyingOtp &&
+      lastAutoCheckedOtpRef.current !== digitsOnly
+    ) {
+      lastAutoCheckedOtpRef.current = digitsOnly;
+      await verifyOtpToken(digitsOnly);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -140,6 +276,9 @@ export function AuthModalOrPage({
           return;
         }
 
+        const isVerifiedForCurrentEmail =
+          emailVerified && verifiedEmailValue === cleanEmail;
+
         const res = await fetch("/api/auth/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -147,20 +286,65 @@ export function AuthModalOrPage({
             full_name: fullName.trim(),
             email: cleanEmail,
             phone: phone.trim(),
-            whatsapp_number: (whatsappNumber || phone).trim(),
+            whatsapp_number: whatsappNumber.trim(),
             password,
             confirm_password: confirmPassword,
+            email_verified: isVerifiedForCurrentEmail,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) {
-          setErr(data.error || "রেজিস্ট্রেশন ব্যর্থ হয়েছে।");
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 409) {
+          setErr(
+            data.error ||
+              "এই ইমেইল বা নম্বর দিয়ে আগেই অ্যাকাউন্ট তৈরি করা আছে। অনুগ্রহ করে Login করুন।"
+          );
           return;
         }
 
-        setOtpStep(true);
+        if (!res.ok) {
+          setErr(data.error || "প্রোফাইল তৈরি করা যায়নি।");
+          return;
+        }
+
+        const loginRes = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: cleanEmail, password }),
+        });
+        const loginData = await loginRes.json().catch(() => ({}));
+
+        if (
+          loginRes.ok &&
+          loginData.session?.access_token &&
+          loginData.session?.refresh_token
+        ) {
+          if (supabase) {
+            await supabase.auth.setSession({
+              access_token: loginData.session.access_token,
+              refresh_token: loginData.session.refresh_token,
+            });
+            if (loginData.session.user?.id) {
+              await hydrateAndFinish(loginData.session.user.id);
+            }
+          }
+          setMsg("✅ অ্যাকাউন্ট তৈরি ও ওপেন হয়েছে।");
+          return;
+        }
+
+        if (otpSessionTokens && supabase) {
+          await supabase.auth.setSession(otpSessionTokens);
+          const { data: u } = await supabase.auth.getUser();
+          if (u.user?.id) {
+            await hydrateAndFinish(u.user.id);
+          }
+          setMsg("✅ অ্যাকাউন্ট তৈরি ও ওপেন হয়েছে।");
+          return;
+        }
+
+        setOtpBoxOpen(true);
         setOtpSecondsLeft(300);
-        setMsg("📧 ইমেইলে ৬ ডিজিটের OTP পাঠানো হয়েছে (৫ মিনিট মেয়াদ)।");
+        setMsg("📧 অ্যাকাউন্ট তৈরি হয়েছে। ইমেইলের নিচে OTP দিয়ে ভেরিফাই করুন।");
         return;
       }
 
@@ -169,7 +353,7 @@ export function AuthModalOrPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErr(data.error || "লগইন ব্যর্থ হয়েছে।");
         return;
@@ -198,49 +382,6 @@ export function AuthModalOrPage({
     }
   }
 
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setErr("");
-    setMsg("");
-    setLoading(true);
-
-    try {
-      const res = await fetch("/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          token: otpCode.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErr(data.error || "OTP যাচাই করা যায়নি।");
-        return;
-      }
-
-      if (data.session?.access_token && data.session?.refresh_token) {
-        if (supabase) {
-          await supabase.auth.setSession({
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
-          });
-        }
-        if (data.session.user?.id) {
-          await hydrateAndFinish(data.session.user.id);
-        }
-      }
-
-      setOtpStep(false);
-      setOtpCode("");
-      setMsg("✅ ইমেইল ভেরিফাই হয়েছে। অ্যাকাউন্ট Active!");
-    } catch {
-      setErr("OTP যাচাই করতে সমস্যা হয়েছে।");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function handleForgotPassword() {
     setErr("");
     setMsg("");
@@ -256,7 +397,7 @@ export function AuthModalOrPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim().toLowerCase() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErr(data.error || "রিসেট লিংক পাঠানো যায়নি।");
         return;
@@ -318,6 +459,9 @@ export function AuthModalOrPage({
     background: "linear-gradient(180deg, #1B4161 0%, #0C1E2E 100%)",
     boxShadow: "0 14px 26px -12px rgba(15, 37, 55, 0.65), 0 4px 0 #07131D",
   };
+
+  const isVerifiedForCurrent =
+    emailVerified && verifiedEmailValue === email.trim().toLowerCase();
 
   return (
     <div
@@ -386,18 +530,12 @@ export function AuthModalOrPage({
               color: "#0F2537",
             }}
           >
-            {otpStep
-              ? "Verify Email OTP"
-              : mode === "register"
-                ? "Create Account"
-                : "Member Login"}
+            {mode === "register" ? "Create Account" : "Member Login"}
           </h2>
           <p style={{ margin: 0, fontSize: 12.5, color: "#586D77" }}>
-            {otpStep
-              ? "৬ ডিজিটের কোড দিয়ে অ্যাকাউন্ট সক্রিয় করুন"
-              : mode === "register"
-                ? "নতুন কাস্টমার প্রোফাইল, অর্ডার ট্র্যাকিং ও রিওয়ার্ডস"
-                : "আপনার অ্যাকাউন্টে সাইন ইন করুন"}
+            {mode === "register"
+              ? "নতুন কাস্টমার প্রোফাইল, অর্ডার ট্র্যাকিং ও রিওয়ার্ডস"
+              : "আপনার অ্যাকাউন্টে সাইন ইন করুন"}
           </p>
         </div>
 
@@ -435,289 +573,337 @@ export function AuthModalOrPage({
           </div>
         ) : null}
 
-        {otpStep ? (
-          <form onSubmit={handleVerifyOtp} style={{ display: "grid", gap: 12 }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 6,
+            padding: 5,
+            borderRadius: 18,
+            background: "#EAE0CA",
+            boxShadow: "inset 0 2px 5px rgba(15, 37, 55, 0.14)",
+            marginBottom: 16,
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setMode("login");
+              setErr("");
+              setMsg("");
+            }}
+            style={{
+              padding: "9.5px 12px",
+              borderRadius: 13,
+              border: 0,
+              cursor: "pointer",
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: mode === "login" ? "#FBE8A6" : "#0F2537",
+              background:
+                mode === "login"
+                  ? "linear-gradient(180deg, #1B4161 0%, #0F2537 100%)"
+                  : "transparent",
+            }}
+          >
+            Login
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("register");
+              setErr("");
+              setMsg("");
+            }}
+            style={{
+              padding: "9.5px 12px",
+              borderRadius: 13,
+              border: 0,
+              cursor: "pointer",
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: mode === "register" ? "#FBE8A6" : "#0F2537",
+              background:
+                mode === "register"
+                  ? "linear-gradient(180deg, #1B4161 0%, #0F2537 100%)"
+                  : "transparent",
+            }}
+          >
+            Create Account
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} style={{ display: "grid", gap: 11 }}>
+          {mode === "register" ? (
+            <div style={fieldRowStyle}>
+              <IconBadge>
+                <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                  <path d="M20 21a8 8 0 0 0-16 0" />
+                  <circle cx="12" cy="8" r="4" />
+                </svg>
+              </IconBadge>
+              <input
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Customer Full Name"
+                style={inputStyle}
+              />
+            </div>
+          ) : null}
+
+          <div style={fieldRowStyle}>
+            <IconBadge>
+              <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                <path d="m3 7 9 6 9-6" />
+              </svg>
+            </IconBadge>
+            <input
+              required
+              type="email"
+              value={email}
+              onChange={(e) => handleEmailChange(e.target.value)}
+              placeholder="Email Address"
+              style={inputStyle}
+            />
+            {mode === "register" ? (
+              isVerifiedForCurrent ? (
+                <span
+                  style={{
+                    padding: "4px 9px",
+                    borderRadius: 999,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    background: "#DCFCE7",
+                    color: "#15803D",
+                    border: "1px solid #86EFAC",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  ✓ Verified Email
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={sendingOtp}
+                  onClick={() => void handleSendEmailOtp()}
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: 10,
+                    border: "1px solid #D4AF37",
+                    background: "#0F2537",
+                    color: "#FBE8A6",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {sendingOtp ? "Sending..." : "Verify"}
+                </button>
+              )
+            ) : null}
+          </div>
+
+          {mode === "register" && otpBoxOpen && !isVerifiedForCurrent ? (
             <div
               style={{
-                padding: "10px 12px",
-                borderRadius: 14,
-                background: "#FFFFFF",
-                border: "1px solid #E5D6B7",
-                fontSize: 12,
+                display: "flex",
+                alignItems: "center",
+                gap: 9,
+                padding: "9px 12px",
+                borderRadius: 15,
+                background: "#FFFDF6",
+                border: "1px dashed #C9A23A",
               }}
             >
-              <strong>{email}</strong> — মেয়াদ:{" "}
-              <strong style={{ color: "#9A7521" }}>
-                {Math.floor(otpSecondsLeft / 60)}:
-                {String(otpSecondsLeft % 60).padStart(2, "0")}
-              </strong>
+              <input
+                inputMode="numeric"
+                value={otpCode}
+                onChange={(e) => void handleOtpChange(e.target.value)}
+                placeholder="6-digit Email OTP"
+                style={{ ...inputStyle, letterSpacing: "0.22em", fontWeight: 700 }}
+              />
+              {otpSecondsLeft > 0 ? (
+                <span style={{ fontSize: 11, fontWeight: 700, color: "#9A7521" }}>
+                  {Math.floor(otpSecondsLeft / 60)}:
+                  {String(otpSecondsLeft % 60).padStart(2, "0")}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                disabled={verifyingOtp || otpCode.length < 6}
+                onClick={() => void verifyOtpToken(otpCode)}
+                style={{
+                  padding: "6px 11px",
+                  borderRadius: 10,
+                  border: 0,
+                  background: "#15803D",
+                  color: "#FFFFFF",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {verifyingOtp ? "..." : "Verify"}
+              </button>
             </div>
+          ) : null}
 
+          {mode === "register" ? (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                gap: 11,
+              }}
+            >
+              <div style={fieldRowStyle}>
+                <IconBadge>
+                  <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" />
+                  </svg>
+                </IconBadge>
+                <input
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Mobile (01XXXXXXXXX)"
+                  style={inputStyle}
+                />
+              </div>
+
+              <div style={fieldRowStyle}>
+                <IconBadge accent="#15803D">
+                  <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                  </svg>
+                </IconBadge>
+                <input
+                  value={whatsappNumber}
+                  onChange={(e) => setWhatsappNumber(e.target.value)}
+                  placeholder="WhatsApp (Optional)"
+                  style={inputStyle}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div style={fieldRowStyle}>
+            <IconBadge>
+              <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
+                <rect x="4" y="11" width="16" height="10" rx="2.5" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+            </IconBadge>
+            <input
+              required
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password (min 8 chars)"
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              style={{
+                border: 0,
+                background: "transparent",
+                fontSize: 11,
+                fontWeight: 700,
+                color: "#0F2537",
+                cursor: "pointer",
+                padding: "2px 6px",
+              }}
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
+
+          {mode === "register" ? (
             <div style={fieldRowStyle}>
-              <IconBadge accent="#0F766E">
+              <IconBadge>
                 <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
               </IconBadge>
               <input
                 required
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value)}
-                placeholder="Enter 6-digit OTP"
-                style={{ ...inputStyle, letterSpacing: "0.2em", fontWeight: 700 }}
+                type={showPassword ? "text" : "password"}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm Password"
+                style={inputStyle}
               />
             </div>
+          ) : null}
 
-            <button type="submit" disabled={loading} style={primaryBtnStyle}>
-              {loading ? "Verifying..." : "Verify OTP"}
-            </button>
-          </form>
-        ) : (
-          <>
+          {mode === "login" ? (
             <div
               style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 6,
-                padding: 5,
-                borderRadius: 18,
-                background: "#EAE0CA",
-                boxShadow: "inset 0 2px 5px rgba(15, 37, 55, 0.14)",
-                marginBottom: 16,
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setMode("login")}
-                style={{
-                  padding: "9.5px 12px",
-                  borderRadius: 13,
-                  border: 0,
-                  cursor: "pointer",
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  color: mode === "login" ? "#FBE8A6" : "#0F2537",
-                  background:
-                    mode === "login"
-                      ? "linear-gradient(180deg, #1B4161 0%, #0F2537 100%)"
-                      : "transparent",
-                }}
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("register")}
-                style={{
-                  padding: "9.5px 12px",
-                  borderRadius: 13,
-                  border: 0,
-                  cursor: "pointer",
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  color: mode === "register" ? "#FBE8A6" : "#0F2537",
-                  background:
-                    mode === "register"
-                      ? "linear-gradient(180deg, #1B4161 0%, #0F2537 100%)"
-                      : "transparent",
-                }}
-              >
-                Create Account
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} style={{ display: "grid", gap: 11 }}>
-              {mode === "register" ? (
-                <div style={fieldRowStyle}>
-                  <IconBadge>
-                    <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
-                      <path d="M20 21a8 8 0 0 0-16 0" />
-                      <circle cx="12" cy="8" r="4" />
-                    </svg>
-                  </IconBadge>
-                  <input
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Customer Full Name"
-                    style={inputStyle}
-                  />
-                </div>
-              ) : null}
-
-              <div style={fieldRowStyle}>
-                <IconBadge>
-                  <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
-                    <rect x="3" y="5" width="18" height="14" rx="2.5" />
-                    <path d="m3 7 9 6 9-6" />
-                  </svg>
-                </IconBadge>
-                <input
-                  required
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email Address"
-                  style={inputStyle}
-                />
-              </div>
-
-              {mode === "register" ? (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-                    gap: 11,
-                  }}
-                >
-                  <div style={fieldRowStyle}>
-                    <IconBadge>
-                      <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
-                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" />
-                      </svg>
-                    </IconBadge>
-                    <input
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="Mobile (01XXXXXXXXX)"
-                      style={inputStyle}
-                    />
-                  </div>
-
-                  <div style={fieldRowStyle}>
-                    <IconBadge accent="#15803D">
-                      <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
-                        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                      </svg>
-                    </IconBadge>
-                    <input
-                      required
-                      value={whatsappNumber}
-                      onChange={(e) => setWhatsappNumber(e.target.value)}
-                      placeholder="WhatsApp Number"
-                      style={inputStyle}
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              <div style={fieldRowStyle}>
-                <IconBadge>
-                  <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
-                    <rect x="4" y="11" width="16" height="10" rx="2.5" />
-                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                  </svg>
-                </IconBadge>
-                <input
-                  required
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password (min 8 chars)"
-                  style={inputStyle}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  style={{
-                    border: 0,
-                    background: "transparent",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: "#0F2537",
-                    cursor: "pointer",
-                    padding: "2px 6px",
-                  }}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-
-              {mode === "register" ? (
-                <div style={fieldRowStyle}>
-                  <IconBadge>
-                    <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} style={svgStyle}>
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    </svg>
-                  </IconBadge>
-                  <input
-                    required
-                    type={showPassword ? "text" : "password"}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Confirm Password"
-                    style={inputStyle}
-                  />
-                </div>
-              ) : null}
-
-              {mode === "login" ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    fontSize: 12,
-                    padding: "2px 2px",
-                  }}
-                >
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={rememberSession}
-                      onChange={(e) => setRememberSession(e.target.checked)}
-                    />
-                    Remember Session
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => void handleForgotPassword()}
-                    style={{
-                      border: 0,
-                      background: "transparent",
-                      fontWeight: 700,
-                      color: "#0F2537",
-                      textDecoration: "underline",
-                      textDecorationColor: "#D4AF37",
-                      cursor: "pointer",
-                      padding: 0,
-                    }}
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-              ) : null}
-
-              <button type="submit" disabled={loading} style={{ ...primaryBtnStyle, marginTop: 4 }}>
-                {loading
-                  ? "Please wait..."
-                  : mode === "login"
-                    ? "Login to Account"
-                    : "Send Email OTP"}
-              </button>
-            </form>
-
-            <div
-              style={{
-                marginTop: 16,
-                paddingTop: 12,
-                borderTop: "1px solid #E6D7B7",
-                textAlign: "center",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
                 fontSize: 12,
+                padding: "2px 2px",
               }}
             >
-              <a
-                href={supportWhatsAppHref}
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: "#15803D", fontWeight: 700, textDecoration: "underline" }}
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={rememberSession}
+                  onChange={(e) => setRememberSession(e.target.checked)}
+                />
+                Remember Session
+              </label>
+              <button
+                type="button"
+                onClick={() => void handleForgotPassword()}
+                style={{
+                  border: 0,
+                  background: "transparent",
+                  fontWeight: 700,
+                  color: "#0F2537",
+                  textDecoration: "underline",
+                  textDecorationColor: "#D4AF37",
+                  cursor: "pointer",
+                  padding: 0,
+                }}
               >
-                Need help? Chat on WhatsApp
-              </a>
+                Forgot Password?
+              </button>
             </div>
-          </>
-        )}
+          ) : null}
+
+          <button type="submit" disabled={loading} style={{ ...primaryBtnStyle, marginTop: 4 }}>
+            {loading
+              ? "Please wait..."
+              : mode === "login"
+                ? "Login to Account"
+                : "Create Account"}
+          </button>
+        </form>
+
+        <div
+          style={{
+            marginTop: 16,
+            paddingTop: 12,
+            borderTop: "1px solid #E6D7B7",
+            textAlign: "center",
+            fontSize: 12,
+          }}
+        >
+          <a
+            href={supportWhatsAppHref}
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: "#15803D", fontWeight: 700, textDecoration: "underline" }}
+          >
+            Need help? Chat on WhatsApp
+          </a>
+        </div>
       </div>
     </div>
   );
