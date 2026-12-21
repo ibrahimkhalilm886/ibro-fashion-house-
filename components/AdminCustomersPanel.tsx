@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { buildWhatsAppLink } from "@/lib/auth-guards";
+import { buildWhatsAppLink } from "@/lib/phone";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -140,7 +140,6 @@ export function AdminCustomersPanel() {
 
   return (
     <div className="space-y-5">
-      {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border bg-white p-4 shadow-sm dark:bg-neutral-900">
           <p className="text-xs text-neutral-500">Total Customers</p>
@@ -160,7 +159,6 @@ export function AdminCustomersPanel() {
         </div>
       </div>
 
-      {/* Tabs & Search */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-3 shadow-sm dark:bg-neutral-900">
         <div className="flex items-center gap-1.5">
           {(["customers", "orders", "logs"] as const).map((t) => (
@@ -361,7 +359,6 @@ export function AdminCustomersPanel() {
         </div>
       )}
 
-      {/* Edit Profile Modal */}
       {editing ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl dark:bg-neutral-900">
