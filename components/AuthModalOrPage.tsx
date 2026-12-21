@@ -188,7 +188,9 @@ export function AuthModalOrPage({
       setOtpCode("");
       lastAutoCheckedOtpRef.current = "";
       setOtpSecondsLeft(300);
-      setMsg(`📧 ${cleanEmail} ঠিকানায় ৬ ডিজিটের OTP পাঠানো হয়েছে। নিচের ঘরে কোড দিন।`);
+      setMsg(
+        `📧 ${cleanEmail} ঠিকানায় OTP পাঠানো হয়েছে। নিচের ঘরে পুরো কোডটি দিন।`
+      );
     } catch {
       setErr("OTP পাঠাতে নেটওয়ার্ক সমস্যা হয়েছে।");
     } finally {
@@ -198,8 +200,11 @@ export function AuthModalOrPage({
 
   async function verifyOtpToken(code: string) {
     const cleanEmail = email.trim().toLowerCase();
-    const cleanToken = code.trim();
-    if (!cleanEmail || cleanToken.length < 6) return;
+    const cleanToken = code.replace(/\D/g, "").trim();
+    if (!cleanEmail || !/^\d{6,8}$/.test(cleanToken)) {
+      setErr("ইমেইলে আসা ৬ থেকে ৮ ডিজিটের কোডটি দিন।");
+      return;
+    }
 
     setVerifyingOtp(true);
     setErr("");
@@ -212,11 +217,22 @@ export function AuthModalOrPage({
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok && supabase) {
-        const { data: supaData, error: supaErr } = await supabase.auth.verifyOtp({
+        let { data: supaData, error: supaErr } = await supabase.auth.verifyOtp({
           email: cleanEmail,
           token: cleanToken,
           type: "email",
         });
+
+        if (supaErr) {
+          const retry = await supabase.auth.verifyOtp({
+            email: cleanEmail,
+            token: cleanToken,
+            type: "signup",
+          });
+          supaData = retry.data;
+          supaErr = retry.error;
+        }
+
         if (supaErr) {
           setErr(data.error || supaErr.message || "OTP মেলেনি। আবার চেষ্টা করুন।");
           return;
@@ -249,10 +265,10 @@ export function AuthModalOrPage({
   }
 
   async function handleOtpChange(val: string) {
-    const digitsOnly = val.replace(/\D/g, "").slice(0, 6);
+    const digitsOnly = val.replace(/\D/g, "").slice(0, 8);
     setOtpCode(digitsOnly);
     if (
-      digitsOnly.length === 6 &&
+      digitsOnly.length >= 7 &&
       !verifyingOtp &&
       lastAutoCheckedOtpRef.current !== digitsOnly
     ) {
@@ -722,7 +738,7 @@ export function AuthModalOrPage({
                 inputMode="numeric"
                 value={otpCode}
                 onChange={(e) => void handleOtpChange(e.target.value)}
-                placeholder="6-digit Email OTP"
+                placeholder="6-8 digit Email OTP"
                 style={{ ...inputStyle, letterSpacing: "0.22em", fontWeight: 700 }}
               />
               {otpSecondsLeft > 0 ? (
@@ -733,7 +749,7 @@ export function AuthModalOrPage({
               ) : null}
               <button
                 type="button"
-                disabled={verifyingOtp || otpCode.length < 6}
+                disabled={verifyingOtp || otpCode.replace(/\D/g, "").length < 6}
                 onClick={() => void verifyOtpToken(otpCode)}
                 style={{
                   padding: "6px 11px",
