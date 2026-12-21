@@ -3,7 +3,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase";
-import { buildWhatsAppLink } from "@/lib/auth-guards";
+import { buildWhatsAppLink } from "@/lib/phone";
+import {
+  buildCustomerId,
+  classifyOrderStatus,
+  getStageIndex,
+  TRACKING_STAGES,
+  withCacheBust,
+} from "@/lib/utils";
 
 interface CustomerProfile {
   id: string;
@@ -74,14 +81,6 @@ const NAVY = "#0F2537";
 const GOLD = "#D4AF37";
 const CREAM = "#FAF7F2";
 
-const TRACKING_STAGES = [
-  "Order Placed",
-  "Processing",
-  "In Courier",
-  "Out for Delivery",
-  "Delivered",
-] as const;
-
 const SIDEBAR_ITEMS: { key: SidebarTab; label: string; icon: string }[] = [
   { key: "account", label: "My Account", icon: "👤" },
   { key: "orders", label: "My Orders", icon: "📦" },
@@ -93,60 +92,6 @@ const SIDEBAR_ITEMS: { key: SidebarTab; label: string; icon: string }[] = [
   { key: "returns", label: "Returns & Refunds", icon: "↩️" },
   { key: "support", label: "Support", icon: "🎧" },
 ];
-
-function buildCustomerId(profile: CustomerProfile): string {
-  if (profile.customer_code && profile.customer_code.trim()) {
-    return profile.customer_code.trim();
-  }
-  const seed = String(profile.id || profile.email || profile.phone || "0");
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) % 100000;
-  }
-  return `IBRO-${String(hash).padStart(5, "0")}`;
-}
-
-function classifyOrderStatus(status: string):
-  | "delivered"
-  | "cancelled"
-  | "returned"
-  | "courier"
-  | "processing"
-  | "placed" {
-  const s = String(status || "").toLowerCase();
-  if (s.includes("return")) return "returned";
-  if (s.includes("cancel")) return "cancelled";
-  if (s.includes("deliver")) return "delivered";
-  if (s.includes("out for delivery")) return "courier";
-  if (
-    s.includes("courier") ||
-    s.includes("ship") ||
-    s.includes("transit") ||
-    s.includes("hub")
-  ) {
-    return "courier";
-  }
-  if (s.includes("process") || s.includes("confirm") || s.includes("pack")) {
-    return "processing";
-  }
-  return "placed";
-}
-
-function getStageIndex(status: string): number {
-  const kind = classifyOrderStatus(status);
-  if (kind === "delivered") return 4;
-  if (String(status || "").toLowerCase().includes("out for delivery")) return 3;
-  if (kind === "courier") return 2;
-  if (kind === "processing") return 1;
-  return 0;
-}
-
-function withCacheBust(url: string, key?: string | number): string {
-  if (!url) return url;
-  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
-  const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}v=${encodeURIComponent(String(key ?? Date.now()))}`;
-}
 
 export default function AccountPage() {
   const [activeTab, setActiveTab] = useState<SidebarTab>("account");
@@ -176,7 +121,6 @@ export default function AccountPage() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Auth & Profile form states
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -186,7 +130,6 @@ export default function AccountPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
-  // Return request form state
   const [returnOrderId, setReturnOrderId] = useState("");
   const [returnReason, setReturnReason] = useState("");
 
@@ -247,42 +190,46 @@ export default function AccountPage() {
   };
 
   const hydrateFromSupabaseSession = async () => {
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-    const { data } = await supabase.auth.getUser();
-    const authUser = data.user;
-    if (!authUser) return;
+    try {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { data } = await supabase.auth.getUser();
+      const authUser = data.user;
+      if (!authUser) return;
 
-    const { data: prof } = await supabase
-      .from("customer_profiles")
-      .select("*")
-      .eq("id", authUser.id)
-      .maybeSingle();
+      const { data: prof } = await supabase
+        .from("customer_profiles")
+        .select("*")
+        .eq("id", authUser.id)
+        .maybeSingle();
 
-    const merged: CustomerProfile = {
-      id: authUser.id,
-      full_name: prof?.full_name || authUser.user_metadata?.full_name || "Customer",
-      email: prof?.email || authUser.email || "",
-      phone: prof?.phone || authUser.user_metadata?.phone || "",
-      whatsapp_number:
-        prof?.whatsapp_number || authUser.user_metadata?.whatsapp_number || "",
-      address: prof?.address || "",
-      avatar_url: prof?.avatar_url || "",
-      email_verified: Boolean(prof?.email_verified),
-      whatsapp_verified: Boolean(prof?.whatsapp_verified),
-      account_status: prof?.account_status || "pending",
-      created_at: prof?.created_at || authUser.created_at,
-    };
-    merged.customer_code = buildCustomerId(merged);
+      const merged: CustomerProfile = {
+        id: authUser.id,
+        full_name: prof?.full_name || authUser.user_metadata?.full_name || "Customer",
+        email: prof?.email || authUser.email || "",
+        phone: prof?.phone || authUser.user_metadata?.phone || "",
+        whatsapp_number:
+          prof?.whatsapp_number || authUser.user_metadata?.whatsapp_number || "",
+        address: prof?.address || "",
+        avatar_url: prof?.avatar_url || "",
+        email_verified: Boolean(prof?.email_verified),
+        whatsapp_verified: Boolean(prof?.whatsapp_verified),
+        account_status: prof?.account_status || "pending",
+        created_at: prof?.created_at || authUser.created_at,
+      };
+      merged.customer_code = buildCustomerId(merged);
 
-    setUser(merged);
-    setFullName(merged.full_name);
-    setEmail(merged.email);
-    setPhone(merged.phone);
-    setWhatsappNumber(merged.whatsapp_number || "");
-    setAddress(merged.address || "");
-    setAvatarUrl(merged.avatar_url || "");
-    loadOrders(authUser.id);
+      setUser(merged);
+      setFullName(merged.full_name);
+      setEmail(merged.email);
+      setPhone(merged.phone);
+      setWhatsappNumber(merged.whatsapp_number || "");
+      setAddress(merged.address || "");
+      setAvatarUrl(merged.avatar_url || "");
+      void loadOrders(authUser.id);
+    } catch {
+      // ignore
+    }
   };
 
   useEffect(() => {
