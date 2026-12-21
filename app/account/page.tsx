@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase";
+import { buildWhatsAppLink } from "@/lib/auth-guards";
 
 interface CustomerProfile {
   id: string;
@@ -10,9 +11,12 @@ interface CustomerProfile {
   full_name: string;
   email: string;
   phone: string;
+  whatsapp_number?: string;
   address?: string;
   avatar_url?: string;
-  password_text?: string;
+  email_verified?: boolean;
+  whatsapp_verified?: boolean;
+  account_status?: "pending" | "active" | "suspended";
   created_at?: string;
 }
 
@@ -114,7 +118,12 @@ function classifyOrderStatus(status: string):
   if (s.includes("cancel")) return "cancelled";
   if (s.includes("deliver")) return "delivered";
   if (s.includes("out for delivery")) return "courier";
-  if (s.includes("courier") || s.includes("ship") || s.includes("transit") || s.includes("hub")) {
+  if (
+    s.includes("courier") ||
+    s.includes("ship") ||
+    s.includes("transit") ||
+    s.includes("hub")
+  ) {
     return "courier";
   }
   if (s.includes("process") || s.includes("confirm") || s.includes("pack")) {
@@ -143,6 +152,11 @@ export default function AccountPage() {
   const [activeTab, setActiveTab] = useState<SidebarTab>("account");
   const [user, setUser] = useState<CustomerProfile | null>(null);
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
+  const [rememberSession, setRememberSession] = useState(true);
+
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [loyaltyRule, setLoyaltyRule] = useState<LoyaltyRule>({
@@ -162,14 +176,15 @@ export default function AccountPage() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Profile form states
+  // Auth & Profile form states
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [whatsappNumber, setWhatsappNumber] = useState("");
   const [address, setAddress] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [password, setPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   // Return request form state
   const [returnOrderId, setReturnOrderId] = useState("");
@@ -187,7 +202,12 @@ export default function AccountPage() {
     }
   }, []);
 
-  // Load Admin-controlled Loyalty Rules from /api/settings
+  useEffect(() => {
+    if (otpSecondsLeft <= 0) return;
+    const t = setInterval(() => setOtpSecondsLeft((s) => s - 1), 1000);
+    return () => clearInterval(t);
+  }, [otpSecondsLeft]);
+
   useEffect(() => {
     fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -205,26 +225,20 @@ export default function AccountPage() {
       .catch(() => null);
   }, []);
 
-  const loadOrders = async (profile: CustomerProfile) => {
+  const loadOrders = async (authUserId: string) => {
     setLoadingOrders(true);
     try {
-      const res = await fetch(`/api/orders?t=${Date.now()}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (!Array.isArray(data.orders)) return;
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { data, error } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("customer_id", authUserId)
+        .order("created_at", { ascending: false });
 
-      const userEmail = (profile.email || "").toLowerCase();
-      const myOrders = (data.orders as OrderRow[]).filter((o) => {
-        const orderEmail = String(o.customer_email || "").toLowerCase();
-        return (
-          (profile.phone && o.phone === profile.phone) ||
-          (userEmail && orderEmail === userEmail) ||
-          (profile.id && o.customer_id === profile.id)
-        );
-      });
-      setOrders(myOrders);
+      if (!error && Array.isArray(data)) {
+        setOrders(data as OrderRow[]);
+      }
     } catch {
       // ignore
     } finally {
@@ -232,41 +246,69 @@ export default function AccountPage() {
     }
   };
 
+  const hydrateFromSupabaseSession = async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const { data } = await supabase.auth.getUser();
+    const authUser = data.user;
+    if (!authUser) return;
+
+    const { data: prof } = await supabase
+      .from("customer_profiles")
+      .select("*")
+      .eq("id", authUser.id)
+      .maybeSingle();
+
+    const merged: CustomerProfile = {
+      id: authUser.id,
+      full_name: prof?.full_name || authUser.user_metadata?.full_name || "Customer",
+      email: prof?.email || authUser.email || "",
+      phone: prof?.phone || authUser.user_metadata?.phone || "",
+      whatsapp_number:
+        prof?.whatsapp_number || authUser.user_metadata?.whatsapp_number || "",
+      address: prof?.address || "",
+      avatar_url: prof?.avatar_url || "",
+      email_verified: Boolean(prof?.email_verified),
+      whatsapp_verified: Boolean(prof?.whatsapp_verified),
+      account_status: prof?.account_status || "pending",
+      created_at: prof?.created_at || authUser.created_at,
+    };
+    merged.customer_code = buildCustomerId(merged);
+
+    setUser(merged);
+    setFullName(merged.full_name);
+    setEmail(merged.email);
+    setPhone(merged.phone);
+    setWhatsappNumber(merged.whatsapp_number || "");
+    setAddress(merged.address || "");
+    setAvatarUrl(merged.avatar_url || "");
+    loadOrders(authUser.id);
+  };
+
   useEffect(() => {
     try {
       const wl = localStorage.getItem("ibro_wishlist");
       if (wl) setWishlistIds(JSON.parse(wl));
-
-      const saved = localStorage.getItem("ibro_active_customer");
-      if (!saved) return;
-      const parsed = JSON.parse(saved) as CustomerProfile;
-      const withCode = { ...parsed, customer_code: buildCustomerId(parsed) };
-      setUser(withCode);
-      setFullName(withCode.full_name || "");
-      setPhone(withCode.phone || "");
-      setAddress(withCode.address || "");
-      setAvatarUrl(withCode.avatar_url || "");
-      loadOrders(withCode);
     } catch {
       // ignore
     }
+    void hydrateFromSupabaseSession();
   }, []);
 
-  // Poll Business Hub / orders DB every 20s for live delivery updates
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
     const timer = setInterval(() => {
-      loadOrders(user);
+      void loadOrders(user.id);
     }, 20000);
     return () => clearInterval(timer);
-  }, [user]);
+  }, [user?.id]);
 
   const handleRefreshFromHub = async () => {
-    if (!user) return;
+    if (!user?.id) return;
     setRefreshingHub(true);
     setErr("");
     try {
-      await loadOrders(user);
+      await loadOrders(user.id);
       setMsg("🔄 IBRO Business Hub থেকে সর্বশেষ ডেলিভারি ও স্ট্যাটাস আপডেট হয়েছে।");
     } finally {
       setRefreshingHub(false);
@@ -285,22 +327,17 @@ export default function AccountPage() {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
       const data = await res.json();
 
-      let finalUrl = "";
-      if (res.ok && data.url) {
-        finalUrl = withCacheBust(data.url, stamp);
-      } else {
-        finalUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ""));
-          reader.readAsDataURL(file);
-        });
-      }
+      const finalUrl =
+        res.ok && data.url
+          ? withCacheBust(data.url, stamp)
+          : await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ""));
+              reader.readAsDataURL(file);
+            });
 
       setMediaKey(stamp);
       setAvatarUrl(finalUrl);
@@ -316,69 +353,104 @@ export default function AccountPage() {
     e.preventDefault();
     setErr("");
     setMsg("");
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setErr("ডাটাবেজ সংযোগ পাওয়া যায়নি।");
+
+    if (mode === "register") {
+      if (password !== confirmPassword) {
+        setErr("Password ও Confirm Password মিলছে না।");
+        return;
+      }
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          whatsapp_number: (whatsappNumber || phone).trim(),
+          password,
+          confirm_password: confirmPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErr(data.error || "রেজিস্ট্রেশন ব্যর্থ হয়েছে।");
+        return;
+      }
+      setOtpStep(true);
+      setOtpSecondsLeft(300);
+      setMsg("📧 ইমেইলে ৬ ডিজিটের OTP পাঠানো হয়েছে (৫ মিনিট মেয়াদ)।");
       return;
     }
 
-    if (mode === "register") {
-      if (!fullName.trim() || !email.trim() || !phone.trim() || !password.trim()) {
-        setErr("সবগুলো তথ্য পূরণ করুন।");
-        return;
-      }
-      const generatedId =
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `cust-${Date.now()}`;
-      const newProfile: CustomerProfile = {
-        id: generatedId,
-        full_name: fullName.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phone.trim(),
-        address: address.trim(),
-        avatar_url: avatarUrl.trim(),
-        password_text: password,
-        created_at: new Date().toISOString(),
-      };
-      newProfile.customer_code = buildCustomerId(newProfile);
-
-      const { error } = await supabase
-        .from("customer_profiles")
-        .upsert(newProfile, { onConflict: "email" });
-
-      if (error) {
-        setErr(error.message);
-        return;
-      }
-      localStorage.setItem("ibro_active_customer", JSON.stringify(newProfile));
-      setUser(newProfile);
-      setMsg("✅ অ্যাকাউন্ট তৈরি হয়েছে।");
-      loadOrders(newProfile);
-    } else {
-      const idVal = email.trim().toLowerCase();
-      const { data, error } = await supabase
-        .from("customer_profiles")
-        .select("*")
-        .or(`email.eq.${idVal},phone.eq.${email.trim()}`)
-        .eq("password_text", password)
-        .maybeSingle();
-
-      if (error || !data) {
-        setErr("ইমেইল/ফোন নম্বর অথবা পাসওয়ার্ড সঠিক নয়।");
-        return;
-      }
-      const profile = data as CustomerProfile;
-      profile.customer_code = buildCustomerId(profile);
-      localStorage.setItem("ibro_active_customer", JSON.stringify(profile));
-      setUser(profile);
-      setFullName(profile.full_name || "");
-      setPhone(profile.phone || "");
-      setAddress(profile.address || "");
-      setAvatarUrl(profile.avatar_url || "");
-      setMsg("✅ লগইন সম্পন্ন হয়েছে।");
-      loadOrders(profile);
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErr(data.error || "লগইন ব্যর্থ হয়েছে।");
+      return;
     }
+
+    const supabase = getSupabaseClient();
+    if (supabase && data.session?.access_token && data.session?.refresh_token) {
+      await supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
+      if (!rememberSession && typeof window !== "undefined") {
+        window.sessionStorage.setItem("ibro_ephemeral_session", "1");
+      }
+    }
+    await hydrateFromSupabaseSession();
+    setMsg("✅ লগইন সম্পন্ন হয়েছে।");
+  };
+
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    const res = await fetch("/api/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email.trim().toLowerCase(), token: otpCode.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErr(data.error || "OTP যাচাই করা যায়নি।");
+      return;
+    }
+
+    const supabase = getSupabaseClient();
+    if (supabase && data.session?.access_token && data.session?.refresh_token) {
+      await supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
+    }
+    setOtpStep(false);
+    setOtpCode("");
+    await hydrateFromSupabaseSession();
+    setMsg("✅ ইমেইল ভেরিফাই হয়েছে। অ্যাকাউন্ট Active!");
+  };
+
+  const handleForgotPassword = async () => {
+    setErr("");
+    if (!email.trim()) {
+      setErr("আগে Email Address লিখুন।");
+      return;
+    }
+    const res = await fetch("/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErr(data.error || "রিসেট লিংক পাঠানো যায়নি।");
+      return;
+    }
+    setMsg("📩 পাসওয়ার্ড রিসেট লিংক ইমেইলে পাঠানো হয়েছে।");
   };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
@@ -389,41 +461,27 @@ export default function AccountPage() {
     setErr("");
 
     try {
-      const customerCode = buildCustomerId(user);
-      const updated: CustomerProfile = {
-        ...user,
-        customer_code: customerCode,
-        full_name: fullName.trim() || user.full_name,
-        phone: phone.trim() || user.phone,
-        address: address.trim(),
-        avatar_url: avatarUrl.trim(),
-        password_text: newPassword.trim()
-          ? newPassword.trim()
-          : user.password_text,
-      };
-
       const supabase = getSupabaseClient();
-      if (supabase) {
-        const patch: Record<string, string> = {
-          full_name: updated.full_name,
-          phone: updated.phone,
-          address: updated.address || "",
-          avatar_url: updated.avatar_url || "",
-        };
-        if (newPassword.trim()) patch.password_text = newPassword.trim();
-        const { error } = await supabase
-          .from("customer_profiles")
-          .update(patch)
-          .eq("id", user.id);
-        if (error) {
-          setErr(error.message);
-          return;
-        }
-      }
+      if (!supabase) return;
 
-      localStorage.setItem("ibro_active_customer", JSON.stringify(updated));
-      setUser(updated);
-      setNewPassword("");
+      const { data, error } = await supabase
+        .from("customer_profiles")
+        .update({
+          full_name: fullName.trim() || user.full_name,
+          phone: phone.trim() || user.phone,
+          whatsapp_number: (whatsappNumber || phone).trim(),
+          address: address.trim(),
+          avatar_url: avatarUrl.trim(),
+        })
+        .eq("id", user.id)
+        .select()
+        .single();
+
+      if (error) {
+        setErr(error.message);
+        return;
+      }
+      setUser({ ...(data as CustomerProfile), customer_code: buildCustomerId(data) });
       setMsg("✅ প্রোফাইল তথ্য আপডেট হয়েছে।");
     } finally {
       setSaving(false);
@@ -437,14 +495,16 @@ export default function AccountPage() {
       return;
     }
     setErr("");
-    setMsg(
-      `✅ Order ${returnOrderId}-এর Return/Refund রিকোয়েস্ট গ্রহণ করা হয়েছে।`
-    );
+    setMsg(`✅ Order ${returnOrderId}-এর Return/Refund রিকোয়েস্ট গ্রহণ করা হয়েছে।`);
     setReturnReason("");
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("ibro_active_customer");
+  const handleLogout = async () => {
+    const supabase = getSupabaseClient();
+    if (supabase) await supabase.auth.signOut();
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem("ibro_ephemeral_session");
+    }
     setUser(null);
     setOrders([]);
     setSelectedOrderDetail(null);
@@ -452,7 +512,6 @@ export default function AccountPage() {
     setErr("");
   };
 
-  // Separate counts: Delivered, Cancelled, Returned (never mixed)
   const stats = useMemo(() => {
     let delivered = 0;
     let cancelled = 0;
@@ -466,9 +525,7 @@ export default function AccountPage() {
       else if (kind === "cancelled") cancelled += 1;
       else if (kind === "returned") returned += 1;
 
-      if (kind !== "cancelled") {
-        totalSpent += Number(o.total || 0);
-      }
+      if (kind !== "cancelled") totalSpent += Number(o.total || 0);
     }
 
     const loyaltyPoints = Math.floor(totalSpent / 100) * loyaltyRule.pointsPer100Tk;
@@ -522,11 +579,7 @@ export default function AccountPage() {
     const d = new Date(raw);
     return Number.isNaN(d.getTime())
       ? "Nov 30, 2026"
-      : d.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        });
+      : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   }, [user?.created_at]);
 
   const customerCode = user ? buildCustomerId(user) : "IBRO-00000";
@@ -535,14 +588,10 @@ export default function AccountPage() {
     encodeURIComponent(fullName || user?.full_name || "Customer") +
     "&background=0F2537&color=D4AF37";
 
-  const copyCode = async (val: string) => {
-    try {
-      await navigator.clipboard.writeText(val);
-      setMsg(`📋 কপি হয়েছে: ${val}`);
-    } catch {
-      setMsg(`ID: ${val}`);
-    }
-  };
+  const waHref = buildWhatsAppLink(
+    user?.whatsapp_number || user?.phone || "8801700000000",
+    `Hello IBRO Fashion House, ID: ${customerCode}`
+  );
 
   const renderOrderCard = (ord: OrderRow) => {
     const effectiveStatus = ord.hub_status || ord.order_status || "Order Placed";
@@ -554,75 +603,46 @@ export default function AccountPage() {
       kind === "delivered"
         ? { background: "#DCFCE7", color: "#15803D" }
         : kind === "cancelled"
-        ? { background: "#FEE2E2", color: "#B91C1C" }
-        : kind === "returned"
-        ? { background: "#FFEDD5", color: "#C2410C" }
-        : kind === "courier"
-        ? { background: "#DBEAFE", color: "#1D4ED8" }
-        : { background: "#FEF3C7", color: "#92400E" };
+          ? { background: "#FEE2E2", color: "#B91C1C" }
+          : kind === "returned"
+            ? { background: "#FFEDD5", color: "#C2410C" }
+            : kind === "courier"
+              ? { background: "#DBEAFE", color: "#1D4ED8" }
+              : { background: "#FEF3C7", color: "#92400E" };
 
     return (
       <div key={ord.id || ord.order_number} className="p-order-row">
         <div className="p-order-thumb">
           {firstImg ? (
-            <img
-              src={withCacheBust(firstImg, mediaKey)}
-              alt={ord.items?.[0]?.name || ord.order_number}
-            />
+            <img src={withCacheBust(firstImg, mediaKey)} alt={ord.order_number} />
           ) : (
             <span>🧥</span>
           )}
         </div>
-
         <div className="p-order-meta">
           <div style={{ fontWeight: 700, fontSize: 14, color: NAVY }}>
             Order #{ord.order_number}
           </div>
           <div style={{ fontSize: 11, color: "#6E828B" }}>
-            {ord.created_at
-              ? new Date(ord.created_at).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })
-              : "—"}{" "}
-            · {ord.items?.length || 1} Item
-            {ord.tracking_code ? ` · ${ord.tracking_code}` : ""}
-          </div>
-          <div style={{ fontSize: 10, color: "#4B5F69", marginTop: 2 }}>
             Hub Stage: <strong>{TRACKING_STAGES[stageIdx]}</strong>
-            {ord.courier_name ? ` (${ord.courier_name})` : ""}
           </div>
         </div>
-
         <span className="p-status-pill" style={badgeStyle}>
           {effectiveStatus}
         </span>
-
-        <div style={{ fontWeight: 700, fontSize: 14, color: NAVY, minWidth: 72, textAlign: "right" }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: NAVY }}>
           ৳{Number(ord.total || 0).toLocaleString("en-BD")}
         </div>
-
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedOrderDetail(ord);
-              setTrackingQuery(ord.tracking_code || ord.order_number);
-              setActiveTab("track");
-            }}
-            className="p-btn-dark"
-          >
-            Track Parcel →
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedOrderDetail(ord)}
-            className="p-btn-outline"
-          >
-            View Details
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedOrderDetail(ord);
+            setActiveTab("track");
+          }}
+          className="p-btn-dark"
+        >
+          Track Parcel →
+        </button>
       </div>
     );
   };
@@ -630,214 +650,35 @@ export default function AccountPage() {
   return (
     <main className="p-shell">
       <style>{`
-        .p-shell {
-          min-height: 100vh;
-          background: ${CREAM};
-          color: ${NAVY};
-          font-family: 'Hind Siliguri', 'DM Sans', sans-serif;
-        }
-        .p-layout {
-          display: grid;
-          grid-template-columns: 245px minmax(0, 1fr);
-          min-height: 100vh;
-        }
-        .p-sidebar {
-          background: ${NAVY};
-          color: #fff;
-          padding: 20px 14px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          border-right: 1px solid #223E55;
-        }
-        .p-nav-btn {
-          width: 100%;
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 10px 14px;
-          border-radius: 12px;
-          border: 0;
-          background: transparent;
-          color: rgba(255,255,255,0.85);
-          font-size: 13px;
-          font-weight: 600;
-          text-align: left;
-          cursor: pointer;
-          margin-bottom: 4px;
-        }
-        .p-nav-btn:hover {
-          background: rgba(255,255,255,0.08);
-        }
-        .p-nav-active {
-          background: #F2DF9B;
-          color: ${NAVY};
-          font-weight: 700;
-        }
-        .p-main {
-          padding: 22px 24px 64px;
-          max-width: 1320px;
-          width: 100%;
-          margin: 0 auto;
-          box-sizing: border-box;
-        }
-        .p-top-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 0.72fr));
-          gap: 14px;
-        }
-        .p-mid-grid {
-          display: grid;
-          grid-template-columns: 320px minmax(0, 1fr);
-          gap: 16px;
-          margin-top: 16px;
-        }
-        .p-bot-grid {
-          display: grid;
-          grid-template-columns: 320px minmax(0, 1fr);
-          gap: 16px;
-          margin-top: 16px;
-        }
-        .p-card {
-          background: #fff;
-          border: 1px solid #E6DFD3;
-          border-radius: 20px;
-          padding: 18px;
-          box-shadow: 0 2px 10px rgba(15,37,55,0.04);
-        }
-        .p-stat-card {
-          background: #fff;
-          border: 1px solid #E6DFD3;
-          border-radius: 20px;
-          padding: 16px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-        }
-        .p-loyalty-banner {
-          background: linear-gradient(135deg, ${NAVY} 0%, #1B3B54 100%);
-          color: #fff;
-          border-radius: 20px;
-          padding: 20px;
-          border: 1px solid #2A4F6B;
-        }
-        .p-track-banner {
-          background: linear-gradient(135deg, ${NAVY} 0%, #1A3950 100%);
-          color: #fff;
-          border-radius: 16px;
-          padding: 16px 18px;
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-        }
-        .p-stepper {
-          display: grid;
-          grid-template-columns: repeat(5, minmax(0, 1fr));
-          gap: 8px;
-          margin-top: 16px;
-        }
-        .p-step-box {
-          text-align: center;
-          padding: 8px 6px;
-          border-radius: 12px;
-          border: 1px solid #E6DFD3;
-          background: #FAF7F2;
-          font-size: 11px;
-          font-weight: 700;
-        }
-        .p-step-done {
-          background: #ECFDF5;
-          border-color: #86EFAC;
-          color: #166534;
-        }
-        .p-step-current {
-          background: #FEF9E7;
-          border-color: ${GOLD};
-          color: ${NAVY};
-        }
-        .p-order-row {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 12px;
-          padding: 12px 14px;
-          border-radius: 16px;
-          background: #FAF7F2;
-          border: 1px solid #E6DFD3;
-        }
-        .p-order-thumb {
-          width: 48px;
-          height: 56px;
-          border-radius: 10px;
-          background: #fff;
-          border: 1px solid #E6DFD3;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          overflow: hidden;
-          flex-shrink: 0;
-        }
-        .p-order-thumb img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-        .p-order-meta {
-          flex: 1;
-          min-width: 160px;
-        }
-        .p-status-pill {
-          padding: 4px 10px;
-          border-radius: 9999px;
-          font-size: 11px;
-          font-weight: 700;
-        }
-        .p-btn-dark {
-          background: ${NAVY};
-          color: #fff;
-          border: 0;
-          border-radius: 9999px;
-          padding: 7px 13px;
-          font-size: 11px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .p-btn-outline {
-          background: #fff;
-          color: ${NAVY};
-          border: 1px solid #D8CEBE;
-          border-radius: 9999px;
-          padding: 7px 12px;
-          font-size: 11px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .p-input, .p-textarea, .p-select {
-          width: 100%;
-          box-sizing: border-box;
-          padding: 9px 12px;
-          border-radius: 12px;
-          border: 1px solid #D8CEBE;
-          background: #FAF7F2;
-          color: ${NAVY};
-          font-size: 13px;
-        }
-        @media (max-width: 1120px) {
-          .p-top-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .p-mid-grid, .p-bot-grid { grid-template-columns: 1fr; }
-        }
-        @media (max-width: 820px) {
-          .p-layout { grid-template-columns: 1fr; }
-          .p-sidebar { flex-direction: row; overflow-x: auto; gap: 8px; padding: 12px; }
-          .p-nav-btn { width: auto; white-space: nowrap; margin-bottom: 0; }
-          .p-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
+        .p-shell { min-height: 100vh; background: ${CREAM}; color: ${NAVY}; font-family: 'Hind Siliguri', 'DM Sans', sans-serif; }
+        .p-layout { display: grid; grid-template-columns: 245px minmax(0, 1fr); min-height: 100vh; }
+        .p-sidebar { background: ${NAVY}; color: #fff; padding: 20px 14px; display: flex; flex-direction: column; justify-content: space-between; }
+        .p-nav-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 0; background: transparent; color: rgba(255,255,255,0.85); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; margin-bottom: 4px; }
+        .p-nav-active { background: #F2DF9B; color: ${NAVY}; font-weight: 700; }
+        .p-main { padding: 22px 24px 64px; max-width: 1320px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+        .p-top-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 0.72fr)); gap: 14px; }
+        .p-mid-grid, .p-bot-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+        .p-card { background: #fff; border: 1px solid #E6DFD3; border-radius: 20px; padding: 18px; }
+        .p-stat-card { background: #fff; border: 1px solid #E6DFD3; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }
+        .p-loyalty-banner { background: linear-gradient(135deg, ${NAVY} 0%, #1B3B54 100%); color: #fff; border-radius: 20px; padding: 20px; }
+        .p-track-banner { background: linear-gradient(135deg, ${NAVY} 0%, #1A3950 100%); color: #fff; border-radius: 16px; padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+        .p-stepper { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+        .p-step-box { text-align: center; padding: 8px 6px; border-radius: 12px; border: 1px solid #E6DFD3; background: #FAF7F2; font-size: 11px; font-weight: 700; }
+        .p-step-done { background: #ECFDF5; border-color: #86EFAC; color: #166534; }
+        .p-step-current { background: #FEF9E7; border-color: ${GOLD}; color: ${NAVY}; }
+        .p-order-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: #FAF7F2; border: 1px solid #E6DFD3; }
+        .p-order-thumb { width: 48px; height: 56px; border-radius: 10px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+        .p-order-thumb img { width: 100%; height: 100%; object-fit: cover; }
+        .p-order-meta { flex: 1; min-width: 160px; }
+        .p-status-pill { padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 700; }
+        .p-btn-dark { background: ${NAVY}; color: #fff; border: 0; border-radius: 9999px; padding: 7px 13px; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .p-btn-outline { background: #fff; color: ${NAVY}; border: 1px solid #D8CEBE; border-radius: 9999px; padding: 7px 12px; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .p-input, .p-textarea, .p-select { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 12px; border: 1px solid #D8CEBE; background: #FAF7F2; color: ${NAVY}; font-size: 13px; }
+        @media (max-width: 1120px) { .p-top-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .p-mid-grid, .p-bot-grid { grid-template-columns: 1fr; } }
+        @media (max-width: 820px) { .p-layout { grid-template-columns: 1fr; } .p-sidebar { flex-direction: row; overflow-x: auto; } }
       `}</style>
 
       <div className="p-layout">
-        {/* Sidebar */}
         <aside className="p-sidebar">
           <div>
             <div style={{ padding: "4px 8px 16px", borderBottom: "1px solid rgba(255,255,255,0.12)", marginBottom: 12 }}>
@@ -847,11 +688,7 @@ export default function AccountPage() {
               <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, marginTop: 4 }}>
                 IBRO
               </div>
-              <div style={{ fontSize: 10, letterSpacing: "0.2em", opacity: 0.75 }}>
-                FASHION HOUSE
-              </div>
             </div>
-
             {SIDEBAR_ITEMS.map((item) => (
               <button
                 type="button"
@@ -863,31 +700,16 @@ export default function AccountPage() {
                 <span>{item.label}</span>
               </button>
             ))}
-
             {user && (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="p-nav-btn"
-                style={{ color: "#FCA5A5", marginTop: 6 }}
-              >
+              <button type="button" onClick={handleLogout} className="p-nav-btn" style={{ color: "#FCA5A5" }}>
                 <span>↪</span>
                 <span>Logout</span>
               </button>
             )}
           </div>
-
-          <div style={{ textAlign: "center", paddingTop: 18, borderTop: "1px solid rgba(255,255,255,0.12)" }}>
-            <div style={{ fontFamily: "'Playfair Display', serif", fontStyle: "italic", color: GOLD, fontSize: 15 }}>
-              IBRO Fashion House
-            </div>
-            <div style={{ fontSize: 10, opacity: 0.7, marginTop: 2 }}>
-              Synced with IBRO Business Hub
-            </div>
-          </div>
+          <div style={{ textAlign: "center", fontSize: 11, opacity: 0.75 }}>IBRO Fashion House</div>
         </aside>
 
-        {/* Main Content */}
         <div className="p-main">
           {msg && (
             <div style={{ background: "#ECFDF5", border: "1px solid #A7F3D0", color: "#065F46", padding: "10px 16px", borderRadius: 14, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>
@@ -902,335 +724,231 @@ export default function AccountPage() {
 
           {!user ? (
             <div className="p-card" style={{ maxWidth: 460, margin: "40px auto" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: CREAM, padding: 4, borderRadius: 9999, marginBottom: 16 }}>
-                <button
-                  type="button"
-                  onClick={() => setMode("login")}
-                  className="p-btn-dark"
-                  style={{ background: mode === "login" ? NAVY : "transparent", color: mode === "login" ? "#fff" : NAVY }}
-                >
-                  Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("register")}
-                  className="p-btn-dark"
-                  style={{ background: mode === "register" ? NAVY : "transparent", color: mode === "register" ? "#fff" : NAVY }}
-                >
-                  Create Account
-                </button>
-              </div>
-              <form onSubmit={handleAuth} style={{ display: "grid", gap: 10 }}>
-                {mode === "register" && (
-                  <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" className="p-input" />
-                )}
-                <input required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={mode === "login" ? "Email or Phone" : "Email Address"} className="p-input" />
-                {mode === "register" && (
-                  <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone Number" className="p-input" />
-                )}
-                <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="p-input" />
-                <button type="submit" className="p-btn-dark" style={{ padding: 12 }}>
-                  {mode === "login" ? "Login to Account" : "Create Account"}
-                </button>
-              </form>
+              {otpStep ? (
+                <form onSubmit={handleVerifyOtpSubmit} style={{ display: "grid", gap: 10 }}>
+                  <h3 style={{ margin: 0 }}>Email OTP Verification</h3>
+                  <div style={{ fontSize: 12, color: "#4B5F69" }}>
+                    {email} — মেয়াদ: {Math.floor(otpSecondsLeft / 60)}:{String(otpSecondsLeft % 60).padStart(2, "0")}
+                  </div>
+                  <input required value={otpCode} onChange={(e) => setOtpCode(e.target.value)} placeholder="6-digit OTP" className="p-input" />
+                  <button type="submit" className="p-btn-dark" style={{ padding: 12 }}>
+                    Verify OTP
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: CREAM, padding: 4, borderRadius: 9999, marginBottom: 16 }}>
+                    <button
+                      type="button"
+                      onClick={() => setMode("login")}
+                      className="p-btn-dark"
+                      style={{ background: mode === "login" ? NAVY : "transparent", color: mode === "login" ? "#fff" : NAVY }}
+                    >
+                      Login
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode("register")}
+                      className="p-btn-dark"
+                      style={{ background: mode === "register" ? NAVY : "transparent", color: mode === "register" ? "#fff" : NAVY }}
+                    >
+                      Create Account
+                    </button>
+                  </div>
+                  <form onSubmit={handleAuth} style={{ display: "grid", gap: 10 }}>
+                    {mode === "register" && (
+                      <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" className="p-input" />
+                    )}
+                    <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address" className="p-input" />
+                    {mode === "register" && (
+                      <>
+                        <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number (01XXXXXXXXX)" className="p-input" />
+                        <input required value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" className="p-input" />
+                      </>
+                    )}
+                    <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 8 chars)" className="p-input" />
+                    {mode === "register" && (
+                      <input required type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm Password" className="p-input" />
+                    )}
+                    {mode === "login" && (
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <input type="checkbox" checked={rememberSession} onChange={(e) => setRememberSession(e.target.checked)} />
+                          Remember Session
+                        </label>
+                        <button type="button" onClick={handleForgotPassword} style={{ background: "none", border: 0, color: NAVY, fontWeight: 700, cursor: "pointer" }}>
+                          Forgot Password?
+                        </button>
+                      </div>
+                    )}
+                    <button type="submit" className="p-btn-dark" style={{ padding: 12 }}>
+                      {mode === "login" ? "Login to Account" : "Send Email OTP"}
+                    </button>
+                  </form>
+                </>
+              )}
             </div>
           ) : activeTab === "account" ? (
             <>
-              {/* Top Row: TikTok-style Profile + 4 Separate Status Cards */}
               <section className="p-top-grid">
                 <div className="p-card" style={{ background: "#FFF9EC", borderColor: "#EADBB8" }}>
                   <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-                    <div style={{ position: "relative" }}>
-                      <img
-                        src={avatarUrl ? withCacheBust(avatarUrl, mediaKey) : fallbackAvatar}
-                        alt={user.full_name}
-                        style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", border: `2.5px solid ${GOLD}` }}
-                      />
-                      <label
-                        title="Change Photo"
-                        style={{ position: "absolute", right: -2, bottom: -2, width: 26, height: 26, borderRadius: "50%", background: NAVY, color: GOLD, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, cursor: "pointer" }}
-                      >
-                        📷
-                        <input type="file" accept="image/*" onChange={(e) => handleAvatarUpload(e.target.files)} style={{ display: "none" }} />
-                      </label>
-                    </div>
+                    <img
+                      src={avatarUrl ? withCacheBust(avatarUrl, mediaKey) : fallbackAvatar}
+                      alt={user.full_name}
+                      style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", border: `2.5px solid ${GOLD}` }}
+                    />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 18, fontWeight: 700 }}>
-                        {fullName || user.full_name} <span style={{ color: "#2563EB" }}>●</span>
-                      </div>
+                      <div style={{ fontSize: 18, fontWeight: 700 }}>{fullName || user.full_name}</div>
                       <div style={{ fontSize: 12, color: "#4B5F69" }}>{user.email}</div>
-                      <div style={{ fontSize: 12, color: "#4B5F69", fontWeight: 600 }}>
-                        📞 {phone || user.phone || "—"}
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6, fontSize: 10, fontWeight: 700 }}>
+                        <span style={{ background: NAVY, color: GOLD, borderRadius: 9999, padding: "2px 8px" }}>
+                          ID: {customerCode}
+                        </span>
+                        <span style={{ background: "#DCFCE7", color: "#15803D", borderRadius: 9999, padding: "2px 8px" }}>
+                          Email: {user.email_verified ? "Verified" : "Unverified"}
+                        </span>
+                        <span style={{ background: user.whatsapp_verified ? "#DCFCE7" : "#FEF3C7", color: user.whatsapp_verified ? "#15803D" : "#92400E", borderRadius: 9999, padding: "2px 8px" }}>
+                          WA: {user.whatsapp_verified ? "Verified" : "Unverified"}
+                        </span>
                       </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                        <button
-                          type="button"
-                          onClick={() => copyCode(customerCode)}
-                          style={{ background: NAVY, color: GOLD, border: 0, borderRadius: 9999, padding: "2px 9px", fontSize: 10, fontWeight: 700, cursor: "pointer" }}
-                        >
-                          ID: {customerCode} 📋
-                        </button>
-                        {loyaltyRule.vipEnabled && (
-                          <span style={{ background: "#F2DF9B", color: NAVY, borderRadius: 9999, padding: "2px 9px", fontSize: 10, fontWeight: 700 }}>
-                            ♛ Premium Customer
-                          </span>
-                        )}
-                      </div>
+                      <a href={waHref} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginTop: 6, fontSize: 11, fontWeight: 700, color: "#15803D" }}>
+                        WhatsApp Chat →
+                      </a>
                     </div>
                   </div>
-
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, paddingTop: 12, borderTop: "1px solid #E6DFD3" }}>
-                    <div>
-                      <span style={{ fontSize: 11, color: "#6E828B" }}>Your Points </span>
-                      <strong style={{ fontSize: 17 }}>{stats.loyaltyPoints} Points</strong>
-                    </div>
-                    <button type="button" onClick={() => setActiveTab("points")} className="p-btn-dark">
-                      View Details →
-                    </button>
-                  </div>
                 </div>
 
                 <div className="p-stat-card">
-                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#DBEAFE", color: "#1D4ED8", display: "flex", alignItems: "center", justifyContent: "center" }}>🛒</div>
-                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.totalOrders}</div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Total Orders</div>
-                  <div style={{ fontSize: 10, color: "#15803D", marginTop: 4 }}>মোট অর্ডার</div>
+                  <div>🛒</div>
+                  <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.totalOrders}</div>
+                  <div style={{ fontSize: 12 }}>Total Orders</div>
                 </div>
-
                 <div className="p-stat-card">
-                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#DCFCE7", color: "#15803D", display: "flex", alignItems: "center", justifyContent: "center" }}>🚚</div>
-                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.delivered}</div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Delivered</div>
-                  <div style={{ fontSize: 10, color: "#15803D", marginTop: 4 }}>ডেলিভারি সম্পন্ন</div>
+                  <div>🚚</div>
+                  <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.delivered}</div>
+                  <div style={{ fontSize: 12 }}>Delivered</div>
                 </div>
-
                 <div className="p-stat-card">
-                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#FEE2E2", color: "#B91C1C", display: "flex", alignItems: "center", justifyContent: "center" }}>✕</div>
-                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.cancelled}</div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Cancelled</div>
-                  <div style={{ fontSize: 10, color: "#B91C1C", marginTop: 4 }}>ক্যানসেল অর্ডার</div>
+                  <div>✕</div>
+                  <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.cancelled}</div>
+                  <div style={{ fontSize: 12 }}>Cancelled</div>
                 </div>
-
                 <div className="p-stat-card">
-                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#FFEDD5", color: "#C2410C", display: "flex", alignItems: "center", justifyContent: "center" }}>↩</div>
-                  <div style={{ fontSize: 28, fontWeight: 700, marginTop: 8 }}>{stats.returned}</div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "#4B5F69" }}>Returned</div>
-                  <div style={{ fontSize: 10, color: "#C2410C", marginTop: 4 }}>রিটার্ন পার্সেল</div>
+                  <div>↩</div>
+                  <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.returned}</div>
+                  <div style={{ fontSize: 12 }}>Returned</div>
                 </div>
               </section>
 
-              {/* Middle Row: Loyalty Points + Live Parcel Tracking from Hub */}
               <section className="p-mid-grid">
                 <div className="p-loyalty-banner">
                   <div style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>IBRO Loyalty Rewards</div>
                   <div style={{ fontSize: 30, fontWeight: 700, marginTop: 6 }}>
-                    {stats.loyaltyPoints}{" "}
-                    <span style={{ fontSize: 15, opacity: 0.85 }}>/ {stats.nextRewardThreshold}</span>
+                    {stats.loyaltyPoints} <span style={{ fontSize: 15 }}>/ {stats.nextRewardThreshold}</span>
                   </div>
                   <div style={{ height: 8, borderRadius: 9999, background: "rgba(255,255,255,0.16)", marginTop: 12, overflow: "hidden" }}>
                     <div style={{ width: `${stats.progressPct}%`, height: "100%", background: GOLD }} />
                   </div>
-                  <div style={{ fontSize: 12, marginTop: 10, opacity: 0.92 }}>
+                  <div style={{ fontSize: 12, marginTop: 10 }}>
                     পরবর্তী রিওয়ার্ডের জন্য আরও <strong>{stats.pointsToNext}</strong> পয়েন্ট প্রয়োজন।
-                  </div>
-                  <div style={{ fontSize: 11, color: "#F2DF9B", marginTop: 6 }}>
-                    নিয়ম: প্রতি ১০০ টাকায় {loyaltyRule.pointsPer100Tk} পয়েন্ট · {loyaltyRule.couponLabel}
                   </div>
                 </div>
 
                 <div className="p-card">
                   <div className="p-track-banner">
                     <div>
-                      <div style={{ fontSize: 16, fontWeight: 700 }}>📍 Track Your Parcel (Live Hub Sync)</div>
-                      <div style={{ fontSize: 11, opacity: 0.8 }}>
-                        IBRO Business Hub থেকে Webhook/API-তে ডেলিভারি আপডেট হলে এখানে লাইভ দেখাবে
-                      </div>
+                      <div style={{ fontSize: 16, fontWeight: 700 }}>📍 Track Your Parcel</div>
+                      <div style={{ fontSize: 11, opacity: 0.8 }}>Member since {memberSince}</div>
                     </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" onClick={handleRefreshFromHub} disabled={refreshingHub} className="p-btn-outline">
-                        {refreshingHub ? "Refreshing..." : "🔄 Refresh Hub"}
-                      </button>
-                      <button type="button" onClick={() => setActiveTab("orders")} className="p-btn-outline">
-                        View All Orders →
-                      </button>
-                    </div>
+                    <button type="button" onClick={handleRefreshFromHub} disabled={refreshingHub} className="p-btn-outline">
+                      {refreshingHub ? "Refreshing..." : "🔄 Refresh Hub"}
+                    </button>
                   </div>
-
-                  <div style={{ marginTop: 12 }}>
-                    <input
-                      value={trackingQuery}
-                      onChange={(e) => setTrackingQuery(e.target.value)}
-                      placeholder="Enter Order ID or Tracking Number..."
-                      className="p-input"
-                    />
-                  </div>
-
+                  <input
+                    value={trackingQuery}
+                    onChange={(e) => setTrackingQuery(e.target.value)}
+                    placeholder="Enter Order ID or Tracking Number..."
+                    className="p-input"
+                    style={{ marginTop: 12 }}
+                  />
                   <div className="p-stepper">
                     {TRACKING_STAGES.map((stage, idx) => {
                       const activeStatus = trackedOrder?.hub_status || trackedOrder?.order_status || "Order Placed";
                       const activeIdx = trackedOrder ? getStageIndex(activeStatus) : 0;
-                      const isDone = trackedOrder ? idx < activeIdx : false;
-                      const isCurrent = trackedOrder ? idx === activeIdx : idx === 0;
                       return (
                         <div
                           key={stage}
-                          className={`p-step-box ${isDone ? "p-step-done" : isCurrent ? "p-step-current" : ""}`}
+                          className={`p-step-box ${idx < activeIdx ? "p-step-done" : idx === activeIdx ? "p-step-current" : ""}`}
                         >
-                          <div>{isDone ? "✓" : isCurrent ? "🚚" : "○"}</div>
-                          <div style={{ marginTop: 3 }}>{stage}</div>
+                          {idx <= activeIdx ? "✓ " : ""}
+                          {stage}
                         </div>
                       );
                     })}
                   </div>
-
-                  {trackedOrder && (
-                    <div style={{ marginTop: 10, fontSize: 12, color: "#4B5F69", display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
-                      <span>
-                        Active: <strong>{trackedOrder.order_number}</strong>
-                        {trackedOrder.tracking_code ? ` · Tracking: ${trackedOrder.tracking_code}` : ""}
-                      </span>
-                      <span>
-                        Hub Status: <strong>{trackedOrder.hub_status || trackedOrder.order_status}</strong>
-                      </span>
-                    </div>
-                  )}
                 </div>
               </section>
 
-              {/* Bottom Row: Quick Info & Edit + Recent Orders */}
               <section className="p-bot-grid">
                 <form onSubmit={handleUpdateProfile} className="p-card" style={{ display: "grid", gap: 10 }}>
                   <div style={{ fontWeight: 700, fontSize: 16 }}>ⓘ Quick Info &amp; Edit</div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                    <span style={{ color: "#6E828B" }}>Last Order</span>
-                    <strong>{stats.lastOrderDate}</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                    <span style={{ color: "#6E828B" }}>Member Since</span>
-                    <strong>{memberSince}</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, paddingBottom: 8, borderBottom: "1px solid #EAE3D9" }}>
-                    <span style={{ color: "#6E828B" }}>Total Spent</span>
-                    <strong>৳{stats.totalSpent.toLocaleString("en-BD")}</strong>
-                  </div>
-
                   <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Name" className="p-input" />
                   <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" className="p-input" />
+                  <input value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" className="p-input" />
                   <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Delivery Address" className="p-textarea" />
-                  <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New Password (ঐচ্ছিক)" className="p-input" />
+                  <label className="p-btn-outline" style={{ textAlign: "center" }}>
+                    Upload Avatar
+                    <input type="file" accept="image/*" onChange={(e) => handleAvatarUpload(e.target.files)} style={{ display: "none" }} />
+                  </label>
                   <button type="submit" disabled={saving || uploadingAvatar} className="p-btn-dark" style={{ padding: 10 }}>
                     {saving ? "Saving..." : "Save Changes"}
                   </button>
                 </form>
 
                 <div className="p-card">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                    <div style={{ fontWeight: 700, fontSize: 17 }}>🛍 Recent Orders</div>
-                    <button type="button" onClick={() => setActiveTab("orders")} className="p-btn-outline">
-                      View All Orders →
-                    </button>
-                  </div>
-
+                  <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 12 }}>🛍 Recent Orders</div>
                   {loadingOrders ? (
-                    <p style={{ fontSize: 13, color: "#6E828B" }}>Loading orders...</p>
+                    <p style={{ fontSize: 13 }}>Loading orders...</p>
                   ) : orders.length === 0 ? (
-                    <div style={{ textAlign: "center", padding: 32, background: CREAM, borderRadius: 16, fontSize: 13, color: "#6E828B" }}>
+                    <div style={{ textAlign: "center", padding: 32, background: CREAM, borderRadius: 16, fontSize: 13 }}>
                       আপনার কোনো অর্ডার পাওয়া যায়নি।
                     </div>
                   ) : (
-                    <div style={{ display: "grid", gap: 10 }}>
-                      {orders.slice(0, 5).map(renderOrderCard)}
-                    </div>
+                    <div style={{ display: "grid", gap: 10 }}>{orders.slice(0, 5).map(renderOrderCard)}</div>
                   )}
                 </div>
               </section>
             </>
           ) : activeTab === "orders" ? (
             <div className="p-card">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                <h2 style={{ margin: 0, fontSize: 20 }}>My Orders ({orders.length})</h2>
-                <button type="button" onClick={handleRefreshFromHub} className="p-btn-outline">
-                  🔄 Refresh Hub
-                </button>
-              </div>
-              <div style={{ display: "grid", gap: 10 }}>
-                {orders.length === 0 ? (
-                  <p style={{ fontSize: 13, color: "#6E828B" }}>কোনো অর্ডার নেই।</p>
-                ) : (
-                  orders.map(renderOrderCard)
-                )}
-              </div>
+              <h2 style={{ marginTop: 0 }}>My Orders ({orders.length})</h2>
+              <div style={{ display: "grid", gap: 10 }}>{orders.map(renderOrderCard)}</div>
             </div>
           ) : activeTab === "track" ? (
             <div className="p-card">
-              <div className="p-track-banner">
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 20 }}>Live Parcel Tracking</h2>
-                  <div style={{ fontSize: 12, opacity: 0.85 }}>
-                    Order ID বা Tracking Number দিয়ে হাব থেকে লাইভ স্ট্যাটাস দেখুন
-                  </div>
-                </div>
-                <button type="button" onClick={handleRefreshFromHub} disabled={refreshingHub} className="p-btn-outline">
-                  {refreshingHub ? "Refreshing..." : "🔄 Refresh Hub"}
-                </button>
-              </div>
-              <div style={{ marginTop: 14 }}>
-                <input
-                  value={trackingQuery}
-                  onChange={(e) => setTrackingQuery(e.target.value)}
-                  placeholder="Order ID / Tracking Number..."
-                  className="p-input"
-                />
-              </div>
+              <h2 style={{ marginTop: 0 }}>Live Parcel Tracking</h2>
               <div className="p-stepper">
                 {TRACKING_STAGES.map((stage, idx) => {
                   const activeStatus = trackedOrder?.hub_status || trackedOrder?.order_status || "Order Placed";
                   const activeIdx = trackedOrder ? getStageIndex(activeStatus) : 0;
                   return (
-                    <div
-                      key={stage}
-                      className={`p-step-box ${idx < activeIdx ? "p-step-done" : idx === activeIdx ? "p-step-current" : ""}`}
-                    >
+                    <div key={stage} className={`p-step-box ${idx < activeIdx ? "p-step-done" : idx === activeIdx ? "p-step-current" : ""}`}>
                       {idx <= activeIdx ? "✓ " : ""}
                       {stage}
                     </div>
                   );
                 })}
               </div>
-              {trackedOrder && (
-                <div style={{ marginTop: 16, padding: 14, borderRadius: 14, background: CREAM, fontSize: 13 }}>
-                  <strong>Order #{trackedOrder.order_number}</strong> · Hub Status:{" "}
-                  <strong>{trackedOrder.hub_status || trackedOrder.order_status}</strong> · Courier:{" "}
-                  <strong>{trackedOrder.courier_name || "Business Hub"}</strong>
-                </div>
-              )}
             </div>
           ) : activeTab === "points" ? (
             <div className="p-loyalty-banner">
-              <div style={{ fontSize: 13, color: GOLD, fontWeight: 700 }}>IBRO Loyalty Rewards</div>
-              <div style={{ fontSize: 34, fontWeight: 700, marginTop: 6 }}>{stats.loyaltyPoints} Points</div>
-              <div style={{ fontSize: 13, marginTop: 6 }}>
-                পরবর্তী রিওয়ার্ডের জন্য আরও <strong>{stats.pointsToNext}</strong> পয়েন্ট প্রয়োজন।
-              </div>
-              <div style={{ fontSize: 12, marginTop: 10, opacity: 0.9 }}>
-                • প্রতি ১০০ টাকা কেনাকাটায় {loyaltyRule.pointsPer100Tk} পয়েন্ট
-                <br />• {loyaltyRule.nextRewardThreshold} পয়েন্টে {loyaltyRule.couponLabel}
-              </div>
+              <div style={{ fontSize: 32, fontWeight: 700 }}>{stats.loyaltyPoints} Points</div>
+              <div style={{ fontSize: 12, marginTop: 6 }}>• প্রতি ১০০ টাকায় {loyaltyRule.pointsPer100Tk} পয়েন্ট</div>
             </div>
           ) : activeTab === "wishlist" ? (
             <div className="p-card">
               <h2 style={{ marginTop: 0 }}>Wishlist ({wishlistIds.length})</h2>
-              {wishlistIds.length === 0 ? (
-                <p style={{ fontSize: 13, color: "#6E828B" }}>উইশলিস্ট খালি।</p>
-              ) : (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {wishlistIds.map((id) => (
-                    <span key={id} style={{ background: CREAM, border: "1px solid #E6DFD3", padding: "6px 12px", borderRadius: 9999, fontSize: 12 }}>
-                      Product ID: {id}
-                    </span>
-                  ))}
-                </div>
-              )}
             </div>
           ) : activeTab === "addresses" ? (
             <form onSubmit={handleUpdateProfile} className="p-card" style={{ maxWidth: 560 }}>
@@ -1246,54 +964,32 @@ export default function AccountPage() {
               <select value={returnOrderId} onChange={(e) => setReturnOrderId(e.target.value)} className="p-select">
                 <option value="">অর্ডার নির্বাচন করুন</option>
                 {orders.map((o) => (
-                  <option key={o.id} value={o.order_number}>
-                    {o.order_number} ({o.hub_status || o.order_status})
-                  </option>
+                  <option key={o.id} value={o.order_number}>{o.order_number}</option>
                 ))}
               </select>
-              <textarea rows={3} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="Return বা Refund-এর কারণ লিখুন..." className="p-textarea" />
-              <button type="submit" className="p-btn-dark" style={{ padding: 10 }}>
-                Submit Return Request
-              </button>
+              <textarea rows={3} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} className="p-textarea" />
+              <button type="submit" className="p-btn-dark" style={{ padding: 10 }}>Submit Return Request</button>
             </form>
           ) : activeTab === "wallet" ? (
             <div className="p-card">
               <h2 style={{ marginTop: 0 }}>My Wallet Summary</h2>
-              <div style={{ fontSize: 14 }}>
-                Total Spent (excl. Cancelled): <strong>৳{stats.totalSpent.toLocaleString("en-BD")}</strong>
-              </div>
-              <div style={{ fontSize: 12, color: "#6E828B", marginTop: 6 }}>
-                Note: Cancelled অর্ডার মোট খরচে যুক্ত হয় না; Returned পার্সেল আলাদাভাবে ট্র্যাক করা হয়।
-              </div>
+              <div>Total Spent: <strong>৳{stats.totalSpent.toLocaleString("en-BD")}</strong></div>
             </div>
           ) : (
             <div className="p-card">
               <h2 style={{ marginTop: 0 }}>Customer Support</h2>
-              <p style={{ fontSize: 13, color: "#4B5F69" }}>
-                আপনার Customer ID <strong>{customerCode}</strong>সহ WhatsApp বা Support টিমে যোগাযোগ করুন।
-              </p>
-              <Link href="/" className="p-btn-dark" style={{ textDecoration: "none", display: "inline-block" }}>
-                Back to Storefront
-              </Link>
+              <a href={waHref} target="_blank" rel="noreferrer" className="p-btn-dark" style={{ textDecoration: "none", display: "inline-block" }}>
+                Chat on WhatsApp
+              </a>
             </div>
           )}
 
-          {/* Order Detail Modal */}
           {selectedOrderDetail && (
-            <div
-              onClick={() => setSelectedOrderDetail(null)}
-              style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}
-            >
+            <div onClick={() => setSelectedOrderDetail(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}>
               <div onClick={(e) => e.stopPropagation()} className="p-card" style={{ maxWidth: 480, width: "100%" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <h3 style={{ margin: 0 }}>Order #{selectedOrderDetail.order_number}</h3>
-                  <button type="button" onClick={() => setSelectedOrderDetail(null)} className="p-btn-outline">✕</button>
-                </div>
-                <div style={{ fontSize: 12, color: "#4B5F69", marginTop: 10, display: "grid", gap: 6 }}>
-                  <div>Status: <strong>{selectedOrderDetail.hub_status || selectedOrderDetail.order_status}</strong></div>
-                  <div>Payment: <strong>{selectedOrderDetail.payment_method || "—"}</strong> · TrxID: <strong>{selectedOrderDetail.transaction_id || "—"}</strong></div>
-                  <div>Address: <strong>{selectedOrderDetail.delivery_address || address || "—"}</strong></div>
-                  <div>Total: <strong>৳{Number(selectedOrderDetail.total || 0).toLocaleString("en-BD")}</strong></div>
+                <h3 style={{ margin: 0 }}>Order #{selectedOrderDetail.order_number}</h3>
+                <div style={{ fontSize: 12, marginTop: 10 }}>
+                  Status: <strong>{selectedOrderDetail.hub_status || selectedOrderDetail.order_status}</strong>
                 </div>
               </div>
             </div>
