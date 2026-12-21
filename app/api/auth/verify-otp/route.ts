@@ -2,15 +2,41 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/lib/auth-guards";
 
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+function getClients() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !anonKey || !serviceKey) {
+    throw new Error("Missing Supabase environment variables");
+  }
+
+  const client = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const admin = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  return { client, admin };
+}
 
 export async function POST(req: NextRequest) {
-  const { email, token } = await req.json();
-  const cleanEmail = String(email || "").trim().toLowerCase();
-  const cleanToken = String(token || "").trim();
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "অবৈধ JSON রিকোয়েস্ট।" }, { status: 400 });
+  }
+
+  const cleanEmail = String(body.email || "").trim().toLowerCase();
+  const cleanToken = String(body.token || "").trim();
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanToken.length < 6) {
+    return NextResponse.json(
+      { error: "সঠিক Email ও ৬ ডিজিটের OTP দিন।" },
+      { status: 400 }
+    );
+  }
 
   const rl = await checkRateLimit({
     key: `otp:${cleanEmail}`,
@@ -26,28 +52,46 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const client = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  try {
+    const { client, admin } = getClients();
 
-  const { data, error } = await client.auth.verifyOtp({
-    email: cleanEmail,
-    token: cleanToken,
-    type: "email",
-  });
+    const { data, error } = await client.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: "email",
+    });
 
-  if (error || !data.user) {
+    if (error || !data.user) {
+      return NextResponse.json(
+        { error: error?.message || "OTP সঠিক নয় বা মেয়াদ (৫ মিনিট) শেষ।" },
+        { status: 400 }
+      );
+    }
+
+    const { error: profileErr } = await admin
+      .from("customer_profiles")
+      .upsert(
+        {
+          id: data.user.id,
+          email: cleanEmail,
+          email_verified: true,
+          account_status: "active",
+        },
+        { onConflict: "id" }
+      );
+
+    if (profileErr) {
+      return NextResponse.json(
+        { error: "প্রোফাইল আপডেট করা যায়নি।" },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, session: data.session }, { status: 200 });
+  } catch {
     return NextResponse.json(
-      { error: "OTP সঠিক নয় বা মেয়াদ (৫ মিনিট) শেষ।" },
-      { status: 400 }
+      { error: "সার্ভার কনফিগারেশনে সমস্যা আছে।" },
+      { status: 500 }
     );
   }
-
-  await admin
-    .from("customer_profiles")
-    .update({ email_verified: true, account_status: "active" })
-    .eq("id", data.user.id);
-
-  return NextResponse.json({ ok: true, session: data.session });
 }
