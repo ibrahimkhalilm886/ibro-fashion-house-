@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+import React, { useEffect, useMemo, useState } from "react";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildWhatsAppLink } from "@/lib/phone";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+function getBrowserSupabase(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+  return createClient(url, anonKey);
+}
 
 export type AuthCustomerProfile = {
   id: string;
@@ -29,6 +31,8 @@ export function AuthModalOrPage({
   onSuccess,
   defaultMode = "login",
 }: AuthModalOrPageProps) {
+  const supabase = useMemo(() => getBrowserSupabase(), []);
+
   const [mode, setMode] = useState<"login" | "register">(defaultMode);
   const [otpStep, setOtpStep] = useState(false);
   const [otpCode, setOtpCode] = useState("");
@@ -53,6 +57,8 @@ export function AuthModalOrPage({
   }, [otpSecondsLeft]);
 
   async function hydrateAndFinish(authUserId: string) {
+    if (!supabase) return;
+
     const { data: prof } = await supabase
       .from("customer_profiles")
       .select("*")
@@ -129,14 +135,18 @@ export function AuthModalOrPage({
       }
 
       if (data.session?.access_token && data.session?.refresh_token) {
-        await supabase.auth.setSession({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        });
+        if (supabase) {
+          await supabase.auth.setSession({
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token,
+          });
+        }
         if (!rememberSession && typeof window !== "undefined") {
           window.sessionStorage.setItem("ibro_ephemeral_session", "1");
         }
-        await hydrateAndFinish(data.session.user.id);
+        if (data.session.user?.id) {
+          await hydrateAndFinish(data.session.user.id);
+        }
       }
 
       setMsg("✅ লগইন সম্পন্ন হয়েছে।");
@@ -167,11 +177,15 @@ export function AuthModalOrPage({
       }
 
       if (data.session?.access_token && data.session?.refresh_token) {
-        await supabase.auth.setSession({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        });
-        await hydrateAndFinish(data.session.user.id);
+        if (supabase) {
+          await supabase.auth.setSession({
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token,
+          });
+        }
+        if (data.session.user?.id) {
+          await hydrateAndFinish(data.session.user.id);
+        }
       }
 
       setOtpStep(false);
@@ -378,5 +392,3 @@ export function AuthModalOrPage({
     </div>
   );
 }
-
-export default AuthModalOrPage;
