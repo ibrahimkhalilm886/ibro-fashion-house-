@@ -2,17 +2,55 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/lib/auth-guards";
 
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+function getClients() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !anonKey || !serviceKey) {
+    throw new Error("Missing Supabase environment variables");
+  }
+
+  const admin = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const client = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  return { admin, client };
+}
 
 export async function POST(req: NextRequest) {
-  const { email, password } = await req.json();
-  const cleanEmail = String(email || "").trim().toLowerCase();
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "অবৈধ JSON রিকোয়েস্ট।" }, { status: 400 });
+  }
+
+  const cleanEmail = String(body.email || "").trim().toLowerCase();
+  const password = String(body.password || "");
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   const ua = req.headers.get("user-agent") || "";
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !password) {
+    return NextResponse.json(
+      { error: "সঠিক ইমেইল ও পাসওয়ার্ড দিন।" },
+      { status: 400 }
+    );
+  }
+
+  let admin: ReturnType<typeof getClients>["admin"];
+  let client: ReturnType<typeof getClients>["client"];
+  try {
+    ({ admin, client } = getClients());
+  } catch {
+    return NextResponse.json(
+      { error: "Supabase server configuration অনুপস্থিত।" },
+      { status: 500 }
+    );
+  }
 
   const rl = await checkRateLimit({
     key: `login:${cleanEmail}:${ip}`,
@@ -33,11 +71,6 @@ export async function POST(req: NextRequest) {
       { status: 429 }
     );
   }
-
-  const client = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
 
   const { data, error } = await client.auth.signInWithPassword({
     email: cleanEmail,
@@ -61,7 +94,7 @@ export async function POST(req: NextRequest) {
     .from("customer_profiles")
     .select("email_verified, account_status")
     .eq("id", data.user.id)
-    .single();
+    .maybeSingle();
 
   if (!profile?.email_verified) {
     await admin.from("customer_login_logs").insert({
