@@ -1,0 +1,97 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { checkRateLimit } from "@/lib/auth-guards";
+
+function getClients() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !anonKey || !serviceKey) {
+    throw new Error("Missing Supabase environment variables");
+  }
+  const admin = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const anon = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return { admin, anon };
+}
+
+export async function POST(req: NextRequest) {
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "অবৈধ JSON রিকোয়েস্ট।" }, { status: 400 });
+  }
+
+  const email = String(body.email || "").trim().toLowerCase();
+  const token = String(body.token || "").replace(/\D/g, "").trim();
+  const newPassword = String(body.password || "");
+  const confirmPassword = String(body.confirm_password || "");
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6,12}$/.test(token)) {
+    return NextResponse.json(
+      { error: "সঠিক ইমেইল ও ৬–১২ ডিজিটের OTP কোড দিন।" },
+      { status: 400 }
+    );
+  }
+  if (newPassword.length < 8 || newPassword !== confirmPassword) {
+    return NextResponse.json(
+      { error: "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে এবং দুটো মিলতে হবে।" },
+      { status: 400 }
+    );
+  }
+
+  const rl = await checkRateLimit({
+    key: `reset:${email}`,
+    maxAttempts: 5,
+    windowSeconds: 300,
+    lockSeconds: 300,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "অতিরিক্ত চেষ্টা হয়েছে। ৫ মিনিট পর চেষ্টা করুন।" },
+      { status: 429 }
+    );
+  }
+
+  try {
+    const { admin, anon } = getClients();
+
+    const { data: verified, error: verifyErr } = await anon.auth.verifyOtp({
+      email,
+      token,
+      type: "recovery",
+    });
+
+    if (verifyErr || !verified.user) {
+      return NextResponse.json(
+        { error: verifyErr?.message || "OTP সঠিক নয় বা মেয়াদ শেষ।" },
+        { status: 400 }
+      );
+    }
+
+    const { error: updErr } = await admin.auth.admin.updateUserById(
+      verified.user.id,
+      { password: newPassword, email_confirm: true }
+    );
+
+    if (updErr) {
+      return NextResponse.json({ error: updErr.message }, { status: 400 });
+    }
+
+    await admin
+      .from("customer_profiles")
+      .update({ email_verified: true, account_status: "active" })
+      .eq("id", verified.user.id);
+
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json(
+      { error: "পাসওয়ার্ড রিসেট করা যায়নি।" },
+      { status: 500 }
+    );
+  }
+}
