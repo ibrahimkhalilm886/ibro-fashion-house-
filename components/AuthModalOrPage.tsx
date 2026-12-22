@@ -25,6 +25,8 @@ export type AuthCustomerProfile = {
 interface AuthModalOrPageProps {
   onSuccess?: (profile: AuthCustomerProfile) => void;
   defaultMode?: "login" | "register";
+  initialEmail?: string;
+  resetNotice?: boolean;
 }
 
 function IconBadge({
@@ -59,6 +61,8 @@ function IconBadge({
 export function AuthModalOrPage({
   onSuccess,
   defaultMode = "login",
+  initialEmail = "",
+  resetNotice = false,
 }: AuthModalOrPageProps) {
   const supabase = useMemo(() => getBrowserSupabase(), []);
 
@@ -67,7 +71,7 @@ export function AuthModalOrPage({
   const [showPassword, setShowPassword] = useState(false);
 
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail.trim().toLowerCase());
   const [phone, setPhone] = useState("");
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [password, setPassword] = useState("");
@@ -87,19 +91,25 @@ export function AuthModalOrPage({
   const [verifyingOtp, setVerifyingOtp] = useState(false);
   const lastAutoCheckedOtpRef = useRef("");
 
-  // Forgot Password OTP & Reset States
-  const [forgotOpen, setForgotOpen] = useState(false);
-  const [resetOtpCode, setResetOtpCode] = useState("");
-  const [resetOtpSecondsLeft, setResetOtpSecondsLeft] = useState(0);
-  const [verifyingResetOtp, setVerifyingResetOtp] = useState(false);
-  const [resetOtpVerified, setResetOtpVerified] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmNewPassword, setConfirmNewPassword] = useState("");
-  const [resettingPassword, setResettingPassword] = useState(false);
-
   const [loading, setLoading] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState(
+    resetNotice
+      ? "✅ পাসওয়ার্ড সফলভাবে আপডেট হয়েছে। এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।"
+      : ""
+  );
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (initialEmail) {
+      setEmail(initialEmail.trim().toLowerCase());
+    }
+  }, [initialEmail]);
+
+  useEffect(() => {
+    if (resetNotice) {
+      setMsg("✅ পাসওয়ার্ড সফলভাবে আপডেট হয়েছে। এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।");
+    }
+  }, [resetNotice]);
 
   useEffect(() => {
     const id = "ibro-auth-fonts-v4";
@@ -119,12 +129,6 @@ export function AuthModalOrPage({
     return () => clearInterval(timer);
   }, [otpSecondsLeft]);
 
-  useEffect(() => {
-    if (resetOtpSecondsLeft <= 0) return;
-    const timer = setInterval(() => setResetOtpSecondsLeft((s) => s - 1), 1000);
-    return () => clearInterval(timer);
-  }, [resetOtpSecondsLeft]);
-
   function handleEmailChange(val: string) {
     setEmail(val);
     const normalized = val.trim().toLowerCase();
@@ -132,10 +136,6 @@ export function AuthModalOrPage({
       setEmailVerified(false);
       setVerifiedEmailValue("");
       setOtpSessionTokens(null);
-    }
-    if (forgotOpen) {
-      setResetOtpVerified(false);
-      setResetOtpCode("");
     }
   }
 
@@ -320,128 +320,16 @@ export function AuthModalOrPage({
         setErr(data.error || "রিসেট কোড পাঠানো যায়নি।");
         return;
       }
-      setForgotOpen(true);
-      setResetOtpVerified(false);
-      setResetOtpCode("");
-      setNewPassword("");
-      setConfirmNewPassword("");
-      setResetOtpSecondsLeft(300);
-      setMsg(
-        `📩 ${cleanEmail} ঠিকানায় পাসওয়ার্ড রিসেট কোড পাঠানো হয়েছে। নিচের বক্সে কোড দিন।`
-      );
+
+      if (typeof window !== "undefined") {
+        window.location.href = `/reset-password?email=${encodeURIComponent(
+          cleanEmail
+        )}&sent=1`;
+      }
     } catch {
-      setErr("রিসেট কোড পাঠাতে সমস্যা হয়েছে।");
+      setErr("রিসেট পেজে যেতে সমস্যা হয়েছে।");
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function handleVerifyResetOtp() {
-    setErr("");
-    setMsg("");
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanToken = resetOtpCode.replace(/\D/g, "").trim();
-
-    if (!cleanEmail || !/^\d{6,12}$/.test(cleanToken)) {
-      setErr("ইমেইলে আসা ৬–১২ ডিজিটের রিসেট কোডটি দিন।");
-      return;
-    }
-
-    if (!supabase) {
-      setResetOtpVerified(true);
-      setMsg("✅ কোড নেওয়া হয়েছে। এখন নতুন পাসওয়ার্ড দিন।");
-      return;
-    }
-
-    setVerifyingResetOtp(true);
-    try {
-      let { error } = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: cleanToken,
-        type: "recovery",
-      });
-
-      if (error) {
-        const retry = await supabase.auth.verifyOtp({
-          email: cleanEmail,
-          token: cleanToken,
-          type: "email",
-        });
-        error = retry.error;
-      }
-
-      if (error) {
-        setErr(error.message || "রিসেট OTP সঠিক নয় বা মেয়াদ শেষ।");
-        return;
-      }
-
-      setResetOtpVerified(true);
-      setMsg("✅ ইমেইল ভেরিফাই হয়েছে। এখন New Password ও Confirm Password সেট করুন।");
-    } catch {
-      setErr("OTP যাচাই করতে সমস্যা হয়েছে।");
-    } finally {
-      setVerifyingResetOtp(false);
-    }
-  }
-
-  async function handleResetPasswordSubmit() {
-    setErr("");
-    setMsg("");
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanToken = resetOtpCode.replace(/\D/g, "").trim();
-
-    if (newPassword.length < 8) {
-      setErr("নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।");
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setErr("New Password ও Confirm Password মিলছে না।");
-      return;
-    }
-
-    setResettingPassword(true);
-    try {
-      let updated = false;
-
-      if (supabase) {
-        const { error: updErr } = await supabase.auth.updateUser({
-          password: newPassword,
-        });
-        if (!updErr) {
-          updated = true;
-        }
-      }
-
-      if (!updated) {
-        const res = await fetch("/api/auth/reset-password", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: cleanEmail,
-            token: cleanToken,
-            password: newPassword,
-            confirm_password: confirmNewPassword,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setErr(data.error || "পাসওয়ার্ড আপডেট করা যায়নি।");
-          return;
-        }
-      }
-
-      setPassword(newPassword);
-      setForgotOpen(false);
-      setResetOtpVerified(false);
-      setResetOtpCode("");
-      setNewPassword("");
-      setConfirmNewPassword("");
-      setResetOtpSecondsLeft(0);
-      setMsg("✅ পাসওয়ার্ড সফলভাবে আপডেট হয়েছে। এখন Login to Account চাপুন।");
-    } catch {
-      setErr("পাসওয়ার্ড আপডেট করতে সমস্যা হয়েছে।");
-    } finally {
-      setResettingPassword(false);
     }
   }
 
@@ -745,7 +633,6 @@ export function AuthModalOrPage({
             type="button"
             onClick={() => {
               setMode("login");
-              setForgotOpen(false);
               setErr("");
               setMsg("");
             }}
@@ -769,7 +656,6 @@ export function AuthModalOrPage({
             type="button"
             onClick={() => {
               setMode("register");
-              setForgotOpen(false);
               setErr("");
               setMsg("");
             }}
@@ -898,16 +784,10 @@ export function AuthModalOrPage({
                 value={otpCode}
                 onChange={(e) => void handleOtpChange(e.target.value)}
                 placeholder="Email OTP (6–12 digits)"
-                style={{
-                  ...inputStyle,
-                  letterSpacing: "0.22em",
-                  fontWeight: 700,
-                }}
+                style={{ ...inputStyle, letterSpacing: "0.22em", fontWeight: 700 }}
               />
               {otpSecondsLeft > 0 ? (
-                <span
-                  style={{ fontSize: 11, fontWeight: 700, color: "#9A7521" }}
-                >
+                <span style={{ fontSize: 11, fontWeight: 700, color: "#9A7521" }}>
                   {Math.floor(otpSecondsLeft / 60)}:
                   {String(otpSecondsLeft % 60).padStart(2, "0")}
                 </span>
@@ -1003,7 +883,7 @@ export function AuthModalOrPage({
               </svg>
             </IconBadge>
             <input
-              required={!forgotOpen}
+              required
               type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -1094,144 +974,6 @@ export function AuthModalOrPage({
               >
                 Forgot Password?
               </button>
-            </div>
-          ) : null}
-
-          {/* Forgot Password Inline OTP & New Password Box */}
-          {mode === "login" && forgotOpen ? (
-            <div
-              style={{
-                display: "grid",
-                gap: 10,
-                padding: "12px",
-                borderRadius: 16,
-                background: "#FFFDF6",
-                border: "1.5px dashed #C9A23A",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: "#0F2537",
-                }}
-              >
-                <span>🔐 Reset Password</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForgotOpen(false);
-                    setResetOtpVerified(false);
-                    setResetOtpCode("");
-                  }}
-                  style={{
-                    border: 0,
-                    background: "transparent",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: "#991B1B",
-                    cursor: "pointer",
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-
-              {!resetOtpVerified ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <input
-                    inputMode="numeric"
-                    maxLength={12}
-                    value={resetOtpCode}
-                    onChange={(e) =>
-                      setResetOtpCode(e.target.value.replace(/\D/g, "").slice(0, 12))
-                    }
-                    placeholder="Reset OTP (6–12 digits)"
-                    style={{
-                      ...inputStyle,
-                      padding: "8px 10px",
-                      borderRadius: 10,
-                      border: "1px solid #DFD2B6",
-                      background: "#FFFFFF",
-                      letterSpacing: "0.2em",
-                      fontWeight: 700,
-                    }}
-                  />
-                  {resetOtpSecondsLeft > 0 ? (
-                    <span
-                      style={{ fontSize: 11, fontWeight: 700, color: "#9A7521" }}
-                    >
-                      {Math.floor(resetOtpSecondsLeft / 60)}:
-                      {String(resetOtpSecondsLeft % 60).padStart(2, "0")}
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={
-                      verifyingResetOtp ||
-                      resetOtpCode.replace(/\D/g, "").length < 6
-                    }
-                    onClick={() => void handleVerifyResetOtp()}
-                    style={{
-                      padding: "8px 12px",
-                      borderRadius: 10,
-                      border: 0,
-                      background: "#15803D",
-                      color: "#FFFFFF",
-                      fontSize: 11.5,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {verifyingResetOtp ? "..." : "Verify"}
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div style={fieldRowStyle}>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="New Password (min 8 chars)"
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div style={fieldRowStyle}>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={confirmNewPassword}
-                      onChange={(e) => setConfirmNewPassword(e.target.value)}
-                      placeholder="Confirm New Password"
-                      style={inputStyle}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={resettingPassword}
-                    onClick={() => void handleResetPasswordSubmit()}
-                    style={{
-                      ...primaryBtnStyle,
-                      background:
-                        "linear-gradient(180deg, #15803D 0%, #166534 100%)",
-                      borderColor: "#86EFAC",
-                      color: "#FFFFFF",
-                    }}
-                  >
-                    {resettingPassword ? "Updating..." : "Update Password"}
-                  </button>
-                </>
-              )}
             </div>
           ) : null}
 
