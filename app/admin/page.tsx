@@ -9,6 +9,8 @@ import {
   StoreSettings,
 } from "@/lib/defaultData";
 
+type MediaKind = "image" | "video" | "3d_video";
+
 interface BannerSlide {
   id: string;
   title: string;
@@ -16,7 +18,7 @@ interface BannerSlide {
   description: string;
   buttonText?: string;
   buttonLink?: string;
-  mediaType: "image" | "video" | "3d_video";
+  mediaType: MediaKind;
   mediaUrl: string;
   isActive: boolean;
 }
@@ -33,8 +35,8 @@ interface AdminStoreSettings
     whatsapp?: string;
   };
   banners?: BannerSlide[];
-  heroMediaType?: "image" | "video" | "3d_video";
-  discountMediaType?: "image" | "video" | "3d_video";
+  heroMediaType?: MediaKind;
+  discountMediaType?: MediaKind;
   showHeroBanner?: boolean;
 }
 
@@ -75,9 +77,23 @@ const EMPTY_PRODUCT = {
   active: true,
 };
 
+function normalizeMediaType(val: unknown, fallbackUrl = ""): MediaKind {
+  if (val === "image" || val === "video" || val === "3d_video") return val;
+  if (val === "3d") return "3d_video";
+  return detectMediaType(fallbackUrl);
+}
+
+function detectMediaType(url: string): MediaKind {
+  const lower = (url || "").toLowerCase();
+  if (/\.(glb|gltf)(\?|$)/i.test(lower)) return "3d_video";
+  if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(lower)) return "video";
+  return "image";
+}
+
 function buildInitialSettings(): AdminStoreSettings {
-  const base = DEFAULT_SETTINGS as AdminStoreSettings;
+  const base = DEFAULT_SETTINGS as Partial<AdminStoreSettings>;
   return {
+    ...(DEFAULT_SETTINGS as StoreSettings),
     ...base,
     primaryColor:
       base.primaryColor && base.primaryColor !== "#0F2537"
@@ -85,8 +101,14 @@ function buildInitialSettings(): AdminStoreSettings {
         : "#0F3D2E",
     accentBgColor: base.accentBgColor || "#C8A24A",
     pageBgColor: base.pageBgColor || "#F5F3EC",
-    heroMediaType: base.heroMediaType ?? "image",
-    discountMediaType: base.discountMediaType ?? "image",
+    heroMediaType: normalizeMediaType(
+      base.heroMediaType,
+      base.heroBannerUrl || ""
+    ),
+    discountMediaType: normalizeMediaType(
+      base.discountMediaType,
+      base.discountBannerUrl || ""
+    ),
     footerLogoUrl: base.footerLogoUrl || base.logoUrl || "",
     aboutText:
       base.aboutText ||
@@ -95,15 +117,13 @@ function buildInitialSettings(): AdminStoreSettings {
       ...DEFAULT_SOCIAL,
       ...(base.socialLinks || {}),
     },
-    banners: Array.isArray(base.banners) ? base.banners : [],
+    banners: Array.isArray(base.banners)
+      ? base.banners.map((b) => ({
+          ...b,
+          mediaType: normalizeMediaType(b.mediaType, b.mediaUrl),
+        }))
+      : [],
   };
-}
-
-function detectMediaType(url: string): "image" | "video" | "3d_video" {
-  const lower = (url || "").toLowerCase();
-  if (/\.(glb|gltf)(\?|$)/i.test(lower)) return "3d_video";
-  if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(lower)) return "video";
-  return "image";
 }
 
 export default function AdminPage() {
@@ -151,14 +171,24 @@ export default function AdminPage() {
           setSettings((prev) => ({
             ...prev,
             ...incoming,
-            heroMediaType: incoming.heroMediaType ?? prev.heroMediaType ?? "image",
-            discountMediaType:
-              incoming.discountMediaType ?? prev.discountMediaType ?? "image",
+            heroMediaType: normalizeMediaType(
+              incoming.heroMediaType ?? prev.heroMediaType,
+              incoming.heroBannerUrl || prev.heroBannerUrl || ""
+            ),
+            discountMediaType: normalizeMediaType(
+              incoming.discountMediaType ?? prev.discountMediaType,
+              incoming.discountBannerUrl || prev.discountBannerUrl || ""
+            ),
             socialLinks: {
               ...DEFAULT_SOCIAL,
               ...(incoming.socialLinks || {}),
             },
-            banners: Array.isArray(incoming.banners) ? incoming.banners : [],
+            banners: Array.isArray(incoming.banners)
+              ? incoming.banners.map((b) => ({
+                  ...b,
+                  mediaType: normalizeMediaType(b.mediaType, b.mediaUrl),
+                }))
+              : prev.banners || [],
           }));
         }
       }
@@ -294,7 +324,10 @@ export default function AdminPage() {
       const payload: AdminStoreSettings = {
         ...settings,
         heroBannerUrl: firstActive?.mediaUrl || settings.heroBannerUrl || "",
-        heroMediaType: firstActive?.mediaType || settings.heroMediaType || "image",
+        heroMediaType: normalizeMediaType(
+          firstActive?.mediaType || settings.heroMediaType,
+          firstActive?.mediaUrl || settings.heroBannerUrl || ""
+        ),
         footerLogoUrl: settings.footerLogoUrl || settings.logoUrl || "",
         socialLinks: {
           ...DEFAULT_SOCIAL,
@@ -1126,7 +1159,7 @@ export default function AdminPage() {
                     value={b.mediaType}
                     onChange={(e) =>
                       updateBannerSlide(idx, {
-                        mediaType: e.target.value as BannerSlide["mediaType"],
+                        mediaType: normalizeMediaType(e.target.value, b.mediaUrl),
                       })
                     }
                     className="px-3 py-2 rounded-xl border border-[#DDD5C4] bg-white text-xs"
