@@ -12,7 +12,6 @@ import {
   buildCustomerId,
   classifyOrderStatus,
   getStageIndex,
-  TRACKING_STAGES,
   withCacheBust,
 } from "@/lib/utils";
 
@@ -48,21 +47,15 @@ interface OrderRow {
   order_number: string;
   tracking_code?: string;
   courier_name?: string;
-  courier_tracking_url?: string;
   hub_status?: string;
   total: number;
   delivery_charge?: number;
-  advance_amount?: number;
   payment_method?: string;
-  transaction_id?: string;
-  order_status: string;
   payment_status: string;
+  order_status: string;
   delivery_address?: string;
   created_at: string;
   updated_at?: string;
-  phone?: string;
-  customer_email?: string;
-  customer_id?: string;
   items?: OrderItemRow[];
 }
 
@@ -111,8 +104,8 @@ interface SupportMessageRow {
 }
 
 type NavTab =
-  | "profile"
   | "dashboard"
+  | "profile"
   | "orders"
   | "track"
   | "reviews"
@@ -125,7 +118,7 @@ type NavTab =
   | "chat";
 
 const FOREST = "#0F3D2E";
-const FOREST_DARK = "#0A2A20";
+const FOREST_DARK = "#09281E";
 const CREAM = "#F5F3EC";
 const GOLD = "#C8A24A";
 
@@ -225,9 +218,22 @@ export default function AccountPage() {
     const sb = getSupabaseClient();
     if (!sb) return;
     const [addrRes, revRes, notifRes] = await Promise.all([
-      sb.from("customer_addresses").select("*").eq("customer_id", uid).order("is_default", { ascending: false }),
-      sb.from("product_reviews").select("*").eq("customer_id", uid).order("created_at", { ascending: false }),
-      sb.from("customer_notifications").select("*").eq("customer_id", uid).order("created_at", { ascending: false }).limit(50),
+      sb
+        .from("customer_addresses")
+        .select("*")
+        .eq("customer_id", uid)
+        .order("is_default", { ascending: false }),
+      sb
+        .from("product_reviews")
+        .select("*")
+        .eq("customer_id", uid)
+        .order("created_at", { ascending: false }),
+      sb
+        .from("customer_notifications")
+        .select("*")
+        .eq("customer_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(50),
     ]);
     if (Array.isArray(addrRes.data)) setAddresses(addrRes.data as AddressRow[]);
     if (Array.isArray(revRes.data)) setReviews(revRes.data as ReviewRow[]);
@@ -373,7 +379,8 @@ export default function AccountPage() {
     try {
       const sb = getSupabaseClient();
       if (!sb) return;
-      const cleanAvatar = avatarUrl && !avatarUrl.startsWith("data:") ? avatarUrl.trim() : null;
+      const cleanAvatar =
+        avatarUrl && !avatarUrl.startsWith("data:") ? avatarUrl.trim() : null;
       const { error } = await sb
         .from("customer_profiles")
         .update({
@@ -413,10 +420,7 @@ export default function AccountPage() {
       .insert({ ...addrForm, customer_id: user.id })
       .select("*")
       .single();
-    if (error) {
-      setErr(error.message);
-      return;
-    }
+    if (error) return setErr(error.message);
     setAddresses((prev) => [data as AddressRow, ...prev]);
     setMsg("✅ নতুন ঠিকানা সংরক্ষণ করা হয়েছে।");
   };
@@ -529,7 +533,12 @@ export default function AccountPage() {
   };
 
   const stats = useMemo(() => {
-    let pending = 0, processing = 0, delivered = 0, cancelled = 0, returned = 0, spent = 0;
+    let pending = 0,
+      processing = 0,
+      delivered = 0,
+      cancelled = 0,
+      returned = 0,
+      spent = 0;
     for (const o of orders) {
       const k = classifyOrderStatus(o.hub_status || o.order_status);
       if (k === "delivered") delivered += 1;
@@ -585,34 +594,74 @@ export default function AccountPage() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F5F3EC] text-[#0F3D2E]">
-      {/* Top Strip */}
-      <div className="bg-[#0F3D2E] px-4 py-2 text-[11px] text-[#F5F3EC]">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
+    <div className="ibro-acc-root">
+      <style>{`
+        .ibro-acc-root { min-height: 100vh; background: ${CREAM}; color: ${FOREST}; font-family: 'Hind Siliguri', 'DM Sans', sans-serif; }
+        .ibro-topstrip { background: ${FOREST_DARK}; color: #F5F3EC; font-size: 11px; padding: 7px 16px; }
+        .ibro-topstrip-inner { max-width: 1320px; margin: 0 auto; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .ibro-header { background: #FFFFFF; border-bottom: 1px solid #E3DDD0; position: sticky; top: 0; z-index: 30; }
+        .ibro-header-inner { max-width: 1320px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+        .ibro-brand { text-decoration: none; color: ${FOREST}; font-weight: 800; font-size: 20px; line-height: 1.05; display: block; }
+        .ibro-brand span { display: block; font-size: 10px; color: ${GOLD}; font-weight: 700; }
+        .ibro-search { flex: 1; max-width: 440px; border: 1px solid #D9D2C5; background: #FAF9F5; border-radius: 9999px; padding: 9px 16px; font-size: 12px; color: ${FOREST}; }
+        .ibro-navlinks { display: flex; align-items: center; gap: 14px; font-size: 12px; font-weight: 700; }
+        .ibro-navlinks a { color: ${FOREST}; text-decoration: none; }
+        .ibro-chat-pill { background: #FFFFFF; color: ${FOREST}; border: 1.5px solid ${FOREST}; border-radius: 9999px; padding: 6px 12px; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .ibro-wrap { max-width: 1320px; margin: 0 auto; padding: 22px 16px 48px; display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 22px; align-items: start; }
+        .ibro-side { background: ${FOREST}; color: #FFFFFF; border-radius: 24px; padding: 20px 14px; position: sticky; top: 82px; }
+        .ibro-side-top { text-align: center; border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 16px; margin-bottom: 12px; }
+        .ibro-avatar-wrap { position: relative; display: inline-block; cursor: pointer; }
+        .ibro-avatar-img { width: 84px; height: 84px; border-radius: 9999px; object-fit: cover; border: 2.5px solid ${GOLD}; background: ${GOLD}; color: ${FOREST}; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 26px; }
+        .ibro-cam { position: absolute; right: 0; bottom: 0; background: ${GOLD}; color: ${FOREST}; border-radius: 9999px; padding: 3px 6px; font-size: 10px; font-weight: 800; }
+        .ibro-side-name { color: #FFFFFF; font-weight: 700; font-size: 16px; margin-top: 10px; }
+        .ibro-side-email { color: rgba(255,255,255,0.78); font-size: 11px; word-break: break-all; }
+        .ibro-badge { display: inline-block; margin-top: 8px; background: ${GOLD}; color: ${FOREST}; font-size: 10px; font-weight: 800; padding: 3px 10px; border-radius: 9999px; }
+        .ibro-menu-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 0; background: transparent; color: #FFFFFF; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; margin-bottom: 3px; }
+        .ibro-menu-btn:hover { background: rgba(255,255,255,0.1); }
+        .ibro-menu-active { background: ${CREAM}; color: ${FOREST}; font-weight: 800; }
+        .ibro-side-foot { text-align: center; border-top: 1px solid rgba(255,255,255,0.14); margin-top: 14px; padding-top: 12px; color: ${GOLD}; font-size: 11px; }
+        .ibro-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+        .ibro-welcome-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+        .ibro-pts-pill { background: ${FOREST}; color: #FFFFFF; border: 0; border-radius: 9999px; padding: 9px 16px; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .ibro-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+        .ibro-stat-card { background: #FFFFFF; border: 1px solid #E5DEC9; border-radius: 18px; padding: 14px 10px; text-align: center; cursor: pointer; color: ${FOREST}; }
+        .ibro-stat-val { font-size: 24px; font-weight: 800; margin-top: 4px; }
+        .ibro-stat-lbl { font-size: 11.5px; color: #5B6E66; }
+        .ibro-dash-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; }
+        .ibro-card { background: #FFFFFF; border: 1px solid #E5DEC9; border-radius: 22px; padding: 20px; }
+        .ibro-order-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #FAF9F5; border: 1px solid #ECE6D8; border-radius: 16px; padding: 12px; }
+        .ibro-btn-green { background: ${FOREST}; color: #FFFFFF; border: 0; border-radius: 9999px; padding: 7px 14px; font-size: 11.5px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block; }
+        .ibro-btn-outline { background: #FFFFFF; color: ${FOREST}; border: 1px solid ${FOREST}; border-radius: 9999px; padding: 7px 14px; font-size: 11.5px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block; }
+        .ibro-input { width: 100%; box-sizing: border-box; border: 1px solid #D8D1C2; background: #FAF9F5; border-radius: 12px; padding: 9px 12px; font-size: 12.5px; color: ${FOREST}; }
+        .ibro-footer { background: ${FOREST}; color: #FFFFFF; padding: 26px 16px; margin-top: 32px; font-size: 12px; }
+        .ibro-footer-inner { max-width: 1320px; margin: 0 auto; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+        @media (max-width: 1080px) { .ibro-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ibro-dash-grid { grid-template-columns: 1fr; } }
+        @media (max-width: 900px) { .ibro-wrap { grid-template-columns: 1fr; } .ibro-side { position: static; } .ibro-search { display: none; } }
+      `}</style>
+
+      <div className="ibro-topstrip">
+        <div className="ibro-topstrip-inner">
           <span>Free Delivery Across Bangladesh  |  Secure Payment  |  Easy Return</span>
           <span>Welcome to IBRO</span>
         </div>
       </div>
 
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-[#E3DDD0] bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
-          <Link href="/" className="text-xl font-extrabold tracking-tight text-[#0F3D2E]">
-            IBRO <span className="block text-[10px] font-semibold text-[#C8A24A]">Fashion House</span>
+      <header className="ibro-header">
+        <div className="ibro-header-inner">
+          <Link href="/" className="ibro-brand">
+            IBRO <span>Fashion House</span>
           </Link>
-          <div className="hidden flex-1 max-w-md md:block">
-            <input
-              placeholder="Search for products, ID or category..."
-              className="w-full rounded-full border border-[#D8D1C2] bg-[#F8F6F1] px-4 py-2 text-xs outline-none"
-            />
-          </div>
-          <nav className="flex items-center gap-4 text-xs font-semibold">
+          <input
+            className="ibro-search"
+            placeholder="Search for products, ID or category..."
+          />
+          <nav className="ibro-navlinks">
             <Link href="/">Home</Link>
             <Link href="/shop">Shop</Link>
             <button
               type="button"
+              className="ibro-chat-pill"
               onClick={() => setActiveTab("chat")}
-              className="rounded-full border border-[#0F3D2E] px-3 py-1.5 text-[#0F3D2E]"
             >
               Chat ({customerCode})
             </button>
@@ -621,11 +670,11 @@ export default function AccountPage() {
       </header>
 
       {checkingSession ? (
-        <div className="mx-auto my-16 max-w-md rounded-2xl bg-white p-8 text-center shadow-sm">
+        <div style={{ maxWidth: 440, margin: "60px auto" }} className="ibro-card">
           Session যাচাই করা হচ্ছে...
         </div>
       ) : !user ? (
-        <div className="mx-auto my-10 max-w-xl px-4">
+        <div style={{ maxWidth: 560, margin: "36px auto", padding: "0 16px" }}>
           <AuthModalOrPage
             defaultMode="login"
             initialEmail={initialAuthEmail}
@@ -634,391 +683,431 @@ export default function AccountPage() {
           />
         </div>
       ) : (
-        <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-[270px_minmax(0,1fr)]">
-          {/* Left Sidebar (Image Theme) */}
-          <aside className="flex flex-col justify-between rounded-3xl bg-[#0F3D2E] p-5 text-white shadow-sm">
-            <div>
-              <div className="flex flex-col items-center border-b border-white/15 pb-5 text-center">
-                <label className="relative cursor-pointer">
+        <div className="ibro-wrap">
+          <aside className="ibro-side">
+            <div className="ibro-side-top">
+              <label className="ibro-avatar-wrap">
+                {avatarUrl ? (
                   <img
-                    src={
-                      avatarUrl
-                        ? withCacheBust(avatarUrl, mediaKey)
-                        : `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName || user.full_name)}&background=C8A24A&color=0F3D2E`
-                    }
+                    src={withCacheBust(avatarUrl, mediaKey)}
                     alt={fullName || user.full_name}
-                    className="h-20 w-20 rounded-full border-2 border-[#C8A24A] object-cover"
+                    className="ibro-avatar-img"
                   />
-                  <span className="absolute bottom-0 right-0 rounded-full bg-[#C8A24A] px-1.5 py-0.5 text-[10px] font-bold text-[#0F3D2E]">
-                    📷
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => void handleAvatarUpload(e.target.files)}
-                  />
-                </label>
-                <div className="mt-3 text-base font-bold">{fullName || user.full_name}</div>
-                <div className="text-[11px] text-white/75">{user.email}</div>
-                <div className="mt-2 rounded-full bg-[#C8A24A] px-3 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
-                  ★ {user.account_status === "active" ? "Gold Member" : user.account_status} • {customerCode}
-                </div>
-              </div>
-
-              <div className="mt-4 space-y-1">
-                {NAV_ITEMS.map((item) => {
-                  const active = activeTab === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => setActiveTab(item.key)}
-                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
-                        active
-                          ? "bg-[#F5F3EC] text-[#0F3D2E] font-bold"
-                          : "text-white/90 hover:bg-white/10"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <span>{item.icon}</span>
-                        <span>{item.label}</span>
-                      </span>
-                      {item.key === "notifications" && unreadCount > 0 ? (
-                        <span className="rounded-full bg-[#C8A24A] px-2 py-0.5 text-[10px] font-bold text-[#0F3D2E]">
-                          {unreadCount}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold text-rose-200 hover:bg-white/10"
-                >
-                  <span>↪</span>
-                  <span>Logout</span>
-                </button>
+                ) : (
+                  <div className="ibro-avatar-img">
+                    {(fullName || user.full_name || "IB")
+                      .split(" ")
+                      .map((p) => p[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase()}
+                  </div>
+                )}
+                <span className="ibro-cam">📷</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  onChange={(e) => void handleAvatarUpload(e.target.files)}
+                />
+              </label>
+              <div className="ibro-side-name">{fullName || user.full_name}</div>
+              <div className="ibro-side-email">{user.email}</div>
+              <div className="ibro-badge">
+                ★ {user.account_status === "active" ? "Gold Member" : user.account_status} • {customerCode}
               </div>
             </div>
 
-            <div className="mt-6 border-t border-white/15 pt-4 text-center text-[11px] text-[#C8A24A]">
-              IBRO Fashion House
-              <div className="text-[10px] text-white/70">“Style that feels like you.”</div>
+            <div>
+              {NAV_ITEMS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActiveTab(item.key)}
+                  className={`ibro-menu-btn ${activeTab === item.key ? "ibro-menu-active" : ""}`}
+                >
+                  <span>
+                    {item.icon} &nbsp;{item.label}
+                  </span>
+                  {item.key === "notifications" && unreadCount > 0 ? (
+                    <span
+                      style={{
+                        background: GOLD,
+                        color: FOREST,
+                        borderRadius: 9999,
+                        padding: "1px 7px",
+                        fontSize: 10,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {unreadCount}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="ibro-menu-btn"
+                style={{ color: "#FCA5A5", marginTop: 6 }}
+              >
+                <span>↪ &nbsp;Logout</span>
+              </button>
+            </div>
+
+            <div className="ibro-side-foot">
+              <div style={{ fontWeight: 800, fontSize: 14 }}>IBRO Fashion House</div>
+              <div style={{ color: "rgba(255,255,255,0.75)", fontSize: 10 }}>
+                “Style that feels like you.”
+              </div>
             </div>
           </aside>
 
-          {/* Right Content */}
-          <section className="space-y-5">
+          <main className="ibro-main">
             {msg ? (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+              <div
+                style={{
+                  background: "#ECFDF5",
+                  border: "1px solid #A7F3D0",
+                  color: "#065F46",
+                  padding: "10px 14px",
+                  borderRadius: 14,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
                 {msg}
               </div>
             ) : null}
             {err ? (
-              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+              <div
+                style={{
+                  background: "#FEF2F2",
+                  border: "1px solid #FECACA",
+                  color: "#B91C1C",
+                  padding: "10px 14px",
+                  borderRadius: 14,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
                 {err}
               </div>
             ) : null}
 
-            {/* Top Welcome + Points Pill */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="ibro-welcome-row">
               <div>
-                <h1 className="text-2xl font-extrabold text-[#0F3D2E]">
+                <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800 }}>
                   Hello, {fullName || user.full_name}! 👋
                 </h1>
-                <p className="text-xs text-[#5A6D65]">Welcome back to IBRO Fashion House</p>
+                <div style={{ fontSize: 12, color: "#5B6E66" }}>
+                  Welcome back to IBRO Fashion House
+                </div>
               </div>
               <button
                 type="button"
+                className="ibro-pts-pill"
                 onClick={() => setActiveTab("points")}
-                className="rounded-full bg-[#0F3D2E] px-4 py-2 text-xs font-bold text-[#F5F3EC]"
               >
                 ★ Your Points: {stats.availablePoints} pts
               </button>
             </div>
 
-            {/* 2. Dashboard Overview */}
             {activeTab === "dashboard" && (
               <>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <div className="ibro-stats">
                   {[
-                    { label: "Total Orders", val: stats.totalOrders, tab: "orders" as NavTab, icon: "🛒" },
-                    { label: "Delivered", val: stats.delivered, tab: "orders" as NavTab, icon: "✅" },
-                    { label: "Cancelled", val: stats.cancelled, tab: "orders" as NavTab, icon: "✕" },
-                    { label: "Returns", val: stats.returned, tab: "orders" as NavTab, icon: "↩" },
-                    { label: "Rating", val: `${stats.avgRating}/5`, tab: "reviews" as NavTab, icon: "⭐" },
+                    { label: "Total Orders", val: stats.totalOrders, icon: "🛒", tab: "orders" as NavTab },
+                    { label: "Delivered", val: stats.delivered, icon: "✅", tab: "orders" as NavTab },
+                    { label: "Cancelled", val: stats.cancelled, icon: "✕", tab: "orders" as NavTab },
+                    { label: "Returns", val: stats.returned, icon: "↩", tab: "orders" as NavTab },
+                    { label: "Rating", val: `${stats.avgRating}/5`, icon: "⭐", tab: "reviews" as NavTab },
                   ].map((s) => (
                     <button
                       key={s.label}
                       type="button"
+                      className="ibro-stat-card"
                       onClick={() => setActiveTab(s.tab)}
-                      className="rounded-2xl border border-[#E5DEC9] bg-white p-4 text-center shadow-sm transition hover:border-[#0F3D2E]"
                     >
-                      <div className="text-lg">{s.icon}</div>
-                      <div className="mt-1 text-2xl font-extrabold text-[#0F3D2E]">{s.val}</div>
-                      <div className="text-xs text-[#5A6D65]">{s.label}</div>
+                      <div style={{ fontSize: 18 }}>{s.icon}</div>
+                      <div className="ibro-stat-val">{s.val}</div>
+                      <div className="ibro-stat-lbl">{s.label}</div>
                     </button>
                   ))}
                 </div>
 
-                <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
-                  <div className="rounded-3xl border border-[#E5DEC9] bg-white p-5">
-                    <div className="mb-4 flex items-center justify-between">
-                      <h2 className="text-base font-bold">🛍 My Orders</h2>
+                <div className="ibro-dash-grid">
+                  <div className="ibro-card">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: 14,
+                      }}
+                    >
+                      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>🛍 My Orders</h2>
                       <button
                         type="button"
+                        className="ibro-btn-green"
                         onClick={() => setActiveTab("orders")}
-                        className="rounded-full bg-[#0F3D2E] px-3.5 py-1.5 text-xs font-bold text-white"
                       >
                         View All Orders →
                       </button>
                     </div>
-                    <div className="space-y-3">
-                      {orders.slice(0, 3).map((o) => {
-                        const item = o.items?.[0];
-                        return (
-                          <div
-                            key={o.id}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#ECE6D8] bg-[#FAF9F5] p-3"
-                          >
-                            <div className="flex items-center gap-3">
-                              <img
-                                src={item?.image_url || "https://via.placeholder.com/64"}
-                                alt={item?.name || o.order_number}
-                                className="h-16 w-14 rounded-xl object-cover"
-                              />
-                              <div>
-                                <div className="text-sm font-bold">{item?.name || `Order #${o.order_number}`}</div>
-                                <div className="text-[11px] text-[#5A6D65]">
-                                  Order ID: #{o.order_number} • {o.payment_status}
-                                </div>
-                                <div className="mt-1 flex items-center gap-2">
-                                  <span className="text-xs font-bold">৳{Number(o.total || 0).toLocaleString("en-BD")}</span>
-                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                    {o.hub_status || o.order_status}
-                                  </span>
+                    {orders.length === 0 ? (
+                      <div style={{ padding: 28, textAlign: "center", fontSize: 12.5, color: "#5B6E66" }}>
+                        আপনার কোনো অর্ডার পাওয়া যায়নি।
+                      </div>
+                    ) : (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        {orders.slice(0, 3).map((o) => {
+                          const item = o.items?.[0];
+                          return (
+                            <div key={o.id} className="ibro-order-item">
+                              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                                <img
+                                  src={item?.image_url || "https://via.placeholder.com/64"}
+                                  alt={item?.name || o.order_number}
+                                  style={{ width: 54, height: 64, borderRadius: 10, objectFit: "cover" }}
+                                />
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                                    {item?.name || `Order #${o.order_number}`}
+                                  </div>
+                                  <div style={{ fontSize: 11, color: "#5B6E66" }}>
+                                    Order ID: #{o.order_number} • {o.payment_status}
+                                  </div>
+                                  <div style={{ marginTop: 4, display: "flex", gap: 8, alignItems: "center" }}>
+                                    <strong style={{ fontSize: 12.5 }}>
+                                      ৳{Number(o.total || 0).toLocaleString("en-BD")}
+                                    </strong>
+                                    <span
+                                      style={{
+                                        background: "#DCFCE7",
+                                        color: "#15803D",
+                                        fontSize: 10,
+                                        fontWeight: 700,
+                                        padding: "2px 8px",
+                                        borderRadius: 9999,
+                                      }}
+                                    >
+                                      {o.hub_status || o.order_status}
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+                                <button
+                                  type="button"
+                                  className="ibro-btn-green"
+                                  onClick={() => {
+                                    setSelectedOrder(o);
+                                    setActiveTab("track");
+                                  }}
+                                >
+                                  Track Order →
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedOrder(o)}
+                                  style={{ background: "none", border: 0, color: FOREST, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}
+                                >
+                                  View Details
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex flex-col gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedOrder(o);
-                                  setActiveTab("track");
-                                }}
-                                className="rounded-full bg-[#0F3D2E] px-3.5 py-1.5 text-[11px] font-bold text-white"
-                              >
-                                Track Order →
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedOrder(o)}
-                                className="text-[11px] font-semibold text-[#0F3D2E] underline"
-                              >
-                                View Details
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="rounded-3xl border border-[#E5DEC9] bg-white p-5">
-                    <h2 className="text-base font-bold">📍 Track Your Package</h2>
-                    <div className="mt-3 flex gap-2">
+                  <div className="ibro-card">
+                    <h2 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 800 }}>
+                      📍 Track Your Package
+                    </h2>
+                    <div style={{ display: "flex", gap: 8 }}>
                       <input
+                        className="ibro-input"
                         value={trackingQuery}
                         onChange={(e) => setTrackingQuery(e.target.value)}
                         placeholder="Enter Tracking ID (e.g. ST123456789)"
-                        className="flex-1 rounded-full border border-[#D8D1C2] bg-[#FAF9F5] px-4 py-2 text-xs"
                       />
                       <button
                         type="button"
+                        className="ibro-btn-green"
                         onClick={() => setActiveTab("track")}
-                        className="rounded-full bg-[#0F3D2E] px-4 py-2 text-xs font-bold text-white"
                       >
                         Track
                       </button>
                     </div>
-                    <div className="mt-4 rounded-2xl bg-[#0F3D2E] px-4 py-2.5 text-xs font-bold text-white flex justify-between">
+                    <div
+                      style={{
+                        marginTop: 12,
+                        background: FOREST,
+                        color: "#FFFFFF",
+                        borderRadius: 14,
+                        padding: "10px 14px",
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        display: "flex",
+                        justifyContent: "space-between",
+                      }}
+                    >
                       <span>✓ Tracking ID: {trackedOrder?.tracking_code || "N/A"}</span>
-                      <span className="text-[#C8A24A]">{trackedOrder?.hub_status || trackedOrder?.order_status || "Pending"}</span>
+                      <span style={{ color: GOLD }}>
+                        {trackedOrder?.hub_status || trackedOrder?.order_status || "Pending"}
+                      </span>
                     </div>
-                    <div className="mt-4 space-y-2.5 border-l-2 border-[#0F3D2E]/25 pl-4">
-                      {["Order Confirmed", "Processing", "In Courier", "In Inquiry", "Out for Delivery", "Delivered"].map(
-                        (st, idx) => {
-                          const cur = trackedOrder ? getStageIndex(trackedOrder.hub_status || trackedOrder.order_status) : 0;
-                          return (
-                            <div key={st} className="text-xs">
-                              <span className={idx <= cur ? "font-bold text-[#0F3D2E]" : "text-slate-400"}>
-                                {idx <= cur ? "● " : "○ "}
-                                {st}
-                              </span>
-                            </div>
-                          );
-                        }
-                      )}
+                    <div style={{ marginTop: 14, borderLeft: `2px solid ${FOREST}`, paddingLeft: 14, display: "grid", gap: 10 }}>
+                      {[
+                        "Order Confirmed",
+                        "Processing",
+                        "In Courier",
+                        "In Inquiry",
+                        "Out for Delivery",
+                        "Delivered",
+                      ].map((st, idx) => {
+                        const cur = trackedOrder
+                          ? getStageIndex(trackedOrder.hub_status || trackedOrder.order_status)
+                          : 0;
+                        return (
+                          <div key={st} style={{ fontSize: 12, fontWeight: idx <= cur ? 700 : 500, color: idx <= cur ? FOREST : "#94A3B8" }}>
+                            {idx <= cur ? "● " : "○ "}
+                            {st}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: 16,
+                        paddingTop: 12,
+                        borderTop: "1px solid #ECE6D8",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ fontSize: 11.5 }}>
+                        <strong>Need Help?</strong>
+                        <div style={{ color: "#5B6E66" }}>Contact our support team anytime.</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="ibro-btn-green"
+                        onClick={() => setActiveTab("chat")}
+                      >
+                        Contact Us →
+                      </button>
                     </div>
                   </div>
                 </div>
               </>
             )}
 
-            {/* 1. My Profile */}
             {activeTab === "profile" && (
-              <form onSubmit={handleSaveProfile} className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-[#ECE6D8] pb-3">
-                  <div>
-                    <h2 className="text-lg font-bold">My Profile</h2>
-                    <p className="text-xs text-[#5A6D65]">
-                      Member since: {user.created_at ? new Date(user.created_at).toLocaleDateString("en-GB") : "N/A"} • Status: {user.account_status || "active"}
-                    </p>
-                  </div>
+              <form onSubmit={handleSaveProfile} className="ibro-card" style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>My Profile</h2>
                   <button
                     type="button"
+                    className="ibro-btn-outline"
                     onClick={() => setIsEditingProfile((v) => !v)}
-                    className="rounded-full border border-[#0F3D2E] px-4 py-1.5 text-xs font-bold"
                   >
                     ✏️ {isEditingProfile ? "Cancel Edit" : "Edit Profile"}
                   </button>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-xs font-semibold">
-                    Full Name
-                    <input disabled={!isEditingProfile} value={fullName} onChange={(e) => setFullName(e.target.value)} className="mt-1 w-full rounded-xl border border-[#D8D1C2] bg-[#FAF9F5] px-3 py-2 text-sm" />
-                  </label>
-                  <label className="text-xs font-semibold">
-                    Email Address
-                    <input disabled value={user.email} className="mt-1 w-full rounded-xl border border-[#E5DEC9] bg-slate-100 px-3 py-2 text-sm" />
-                  </label>
-                  <label className="text-xs font-semibold">
-                    Mobile Number
-                    <input disabled={!isEditingProfile} value={phone} onChange={(e) => setPhone(e.target.value)} className="mt-1 w-full rounded-xl border border-[#D8D1C2] bg-[#FAF9F5] px-3 py-2 text-sm" />
-                  </label>
-                  <label className="text-xs font-semibold">
-                    WhatsApp Number
-                    <input disabled={!isEditingProfile} value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} className="mt-1 w-full rounded-xl border border-[#D8D1C2] bg-[#FAF9F5] px-3 py-2 text-sm" />
-                  </label>
-                  <label className="text-xs font-semibold sm:col-span-2">
-                    Address
-                    <textarea disabled={!isEditingProfile} rows={2} value={address} onChange={(e) => setAddress(e.target.value)} className="mt-1 w-full rounded-xl border border-[#D8D1C2] bg-[#FAF9F5] px-3 py-2 text-sm" />
-                  </label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+                  <input disabled={!isEditingProfile} className="ibro-input" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" />
+                  <input disabled className="ibro-input" value={user.email} />
+                  <input disabled={!isEditingProfile} className="ibro-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number" />
+                  <input disabled={!isEditingProfile} className="ibro-input" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" />
                 </div>
+                <textarea disabled={!isEditingProfile} rows={2} className="ibro-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" />
                 {isEditingProfile && (
-                  <button type="submit" disabled={saving || uploadingAvatar} className="rounded-full bg-[#0F3D2E] px-6 py-2.5 text-xs font-bold text-white">
+                  <button type="submit" disabled={saving || uploadingAvatar} className="ibro-btn-green" style={{ width: "fit-content" }}>
                     {saving ? "Saving..." : "Save Profile"}
                   </button>
                 )}
               </form>
             )}
 
-            {/* 3. My Orders */}
             {activeTab === "orders" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-4">
-                <div className="flex flex-wrap gap-2">
+              <div className="ibro-card" style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {["all", "pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"].map((f) => (
                     <button
                       key={f}
                       type="button"
                       onClick={() => setOrderFilter(f)}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold capitalize ${
-                        orderFilter === f ? "bg-[#0F3D2E] text-white" : "bg-[#F5F3EC] text-[#0F3D2E]"
-                      }`}
+                      className={orderFilter === f ? "ibro-btn-green" : "ibro-btn-outline"}
                     >
                       {f === "all" ? "All Orders" : f}
                     </button>
                   ))}
                 </div>
-                <div className="space-y-3">
-                  {filteredOrders.map((o) => {
-                    const item = o.items?.[0];
-                    return (
-                      <div key={o.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E5DEC9] bg-[#FAF9F5] p-4">
-                        <div className="flex items-center gap-3">
-                          <img src={item?.image_url || "https://via.placeholder.com/64"} alt={item?.name || ""} className="h-16 w-16 rounded-xl object-cover" />
-                          <div className="text-xs space-y-0.5">
-                            <div className="text-sm font-bold">{item?.name || `Order #${o.order_number}`}</div>
-                            <div>Order ID: #{o.order_number} • Date: {new Date(o.created_at).toLocaleDateString("en-GB")}</div>
-                            <div>Qty: {item?.quantity || 1} • Size: {item?.size || "-"} • Color: {item?.color || "-"}</div>
-                            <div>Total: ৳{Number(o.total || 0).toLocaleString("en-BD")} • Delivery: ৳{Number(o.delivery_charge || 0)} • Payment: {o.payment_status}</div>
-                          </div>
+                {filteredOrders.map((o) => {
+                  const item = o.items?.[0];
+                  return (
+                    <div key={o.id} className="ibro-order-item">
+                      <div>
+                        <div style={{ fontWeight: 800 }}>
+                          {item?.name || `Order #${o.order_number}`} (#{o.order_number})
                         </div>
-                        <div className="flex gap-2">
-                          <button type="button" onClick={() => setSelectedOrder(o)} className="rounded-full border border-[#0F3D2E] px-3 py-1.5 text-xs font-bold">
-                            View Details
-                          </button>
-                          <button type="button" onClick={() => { setSelectedOrder(o); setActiveTab("track"); }} className="rounded-full bg-[#0F3D2E] px-3.5 py-1.5 text-xs font-bold text-white">
-                            Track Order
-                          </button>
+                        <div style={{ fontSize: 11.5, color: "#5B6E66" }}>
+                          Qty: {item?.quantity || 1} • Size: {item?.size || "-"} • Color: {item?.color || "-"} • Total: ৳{Number(o.total || 0).toLocaleString("en-BD")}
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button type="button" className="ibro-btn-outline" onClick={() => setSelectedOrder(o)}>
+                          View Details
+                        </button>
+                        <button type="button" className="ibro-btn-green" onClick={() => { setSelectedOrder(o); setActiveTab("track"); }}>
+                          Track Order
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
-            {/* 4. Track Package */}
             {activeTab === "track" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-4">
-                <h2 className="text-lg font-bold">Track Package</h2>
-                <input
-                  value={trackingQuery}
-                  onChange={(e) => setTrackingQuery(e.target.value)}
-                  placeholder="Enter Tracking ID or Order Number"
-                  className="w-full rounded-xl border border-[#D8D1C2] bg-[#FAF9F5] px-4 py-2.5 text-sm"
-                />
-                {trackedOrder ? (
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="rounded-2xl bg-[#FAF9F5] p-4 text-xs space-y-1.5">
-                      <div><strong>Tracking ID:</strong> {trackedOrder.tracking_code || "Pending"}</div>
-                      <div><strong>Courier:</strong> {trackedOrder.courier_name || "Steadfast / Pathao"}</div>
-                      <div><strong>Booked:</strong> {new Date(trackedOrder.created_at).toLocaleString("en-GB")}</div>
-                      <div><strong>Last Update:</strong> {new Date(trackedOrder.updated_at || trackedOrder.created_at).toLocaleString("en-GB")}</div>
-                      <div><strong>Current Status:</strong> {trackedOrder.hub_status || trackedOrder.order_status}</div>
-                      <div><strong>Delivery Address:</strong> {trackedOrder.delivery_address || address || "N/A"}</div>
-                      <button type="button" onClick={() => setActiveTab("chat")} className="mt-2 rounded-full bg-[#0F3D2E] px-4 py-2 text-xs font-bold text-white">
-                        Contact Support
-                      </button>
-                    </div>
-                    <div className="space-y-2">
-                      {["Order Confirmed", "Processing", "In Courier", "In Inquiry", "Out for Delivery", "Delivered"].map((st, i) => {
-                        const activeIdx = getStageIndex(trackedOrder.hub_status || trackedOrder.order_status);
-                        return (
-                          <div key={st} className={`rounded-xl border px-3 py-2 text-xs font-bold ${i <= activeIdx ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-[#E5DEC9] bg-white text-slate-400"}`}>
-                            {i + 1}. {st}
-                          </div>
-                        );
-                      })}
-                    </div>
+              <div className="ibro-card" style={{ display: "grid", gap: 12 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Track Package</h2>
+                <input className="ibro-input" value={trackingQuery} onChange={(e) => setTrackingQuery(e.target.value)} placeholder="Enter Tracking ID or Order Number" />
+                {trackedOrder && (
+                  <div style={{ fontSize: 12.5, lineHeight: 1.7 }}>
+                    <div><strong>Tracking ID:</strong> {trackedOrder.tracking_code || "Pending"}</div>
+                    <div><strong>Courier:</strong> {trackedOrder.courier_name || "Steadfast / Pathao"}</div>
+                    <div><strong>Status:</strong> {trackedOrder.hub_status || trackedOrder.order_status}</div>
+                    <div><strong>Address:</strong> {trackedOrder.delivery_address || address || "N/A"}</div>
                   </div>
-                ) : null}
+                )}
               </div>
             )}
 
-            {/* 5. My Reviews */}
             {activeTab === "reviews" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-bold">My Reviews &amp; Rating ({stats.avgRating}/5 • {reviews.length} reviews)</h2>
-                </div>
-                <form onSubmit={handleSubmitReview} className="grid gap-3 rounded-2xl bg-[#FAF9F5] p-4 sm:grid-cols-2">
-                  <select value={reviewOrderId} onChange={(e) => setReviewOrderId(e.target.value)} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs">
-                    <option value="">কেনা অর্ডার নির্বাচন করুন (Verified Buyer)</option>
+              <div className="ibro-card" style={{ display: "grid", gap: 14 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+                  My Reviews &amp; Rating ({stats.avgRating}/5)
+                </h2>
+                <form onSubmit={handleSubmitReview} style={{ display: "grid", gap: 10 }}>
+                  <select className="ibro-input" value={reviewOrderId} onChange={(e) => setReviewOrderId(e.target.value)}>
+                    <option value="">কেনা অর্ডার নির্বাচন করুন</option>
                     {orders.map((o) => (
                       <option key={o.id} value={o.order_number}>Order #{o.order_number}</option>
                     ))}
                   </select>
-                  <select value={reviewRating} onChange={(e) => setReviewRating(Number(e.target.value))} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs">
+                  <select className="ibro-input" value={reviewRating} onChange={(e) => setReviewRating(Number(e.target.value))}>
                     {[5, 4, 3, 2, 1].map((n) => (
-                      <option key={n} value={n}>{n} Star Rating</option>
+                      <option key={n} value={n}>{n} Star</option>
                     ))}
                   </select>
-                  <textarea value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="আপনার লিখিত মন্তব্য..." className="sm:col-span-2 rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" rows={2} />
+                  <textarea rows={2} className="ibro-input" value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="আপনার মন্তব্য..." />
                   <input
                     type="file"
                     accept="image/*"
@@ -1035,228 +1124,194 @@ export default function AccountPage() {
                       }
                       setReviewPhotos(urls);
                     }}
-                    className="text-xs"
                   />
-                  <button type="submit" className="rounded-full bg-[#0F3D2E] px-4 py-2 text-xs font-bold text-white">
+                  <button type="submit" className="ibro-btn-green" style={{ width: "fit-content" }}>
                     {editingReviewId ? "Update Review" : "Submit Review"}
                   </button>
                 </form>
-                <div className="space-y-3">
-                  {reviews.map((rv) => (
-                    <div key={rv.id} className="rounded-2xl border border-[#E5DEC9] p-4 text-xs space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sm">{rv.product_name} • {"★".repeat(rv.rating)}</span>
-                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">Verified Buyer</span>
-                      </div>
-                      <p>{rv.comment}</p>
-                      <div className="flex gap-2 pt-1">
-                        <button type="button" onClick={() => { setEditingReviewId(rv.id); setReviewRating(rv.rating); setReviewComment(rv.comment); }} className="underline font-bold">Edit</button>
-                        <button type="button" onClick={() => void handleDeleteReview(rv.id)} className="underline text-rose-700 font-bold">Delete</button>
-                      </div>
+                {reviews.map((rv) => (
+                  <div key={rv.id} className="ibro-order-item">
+                    <div>
+                      <strong>{rv.product_name}</strong> • {"★".repeat(rv.rating)}
+                      <div style={{ fontSize: 12 }}>{rv.comment}</div>
                     </div>
-                  ))}
-                </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button type="button" className="ibro-btn-outline" onClick={() => { setEditingReviewId(rv.id); setReviewRating(rv.rating); setReviewComment(rv.comment); }}>Edit</button>
+                      <button type="button" className="ibro-btn-outline" onClick={() => void handleDeleteReview(rv.id)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 
-            {/* 6. Wishlist */}
             {activeTab === "wishlist" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6">
-                <h2 className="text-lg font-bold">Wishlist ({wishlistIds.length} Saved Products)</h2>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {wishlistIds.map((id) => (
-                    <div key={id} className="rounded-2xl border border-[#E5DEC9] p-4 text-xs flex items-center justify-between">
-                      <span className="font-bold">Product #{id}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = wishlistIds.filter((x) => x !== id);
-                          setWishlistIds(next);
-                          localStorage.setItem("ibro_wishlist", JSON.stringify(next));
-                        }}
-                        className="rounded-full bg-rose-50 px-3 py-1 font-bold text-rose-700"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
+              <div className="ibro-card">
+                <h2 style={{ margin: "0 0 12px", fontSize: 18, fontWeight: 800 }}>Wishlist ({wishlistIds.length})</h2>
+                {wishlistIds.map((id) => (
+                  <div key={id} className="ibro-order-item" style={{ marginBottom: 8 }}>
+                    <span>Product #{id}</span>
+                    <button
+                      type="button"
+                      className="ibro-btn-outline"
+                      onClick={() => {
+                        const next = wishlistIds.filter((x) => x !== id);
+                        setWishlistIds(next);
+                        localStorage.setItem("ibro_wishlist", JSON.stringify(next));
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
 
-            {/* 7. Address Book */}
             {activeTab === "addresses" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-5">
-                <h2 className="text-lg font-bold">Address Book</h2>
-                <form onSubmit={handleAddAddress} className="grid gap-3 rounded-2xl bg-[#FAF9F5] p-4 sm:grid-cols-3">
-                  <input required placeholder="Full Name" value={addrForm.full_name} onChange={(e) => setAddrForm({ ...addrForm, full_name: e.target.value })} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <input required placeholder="Mobile Number" value={addrForm.phone} onChange={(e) => setAddrForm({ ...addrForm, phone: e.target.value })} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <input placeholder="Alternative Number" value={addrForm.alt_phone} onChange={(e) => setAddrForm({ ...addrForm, alt_phone: e.target.value })} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <input required placeholder="Division" value={addrForm.division} onChange={(e) => setAddrForm({ ...addrForm, division: e.target.value })} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <input required placeholder="District" value={addrForm.district} onChange={(e) => setAddrForm({ ...addrForm, district: e.target.value })} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <input required placeholder="Upazila / Thana" value={addrForm.upazila} onChange={(e) => setAddrForm({ ...addrForm, upazila: e.target.value })} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <input required placeholder="Full Delivery Address" value={addrForm.full_address} onChange={(e) => setAddrForm({ ...addrForm, full_address: e.target.value })} className="sm:col-span-2 rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <input placeholder="Postal Code" value={addrForm.postal_code} onChange={(e) => setAddrForm({ ...addrForm, postal_code: e.target.value })} className="rounded-xl border border-[#D8D1C2] bg-white px-3 py-2 text-xs" />
-                  <button type="submit" className="sm:col-span-3 rounded-full bg-[#0F3D2E] py-2 text-xs font-bold text-white">
-                    + Add Address
-                  </button>
+              <div className="ibro-card" style={{ display: "grid", gap: 12 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Address Book</h2>
+                <form onSubmit={handleAddAddress} style={{ display: "grid", gap: 8 }}>
+                  <input required className="ibro-input" placeholder="Full Name" value={addrForm.full_name} onChange={(e) => setAddrForm({ ...addrForm, full_name: e.target.value })} />
+                  <input required className="ibro-input" placeholder="Mobile Number" value={addrForm.phone} onChange={(e) => setAddrForm({ ...addrForm, phone: e.target.value })} />
+                  <input required className="ibro-input" placeholder="Division" value={addrForm.division} onChange={(e) => setAddrForm({ ...addrForm, division: e.target.value })} />
+                  <input required className="ibro-input" placeholder="District" value={addrForm.district} onChange={(e) => setAddrForm({ ...addrForm, district: e.target.value })} />
+                  <input required className="ibro-input" placeholder="Upazila / Thana" value={addrForm.upazila} onChange={(e) => setAddrForm({ ...addrForm, upazila: e.target.value })} />
+                  <input required className="ibro-input" placeholder="Full Delivery Address" value={addrForm.full_address} onChange={(e) => setAddrForm({ ...addrForm, full_address: e.target.value })} />
+                  <button type="submit" className="ibro-btn-green" style={{ width: "fit-content" }}>+ Add Address</button>
                 </form>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {addresses.map((a) => (
-                    <div key={a.id} className="rounded-2xl border border-[#E5DEC9] p-4 text-xs space-y-1">
-                      <div className="font-bold">{a.full_name} ({a.phone})</div>
-                      <div>{a.full_address}, {a.upazila}, {a.district}, {a.division} {a.postal_code || ""}</div>
-                      <button type="button" onClick={() => void handleDeleteAddress(a.id)} className="text-rose-700 font-bold underline">Delete</button>
+                {addresses.map((a) => (
+                  <div key={a.id} className="ibro-order-item">
+                    <div style={{ fontSize: 12.5 }}>
+                      <strong>{a.full_name}</strong> ({a.phone}) — {a.full_address}, {a.upazila}, {a.district}
                     </div>
-                  ))}
-                </div>
+                    <button type="button" className="ibro-btn-outline" onClick={() => void handleDeleteAddress(a.id)}>Delete</button>
+                  </div>
+                ))}
               </div>
             )}
 
-            {/* 8. My Points */}
             {activeTab === "points" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-4">
-                <h2 className="text-lg font-bold">My Points &amp; Rewards</h2>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-2xl bg-[#FAF9F5] p-4">Total Earned: <strong>{stats.totalEarned}</strong></div>
-                  <div className="rounded-2xl bg-[#FAF9F5] p-4">Available: <strong>{stats.availablePoints}</strong></div>
-                  <div className="rounded-2xl bg-[#FAF9F5] p-4">Used: <strong>{pointsRedeemed}</strong></div>
+              <div className="ibro-card" style={{ display: "grid", gap: 12 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>My Points &amp; Rewards</h2>
+                <div style={{ fontSize: 13 }}>
+                  Earned: <strong>{stats.totalEarned}</strong> • Available: <strong>{stats.availablePoints}</strong> • Used: <strong>{pointsRedeemed}</strong>
                 </div>
                 <button
                   type="button"
                   disabled={stats.availablePoints < 100}
+                  className="ibro-btn-green"
+                  style={{ width: "fit-content" }}
                   onClick={() => {
                     setPointsRedeemed((p) => p + 100);
-                    setMsg("✅ 100 Points Redeem করে Discount Coupon যুক্ত করা হয়েছে।");
+                    setMsg("✅ 100 Points Redeem হয়েছে।");
                   }}
-                  className="rounded-full bg-[#0F3D2E] px-5 py-2 text-xs font-bold text-white disabled:opacity-50"
                 >
                   Redeem 100 Points
                 </button>
               </div>
             )}
 
-            {/* 9. Notifications */}
             {activeTab === "notifications" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-3">
-                <h2 className="text-lg font-bold">Notifications</h2>
+              <div className="ibro-card" style={{ display: "grid", gap: 10 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Notifications</h2>
                 {notifications.length === 0 ? (
-                  <p className="text-xs text-[#5A6D65]">কোনো নোটিফিকেশন নেই।</p>
+                  <div style={{ fontSize: 12.5, color: "#5B6E66" }}>কোনো নোটিফিকেশন নেই।</div>
                 ) : (
                   notifications.map((n) => (
-                    <div key={n.id} className={`rounded-2xl border p-3.5 text-xs ${n.is_read ? "bg-white border-[#E5DEC9]" : "bg-[#FAF9F5] border-[#0F3D2E]"}`}>
-                      <div className="font-bold">{n.title} <span className="text-[10px] text-[#C8A24A]">({n.is_read ? "Read" : "Unread"})</span></div>
-                      <div className="mt-1">{n.body}</div>
+                    <div key={n.id} className="ibro-order-item">
+                      <div>
+                        <strong>{n.title}</strong>
+                        <div style={{ fontSize: 12 }}>{n.body}</div>
+                      </div>
                     </div>
                   ))
                 )}
               </div>
             )}
 
-            {/* 10. Settings */}
             {activeTab === "settings" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-5">
-                <h2 className="text-lg font-bold">Settings</h2>
-                <form onSubmit={handlePasswordChange} className="flex flex-wrap gap-2">
-                  <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New Password (min 8 chars)" className="rounded-xl border border-[#D8D1C2] bg-[#FAF9F5] px-3 py-2 text-xs" />
-                  <button type="submit" className="rounded-full bg-[#0F3D2E] px-4 py-2 text-xs font-bold text-white">Change Password</button>
+              <div className="ibro-card" style={{ display: "grid", gap: 12 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Settings</h2>
+                <form onSubmit={handlePasswordChange} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <input type="password" className="ibro-input" style={{ maxWidth: 280 }} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New Password (min 8 chars)" />
+                  <button type="submit" className="ibro-btn-green">Change Password</button>
                 </form>
-                <div className="flex flex-wrap gap-4 text-xs font-semibold">
-                  <label className="flex items-center gap-2"><input type="checkbox" checked={emailPrefs} onChange={(e) => setEmailPrefs(e.target.checked)} /> Email Preferences</label>
-                  <label className="flex items-center gap-2"><input type="checkbox" checked={notifPrefs} onChange={(e) => setNotifPrefs(e.target.checked)} /> Notification Preferences</label>
+                <div style={{ display: "flex", gap: 16, fontSize: 12.5 }}>
+                  <label><input type="checkbox" checked={emailPrefs} onChange={(e) => setEmailPrefs(e.target.checked)} /> Email Preferences</label>
+                  <label><input type="checkbox" checked={notifPrefs} onChange={(e) => setNotifPrefs(e.target.checked)} /> Notification Preferences</label>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Delete Account Request reason..." className="rounded-xl border border-[#D8D1C2] px-3 py-2 text-xs" />
-                  <button type="button" onClick={() => setMsg("📩 Delete Account Request সাবমিট হয়েছে।")} className="rounded-full border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700">
-                    Request Delete Account
-                  </button>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <input className="ibro-input" style={{ maxWidth: 280 }} value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Delete Account Request reason..." />
+                  <button type="button" className="ibro-btn-outline" onClick={() => setMsg("📩 Delete Account Request সাবমিট হয়েছে।")}>Request Delete Account</button>
                 </div>
               </div>
             )}
 
-            {/* 11. Customer Support */}
             {activeTab === "support" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-6 space-y-3 text-xs">
-                <h2 className="text-lg font-bold">Customer Support</h2>
-                <div className="flex flex-wrap gap-2">
-                  <a href={waHref} target="_blank" rel="noreferrer" className="rounded-full bg-[#0F3D2E] px-4 py-2 font-bold text-white">WhatsApp Support</a>
-                  <button type="button" onClick={() => setActiveTab("chat")} className="rounded-full border border-[#0F3D2E] px-4 py-2 font-bold">Live Support Chat</button>
+              <div className="ibro-card" style={{ display: "grid", gap: 10, fontSize: 12.5 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Customer Support</h2>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <a href={waHref} target="_blank" rel="noreferrer" className="ibro-btn-green">WhatsApp Support</a>
+                  <button type="button" className="ibro-btn-outline" onClick={() => setActiveTab("chat")}>Live Support Chat</button>
                 </div>
-                <p>Email: support@ibrofashion.com • Hotline: +880 1700-000000</p>
-                <p>Return &amp; Refund Policy: ডেলিভারির ৩ দিনের মধ্যে ত্রুটিপূর্ণ পার্সেলের ক্ষেত্রে রিটার্ন/এক্সচেঞ্জ প্রযোজ্য।</p>
+                <div>Email: support@ibrofashion.com • Hotline: +880 1700-000000</div>
               </div>
             )}
 
-            {/* 12+1. Telegram-Synced Support Chat (Strict ID Isolation) */}
             {activeTab === "chat" && (
-              <div className="rounded-3xl border border-[#E5DEC9] bg-white p-5 space-y-4">
-                <div className="flex items-center justify-between border-b border-[#ECE6D8] pb-3">
+              <div className="ibro-card" style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div>
-                    <h2 className="text-lg font-bold">💬 Support Chat (Messenger Style)</h2>
-                    <p className="text-xs text-[#5A6D65]">
-                      আপনার আইডি: <strong>{customerCode}</strong> — Telegram গ্রুপে আপনার আইডিতে রিপ্লাই দিলে শুধু এই প্রোফাইলেই দেখা যাবে।
-                    </p>
-                  </div>
-                  <button type="button" onClick={() => void loadChatMessages()} className="rounded-full border border-[#0F3D2E] px-3 py-1 text-xs font-bold">
-                    🔄 Refresh
-                  </button>
-                </div>
-
-                <div className="h-80 overflow-y-auto space-y-2.5 rounded-2xl bg-[#FAF9F5] p-4">
-                  {chatMessages.length === 0 ? (
-                    <div className="py-16 text-center text-xs text-[#5A6D65]">
-                      আপনার প্রশ্ন লিখুন—সরাসরি Telegram সাপোর্ট গ্রুপে পৌঁছে যাবে।
+                    <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>💬 Support Chat</h2>
+                    <div style={{ fontSize: 11.5, color: "#5B6E66" }}>
+                      ID: <strong>{customerCode}</strong> — Telegram গ্রুপে রিপ্লাই দিলে শুধু এই প্রোফাইলেই আসবে।
                     </div>
+                  </div>
+                  <button type="button" className="ibro-btn-outline" onClick={() => void loadChatMessages()}>🔄 Refresh</button>
+                </div>
+                <div style={{ height: 320, overflowY: "auto", background: "#FAF9F5", borderRadius: 16, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+                  {chatMessages.length === 0 ? (
+                    <div style={{ margin: "auto", fontSize: 12, color: "#5B6E66" }}>মেসেজ লিখুন—সরাসরি Telegram গ্রুপে যাবে।</div>
                   ) : (
                     chatMessages.map((m) => (
                       <div
                         key={m.id}
-                        className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-xs ${
-                          m.sender === "customer"
-                            ? "ml-auto bg-[#0F3D2E] text-white"
-                            : "bg-white border border-[#E5DEC9] text-[#0F3D2E]"
-                        }`}
+                        style={{
+                          maxWidth: "78%",
+                          alignSelf: m.sender === "customer" ? "flex-end" : "flex-start",
+                          background: m.sender === "customer" ? FOREST : "#FFFFFF",
+                          color: m.sender === "customer" ? "#FFFFFF" : FOREST,
+                          border: m.sender === "customer" ? "none" : "1px solid #E5DEC9",
+                          borderRadius: 14,
+                          padding: "9px 13px",
+                          fontSize: 12.5,
+                        }}
                       >
-                        <div className="text-[10px] opacity-75 mb-0.5">
+                        <div style={{ fontSize: 10, opacity: 0.75, marginBottom: 2 }}>
                           {m.sender === "customer" ? `You (${m.customer_code})` : "IBRO Support"}
                         </div>
-                        <div>{m.message}</div>
+                        {m.message}
                       </div>
                     ))
                   )}
                 </div>
-
-                <form onSubmit={handleSendChat} className="flex gap-2">
-                  <input
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="মেসেজ লিখুন..."
-                    className="flex-1 rounded-full border border-[#D8D1C2] bg-[#FAF9F5] px-4 py-2.5 text-xs outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sendingChat}
-                    className="rounded-full bg-[#0F3D2E] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-60"
-                  >
+                <form onSubmit={handleSendChat} style={{ display: "flex", gap: 8 }}>
+                  <input className="ibro-input" value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="মেসেজ লিখুন..." />
+                  <button type="submit" disabled={sendingChat} className="ibro-btn-green">
                     {sendingChat ? "Sending..." : "Send"}
                   </button>
                 </form>
               </div>
             )}
 
-            {/* Order Details Modal */}
             {selectedOrder && (
               <div
                 onClick={() => setSelectedOrder(null)}
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}
               >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md rounded-3xl bg-white p-6 text-xs space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-bold">Order #{selectedOrder.order_number}</h3>
-                    <button type="button" onClick={() => setSelectedOrder(null)} className="rounded-full border px-3 py-1 font-bold">Close</button>
+                <div onClick={(e) => e.stopPropagation()} className="ibro-card" style={{ maxWidth: 460, width: "100%", display: "grid", gap: 8, fontSize: 12.5 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <h3 style={{ margin: 0 }}>Order #{selectedOrder.order_number}</h3>
+                    <button type="button" className="ibro-btn-outline" onClick={() => setSelectedOrder(null)}>Close</button>
                   </div>
                   <div>Status: <strong>{selectedOrder.hub_status || selectedOrder.order_status}</strong></div>
                   <div>Payment: <strong>{selectedOrder.payment_method || "COD"}</strong> ({selectedOrder.payment_status})</div>
@@ -1265,16 +1320,15 @@ export default function AccountPage() {
                 </div>
               </div>
             )}
-          </section>
-        </main>
+          </main>
+        </div>
       )}
 
-      {/* Footer */}
-      <footer className="mt-12 bg-[#0F3D2E] px-4 py-8 text-xs text-white/85">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
+      <footer className="ibro-footer">
+        <div className="ibro-footer-inner">
           <div>
-            <div className="text-base font-bold text-white">IBRO Fashion House</div>
-            <div className="text-[11px] text-white/70">“Style that feels like you.”</div>
+            <div style={{ fontWeight: 800, fontSize: 16 }}>IBRO Fashion House</div>
+            <div style={{ fontSize: 11, color: "rgba(255,255,255,0.75)" }}>“Style that feels like you.”</div>
           </div>
           <div>© 2026 IBRO Fashion House. All Rights Reserved.</div>
         </div>
