@@ -13,23 +13,29 @@ function getAdmin() {
 }
 
 function getSupportTelegramConfig() {
-  const botToken =
+  const botToken = (
     process.env.IBRO_SUPPORT_TG_BOT_TOKEN ||
     process.env.TELEGRAM_BOT_TOKEN ||
-    "";
-  const chatId =
+    ""
+  ).trim();
+  const chatId = (
     process.env.IBRO_SUPPORT_TG_CHAT_ID ||
     process.env.TELEGRAM_SUPPORT_GROUP_ID ||
-    "";
-  const secret =
+    ""
+  ).trim();
+  const secret = (
     process.env.IBRO_SUPPORT_TG_SECRET ||
     process.env.TELEGRAM_WEBHOOK_SECRET ||
-    "";
-  return {
-    botToken: botToken.trim(),
-    chatId: chatId.trim(),
-    secret: secret.trim(),
-  };
+    ""
+  ).trim();
+
+  return { botToken, chatId, secret };
+}
+
+function extractCustomerCode(text?: string): string {
+  if (!text) return "";
+  const match = text.match(/\bIBRO-[A-Z0-9_-]+\b/i);
+  return match ? match[0].toUpperCase() : "";
 }
 
 export async function POST(req: NextRequest) {
@@ -37,27 +43,39 @@ export async function POST(req: NextRequest) {
     getSupportTelegramConfig();
 
   if (secret) {
-    const headerSecret =
-      req.headers.get("x-telegram-bot-api-secret-token") || "";
+    const headerSecret = (
+      req.headers.get("x-telegram-bot-api-secret-token") || ""
+    ).trim();
     if (headerSecret !== secret) {
       return NextResponse.json({ ok: false }, { status: 401 });
     }
   }
 
-  const update = (await req.json().catch(() => ({}))) as {
+  let update: {
     message?: {
       message_id?: number;
+      from?: { is_bot?: boolean };
       chat?: { id?: number | string };
       text?: string;
       reply_to_message?: { message_id?: number; text?: string };
     };
   };
 
-  const msg = update.message;
-  const rawText = String(msg?.text || "").trim();
-  const incomingChatId = String(msg?.chat?.id ?? "").trim();
+  try {
+    update = (await req.json()) as typeof update;
+  } catch {
+    return NextResponse.json({ ok: true });
+  }
 
-  if (!msg || !rawText || !incomingChatId) {
+  const msg = update.message;
+  if (!msg || msg.from?.is_bot) {
+    return NextResponse.json({ ok: true });
+  }
+
+  const rawText = String(msg.text || "").trim();
+  const incomingChatId = String(msg.chat?.id ?? "").trim();
+
+  if (!rawText || !incomingChatId) {
     return NextResponse.json({ ok: true });
   }
 
@@ -79,6 +97,7 @@ export async function POST(req: NextRequest) {
   const cmdMatch = rawText.match(
     /^\/reply(?:@\w+)?\s+(IBRO-[A-Z0-9_-]+)\s+([\s\S]+)$/i
   );
+
   if (cmdMatch) {
     targetCode = cmdMatch[1].toUpperCase();
     replyBody = cmdMatch[2].trim();
@@ -93,10 +112,10 @@ export async function POST(req: NextRequest) {
     if (parent?.customer_code) {
       targetCode = String(parent.customer_code).toUpperCase();
       replyBody = rawText;
-    } else if (msg.reply_to_message.text) {
-      const codeMatch = msg.reply_to_message.text.match(/IBRO-[A-Z0-9_-]+/i);
-      if (codeMatch) {
-        targetCode = codeMatch[0].toUpperCase();
+    } else {
+      const codeFromText = extractCustomerCode(msg.reply_to_message.text);
+      if (codeFromText) {
+        targetCode = codeFromText;
         replyBody = rawText;
       }
     }
@@ -106,15 +125,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  const { data: latestCustomerMsg } = await admin
+  const { data: latestCustomerMsg, error: lookupErr } = await admin
     .from("support_messages")
     .select("customer_id, customer_email")
-    .eq("customer_code", targetCode)
+    .ilike("customer_code", targetCode)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
 
-  if (!latestCustomerMsg?.customer_id) {
+  if (lookupErr || !latestCustomerMsg?.customer_id) {
     return NextResponse.json({ ok: true });
   }
 
@@ -130,28 +149,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 
-  await admin
-    .from("customer_notifications")
-    .insert({
+  try {
+    await admin.from("customer_notifications").insert({
       customer_id: latestCustomerMsg.customer_id,
       type: "support_reply",
       title: "Support Team Reply",
       body: replyBody,
       is_read: false,
-    })
-    .catch(() => null);
+    });
+  } catch {
+    // Notification insert ব্যর্থ হলেও মূল support reply যেন আটকে না যায়
+  }
 
   if (botToken && msg.message_id) {
-    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: incomingChatId,
-        reply_to_message_id: msg.message_id,
-        text: `✅ রিপ্লাই শুধু \`${targetCode}\` প্রোফাইলে পাঠানো হয়েছে।`,
-        parse_mode: "Markdown",
-      }),
-    }).catch(() => null);
+    try {
+      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: incomingChatId,
+          reply_to_message_id: msg.message_id,
+          text: `✅ রিপ্লাই শুধু ${targetCode} প্রোফাইলে পাঠানো হয়েছে।`,
+        }),
+      });
+    } catch {
+      // Telegram confirmation ব্যর্থ হলেও webhook 200 OK ফেরত দেবে
+    }
   }
 
   return NextResponse.json({ ok: true });
