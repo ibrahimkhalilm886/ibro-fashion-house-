@@ -4,10 +4,24 @@ import { createClient } from "@supabase/supabase-js";
 function getAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Missing Supabase env");
+  if (!url || !key) {
+    throw new Error("Missing Supabase server environment variables");
+  }
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+function getSupportTelegramConfig() {
+  const botToken =
+    process.env.IBRO_SUPPORT_TG_BOT_TOKEN ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    "";
+  const chatId =
+    process.env.IBRO_SUPPORT_TG_CHAT_ID ||
+    process.env.TELEGRAM_SUPPORT_GROUP_ID ||
+    "";
+  return { botToken: botToken.trim(), chatId: chatId.trim() };
 }
 
 async function getAuthUser(req: NextRequest) {
@@ -26,13 +40,26 @@ async function getAuthUser(req: NextRequest) {
   return data.user || null;
 }
 
+function escapeMarkdown(input: string) {
+  return input.replace(/([_*`\[])/g, "\\$1");
+}
+
 export async function GET(req: NextRequest) {
   const authUser = await getAuthUser(req);
   if (!authUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const admin = getAdmin();
+  let admin: ReturnType<typeof getAdmin>;
+  try {
+    admin = getAdmin();
+  } catch {
+    return NextResponse.json(
+      { error: "Supabase server configuration অনুপস্থিত।" },
+      { status: 500 }
+    );
+  }
+
   const { data, error } = await admin
     .from("support_messages")
     .select("id, customer_id, customer_code, sender, message, created_at")
@@ -43,6 +70,7 @@ export async function GET(req: NextRequest) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
   return NextResponse.json({ messages: data || [] });
 }
 
@@ -63,10 +91,21 @@ export async function POST(req: NextRequest) {
 
   const customerCode = String(
     body.customerCode || `IBRO-${authUser.id.slice(0, 6).toUpperCase()}`
-  ).trim();
-  const email = (authUser.email || "").toLowerCase();
+  )
+    .trim()
+    .toUpperCase();
+  const email = (authUser.email || "").trim().toLowerCase();
 
-  const admin = getAdmin();
+  let admin: ReturnType<typeof getAdmin>;
+  try {
+    admin = getAdmin();
+  } catch {
+    return NextResponse.json(
+      { error: "Supabase server configuration অনুপস্থিত।" },
+      { status: 500 }
+    );
+  }
+
   const { data: inserted, error } = await admin
     .from("support_messages")
     .insert({
@@ -86,41 +125,46 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_SUPPORT_GROUP_ID;
+  const { botToken, chatId } = getSupportTelegramConfig();
+  let telegramSent = false;
 
   if (botToken && chatId) {
     const tgText = [
       "💬 *IBRO Support Chat*",
-      `🆔 Customer ID: \`${customerCode}\``,
-      `📧 Email: ${email || "N/A"}`,
-      `📝 Message: ${text}`,
+      `🆔 Customer ID: \`${escapeMarkdown(customerCode)}\``,
+      `📧 Email: ${escapeMarkdown(email || "N/A")}`,
+      `📝 Message: ${escapeMarkdown(text)}`,
       "",
-      `↩️ রিপ্লাই দিতে লিখুন: \`/reply ${customerCode} আপনার উত্তর\``,
+      `↩️ রিপ্লাই দিতে লিখুন: \`/reply ${escapeMarkdown(customerCode)} আপনার উত্তর\``,
     ].join("\n");
 
-    const tgRes = await fetch(
-      `https://api.telegram.org/bot${botToken}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: tgText,
-          parse_mode: "Markdown",
-        }),
-      }
-    ).catch(() => null);
+    try {
+      const tgRes = await fetch(
+        `https://api.telegram.org/bot${botToken}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: tgText,
+            parse_mode: "Markdown",
+          }),
+        }
+      );
+      const tgData = await tgRes.json().catch(() => null);
+      const tgMsgId = tgData?.result?.message_id;
 
-    const tgData = await tgRes?.json().catch(() => null);
-    const tgMsgId = tgData?.result?.message_id;
-    if (tgMsgId) {
-      await admin
-        .from("support_messages")
-        .update({ telegram_message_id: tgMsgId })
-        .eq("id", inserted.id);
+      if (tgRes.ok && tgMsgId) {
+        telegramSent = true;
+        await admin
+          .from("support_messages")
+          .update({ telegram_message_id: tgMsgId })
+          .eq("id", inserted.id);
+      }
+    } catch {
+      telegramSent = false;
     }
   }
 
-  return NextResponse.json({ message: inserted });
+  return NextResponse.json({ message: inserted, telegramSent });
 }
