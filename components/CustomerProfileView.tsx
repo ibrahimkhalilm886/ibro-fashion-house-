@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildWhatsAppLink } from "@/lib/phone";
 
@@ -38,7 +38,9 @@ export function CustomerProfileView({
   onLogout,
 }: CustomerProfileViewProps) {
   const supabase = useMemo(() => getBrowserSupabase(), []);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [isEditing, setIsEditing] = useState(false);
   const [fullName, setFullName] = useState(profile.full_name || "");
   const [phone, setPhone] = useState(profile.phone || "");
   const [whatsappNumber, setWhatsappNumber] = useState(
@@ -46,6 +48,17 @@ export function CustomerProfileView({
   );
   const [address, setAddress] = useState(profile.address || "");
   const [avatarUrl, setAvatarUrl] = useState(profile.avatar_url || "");
+  const [whatsappVerified, setWhatsappVerified] = useState(
+    Boolean(profile.whatsapp_verified)
+  );
+
+  // Phone / WhatsApp OTP verification state
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [otpTarget, setOtpTarget] = useState<"whatsapp" | "phone">("whatsapp");
+  const [otpCode, setOtpCode] = useState("");
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState("");
@@ -57,7 +70,14 @@ export function CustomerProfileView({
     setWhatsappNumber(profile.whatsapp_number || profile.phone || "");
     setAddress(profile.address || "");
     setAvatarUrl(profile.avatar_url || "");
+    setWhatsappVerified(Boolean(profile.whatsapp_verified));
   }, [profile]);
+
+  function openEditMode() {
+    setIsEditing(true);
+    setErr("");
+    setTimeout(() => nameInputRef.current?.focus(), 40);
+  }
 
   async function handleAvatarChange(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -74,22 +94,17 @@ export function CustomerProfileView({
         method: "POST",
         body: formData,
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.url) {
         const sep = String(data.url).includes("?") ? "&" : "?";
         setAvatarUrl(`${data.url}${sep}v=${Date.now()}`);
+        setIsEditing(true);
         setMsg("✅ প্রোফাইল ছবি আপলোড হয়েছে। সেভ করতে Save Changes চাপুন।");
         return;
       }
 
-      const base64 = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.readAsDataURL(file);
-      });
-      setAvatarUrl(base64);
-      setMsg("✅ প্রোফাইল ছবি যুক্ত হয়েছে।");
+      setErr(data.error || "ছবি আপলোড ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।");
     } catch {
       setErr("ছবি আপলোড করতে সমস্যা হয়েছে।");
     } finally {
@@ -109,44 +124,150 @@ export function CustomerProfileView({
         return;
       }
 
-      const { data, error } = await supabase
+      const cleanPhone = phone.trim() || profile.phone;
+      const cleanWa = (whatsappNumber || cleanPhone).trim();
+      const phoneChanged = cleanPhone !== (profile.phone || "").trim();
+      const waChanged = cleanWa !== (profile.whatsapp_number || profile.phone || "").trim();
+
+      const safeAvatar =
+        avatarUrl && !avatarUrl.startsWith("data:") ? avatarUrl.trim() : null;
+
+      const payload: Record<string, unknown> = {
+        full_name: fullName.trim() || profile.full_name,
+        phone: cleanPhone,
+        whatsapp_number: cleanWa || null,
+        address: address.trim() || null,
+        avatar_url: safeAvatar,
+      };
+
+      if (phoneChanged || waChanged) {
+        payload.whatsapp_verified = false;
+      }
+
+      const { error } = await supabase
         .from("customer_profiles")
-        .update({
-          full_name: fullName.trim() || profile.full_name,
-          phone: phone.trim() || profile.phone,
-          whatsapp_number: (whatsappNumber || phone).trim() || null,
-          address: address.trim() || null,
-          avatar_url: avatarUrl.trim() || null,
-        })
-        .eq("id", profile.id)
-        .select("*")
-        .single();
+        .update(payload)
+        .eq("id", profile.id);
 
       if (error) {
         setErr(error.message);
         return;
       }
 
-      const updated = (data as CustomerProfileData) || {
+      const nextWaVerified = phoneChanged || waChanged ? false : whatsappVerified;
+      setWhatsappVerified(nextWaVerified);
+
+      const updated: CustomerProfileData = {
         ...profile,
-        full_name: fullName.trim(),
-        phone: phone.trim(),
-        whatsapp_number: whatsappNumber.trim(),
-        address: address.trim(),
-        avatar_url: avatarUrl.trim(),
+        full_name: String(payload.full_name),
+        phone: cleanPhone,
+        whatsapp_number: cleanWa || null,
+        address: address.trim() || null,
+        avatar_url: safeAvatar,
+        whatsapp_verified: nextWaVerified,
       };
 
       onUpdated?.(updated);
-      setMsg("✅ প্রোফাইল তথ্য সংরক্ষণ করা হয়েছে।");
+      setIsEditing(false);
+      setMsg(
+        phoneChanged || waChanged
+          ? "✅ তথ্য সেভ হয়েছে। নতুন নম্বরটি OTP দিয়ে ভেরিফাই করুন।"
+          : "✅ প্রোফাইল তথ্য দ্রুত সংরক্ষণ করা হয়েছে।"
+      );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSendPhoneOtp(target: "whatsapp" | "phone") {
+    const numberToVerify = (target === "whatsapp" ? whatsappNumber : phone).trim();
+    if (!numberToVerify) {
+      setErr("আগে মোবাইল বা WhatsApp নম্বর লিখুন।");
+      return;
+    }
+
+    setOtpTarget(target);
+    setSendingOtp(true);
+    setErr("");
+    setMsg("");
+
+    try {
+      const res = await fetch("/api/auth/send-phone-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: profile.id,
+          phone: numberToVerify,
+          channel: target,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErr(data.error || "OTP পাঠানো যায়নি।");
+        return;
+      }
+      setOtpOpen(true);
+      setOtpCode("");
+      setMsg(`📩 ${numberToVerify} নম্বরে OTP পাঠানো হয়েছে।`);
+    } catch {
+      setErr("OTP পাঠাতে নেটওয়ার্ক সমস্যা হয়েছে।");
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
+  async function handleVerifyPhoneOtp(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanOtp = otpCode.replace(/\D/g, "").trim();
+    const numberToVerify = (otpTarget === "whatsapp" ? whatsappNumber : phone).trim();
+
+    if (!/^\d{4,8}$/.test(cleanOtp)) {
+      setErr("সঠিক OTP কোড দিন।");
+      return;
+    }
+
+    setVerifyingOtp(true);
+    setErr("");
+    setMsg("");
+
+    try {
+      const res = await fetch("/api/auth/verify-phone-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: profile.id,
+          phone: numberToVerify,
+          channel: otpTarget,
+          code: cleanOtp,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErr(data.error || "OTP ভেরিফাই করা যায়নি।");
+        return;
+      }
+
+      setWhatsappVerified(true);
+      setOtpOpen(false);
+      setOtpCode("");
+      onUpdated?.({
+        ...profile,
+        phone: otpTarget === "phone" ? numberToVerify : profile.phone,
+        whatsapp_number: numberToVerify,
+        whatsapp_verified: true,
+      });
+      setMsg("✅ নম্বর সফলভাবে ভেরিফাই হয়েছে।");
+    } catch {
+      setErr("OTP যাচাই করতে সমস্যা হয়েছে।");
+    } finally {
+      setVerifyingOtp(false);
     }
   }
 
   const fallbackAvatar =
     "https://ui-avatars.com/api/?name=" +
     encodeURIComponent(fullName || profile.full_name || "Customer") +
-    "&background=0F2537&color=D4AF37";
+    "&background=FAF7F2&color=0F2537";
 
   const waHref = buildWhatsAppLink(
     whatsappNumber || phone || "8801700000000",
@@ -160,13 +281,26 @@ export function CustomerProfileView({
           <img
             src={avatarUrl || fallbackAvatar}
             alt={fullName || profile.full_name}
-            className="h-16 w-16 rounded-full border-2 border-[#D4AF37] object-cover"
+            className="h-16 w-16 rounded-full border-2 border-[#D4AF37] bg-[#FAF7F2] object-cover"
           />
           <div>
-            <h2 className="text-lg font-bold">{fullName || profile.full_name}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold text-[#0F2537]">
+                {fullName || profile.full_name}
+              </h2>
+              <button
+                type="button"
+                onClick={openEditMode}
+                title="Edit Profile"
+                aria-label="Edit Profile"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#E2D4B7] bg-[#FAF7F2] text-xs text-[#0F2537] transition hover:border-[#D4AF37] hover:bg-[#FFF8E7]"
+              >
+                ✏️
+              </button>
+            </div>
             <p className="text-xs text-[#5A6F78]">{profile.email}</p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
-              <span className="rounded-full bg-[#0F2537] px-2.5 py-0.5 text-[#D4AF37]">
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+              <span className="rounded-full border border-[#E2D4B7] bg-[#FAF7F2] px-2.5 py-0.5 text-[#0F2537]">
                 {profile.account_status || "active"}
               </span>
               <span
@@ -180,13 +314,23 @@ export function CustomerProfileView({
               </span>
               <span
                 className={`rounded-full px-2.5 py-0.5 ${
-                  profile.whatsapp_verified
+                  whatsappVerified
                     ? "bg-emerald-100 text-emerald-800"
                     : "bg-amber-100 text-amber-800"
                 }`}
               >
-                WA: {profile.whatsapp_verified ? "Verified" : "Unverified"}
+                Number: {whatsappVerified ? "Verified" : "Unverified"}
               </span>
+              {!whatsappVerified ? (
+                <button
+                  type="button"
+                  disabled={sendingOtp}
+                  onClick={() => void handleSendPhoneOtp("whatsapp")}
+                  className="rounded-full border border-[#D4AF37] bg-[#FFF9EC] px-2.5 py-0.5 text-[11px] font-bold text-[#0F2537] hover:bg-[#F7E8C3]"
+                >
+                  {sendingOtp ? "Sending..." : "Verify Number"}
+                </button>
+              ) : null}
             </div>
           </div>
         </div>
@@ -223,12 +367,49 @@ export function CustomerProfileView({
         </div>
       ) : null}
 
+      {otpOpen ? (
+        <form
+          onSubmit={handleVerifyPhoneOtp}
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#E6DFD3] bg-[#FAF7F2] p-3"
+        >
+          <span className="text-xs font-semibold text-[#0F2537]">
+            {otpTarget === "whatsapp" ? "WhatsApp" : "Mobile"} OTP:
+          </span>
+          <input
+            inputMode="numeric"
+            maxLength={8}
+            value={otpCode}
+            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+            placeholder="4–8 digit code"
+            className="w-36 rounded-lg border border-[#D8CEBE] bg-white px-2.5 py-1.5 text-xs font-bold tracking-widest"
+          />
+          <button
+            type="submit"
+            disabled={verifyingOtp}
+            className="rounded-full border border-[#D4AF37] bg-white px-4 py-1.5 text-xs font-bold text-[#0F2537] hover:bg-[#FFF9EC]"
+          >
+            {verifyingOtp ? "Verifying..." : "Verify OTP"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOtpOpen(false)}
+            className="text-xs font-semibold text-[#5A6F78] underline"
+          >
+            Cancel
+          </button>
+        </form>
+      ) : null}
+
       <form onSubmit={handleSave} className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-semibold">
           Full Name
           <input
+            ref={nameInputRef}
             value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
+            onChange={(e) => {
+              setFullName(e.target.value);
+              setIsEditing(true);
+            }}
             className="mt-1 w-full rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 py-2 text-sm font-normal"
           />
         </label>
@@ -237,7 +418,10 @@ export function CustomerProfileView({
           Mobile Number
           <input
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              setIsEditing(true);
+            }}
             className="mt-1 w-full rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 py-2 text-sm font-normal"
           />
         </label>
@@ -246,7 +430,10 @@ export function CustomerProfileView({
           WhatsApp Number
           <input
             value={whatsappNumber}
-            onChange={(e) => setWhatsappNumber(e.target.value)}
+            onChange={(e) => {
+              setWhatsappNumber(e.target.value);
+              setIsEditing(true);
+            }}
             className="mt-1 w-full rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 py-2 text-sm font-normal"
           />
         </label>
@@ -266,16 +453,22 @@ export function CustomerProfileView({
           <textarea
             rows={2}
             value={address}
-            onChange={(e) => setAddress(e.target.value)}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              setIsEditing(true);
+            }}
             className="mt-1 w-full rounded-xl border border-[#D8CEBE] bg-[#FAF7F2] px-3 py-2 text-sm font-normal"
           />
         </label>
 
-        <div className="sm:col-span-2 flex justify-end">
+        <div className="flex items-center justify-between gap-2 sm:col-span-2">
+          <span className="text-[11px] text-[#5A6F78]">
+            {isEditing ? "পরিবর্তনগুলো সেভ করতে Save Changes চাপুন।" : "প্রোফাইল আপ-টু-ডেট আছে।"}
+          </span>
           <button
             type="submit"
             disabled={saving || uploading}
-            className="rounded-full bg-[#0F2537] px-5 py-2 text-xs font-bold text-white disabled:opacity-60"
+            className="rounded-full border border-[#D4AF37] bg-white px-5 py-2 text-xs font-bold text-[#0F2537] shadow-sm transition hover:bg-[#FFF9EC] disabled:opacity-60"
           >
             {saving ? "Saving..." : "Save Changes"}
           </button>
