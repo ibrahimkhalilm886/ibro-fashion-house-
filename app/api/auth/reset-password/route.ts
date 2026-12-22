@@ -60,11 +60,21 @@ export async function POST(req: NextRequest) {
   try {
     const { admin, anon } = getClients();
 
-    const { data: verified, error: verifyErr } = await anon.auth.verifyOtp({
+    let { data: verified, error: verifyErr } = await anon.auth.verifyOtp({
       email,
       token,
       type: "recovery",
     });
+
+    if (verifyErr || !verified.user) {
+      const retry = await anon.auth.verifyOtp({
+        email,
+        token,
+        type: "email",
+      });
+      verified = retry.data;
+      verifyErr = retry.error;
+    }
 
     if (verifyErr || !verified.user) {
       return NextResponse.json(
@@ -82,10 +92,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: updErr.message }, { status: 400 });
     }
 
-    await admin
+    const { error: profileErr } = await admin
       .from("customer_profiles")
-      .update({ email_verified: true, account_status: "active" })
-      .eq("id", verified.user.id);
+      .upsert(
+        {
+          id: verified.user.id,
+          email,
+          email_verified: true,
+          account_status: "active",
+        },
+        { onConflict: "id" }
+      );
+
+    if (profileErr) {
+      return NextResponse.json(
+        { error: "পাসওয়ার্ড আপডেট হলেও প্রোফাইল ভেরিফিকেশন সেভ করা যায়নি।" },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json({ ok: true });
   } catch {
