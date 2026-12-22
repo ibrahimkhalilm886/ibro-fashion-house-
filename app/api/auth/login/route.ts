@@ -90,13 +90,58 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: profile } = await admin
+  let { data: profile, error: profileErr } = await admin
     .from("customer_profiles")
-    .select("email_verified, account_status")
+    .select("id, email_verified, account_status")
     .eq("id", data.user.id)
     .maybeSingle();
 
-  if (!profile?.email_verified) {
+  if (!profile && !profileErr) {
+    const byEmail = await admin
+      .from("customer_profiles")
+      .select("id, email_verified, account_status")
+      .eq("email", cleanEmail)
+      .maybeSingle();
+    profile = byEmail.data;
+    profileErr = byEmail.error;
+  }
+
+  const authEmailConfirmed = Boolean(data.user.email_confirmed_at);
+  let isEmailVerified = Boolean(profile?.email_verified);
+
+  // Auth-এ ইমেইল কনফার্মড থাকলে (যেমন OTP ভেরিফাই/রিসেটের পর) প্রোফাইল সিঙ্ক করুন
+  if (!isEmailVerified && authEmailConfirmed) {
+    const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
+    const syncPayload: Record<string, unknown> = {
+      id: data.user.id,
+      email: cleanEmail,
+      email_verified: true,
+      account_status:
+        profile?.account_status === "suspended" ? "suspended" : "active",
+    };
+    if (typeof meta.full_name === "string" && meta.full_name.trim()) {
+      syncPayload.full_name = meta.full_name.trim();
+    }
+    if (typeof meta.phone === "string" && meta.phone.trim()) {
+      syncPayload.phone = meta.phone.trim();
+    }
+
+    const { error: upsertErr } = await admin
+      .from("customer_profiles")
+      .upsert(syncPayload, { onConflict: "id" });
+
+    if (!upsertErr) {
+      isEmailVerified = true;
+      profile = {
+        id: data.user.id,
+        email_verified: true,
+        account_status:
+          profile?.account_status === "suspended" ? "suspended" : "active",
+      };
+    }
+  }
+
+  if (!isEmailVerified) {
     await admin.from("customer_login_logs").insert({
       customer_id: data.user.id,
       email: cleanEmail,
@@ -110,7 +155,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (profile.account_status === "suspended") {
+  if (profile?.account_status === "suspended") {
     return NextResponse.json(
       { error: "অ্যাকাউন্টটি স্থগিত (Suspended) করা হয়েছে।" },
       { status: 403 }
