@@ -32,6 +32,44 @@ interface ProductReview {
   created_at: string;
 }
 
+interface ReviewQueryRow {
+  id: string;
+  product_id: string;
+  customer_id: string;
+  rating: number | null;
+  comment: string | null;
+  created_at: string;
+  customer_profiles?:
+    | { full_name?: string; email?: string; phone?: string }
+    | Array<{ full_name?: string; email?: string; phone?: string }>
+    | null;
+}
+
+interface BannerSlide {
+  id?: string;
+  title?: string;
+  subtitle?: string;
+  description?: string;
+  mediaType?: "image" | "video" | "3d_video";
+  mediaUrl?: string;
+  isActive?: boolean;
+}
+
+interface ExtendedStoreSettings extends StoreSettings {
+  footerLogoUrl?: string;
+  aboutText?: string;
+  socialLinks?: {
+    facebook?: string;
+    instagram?: string;
+    tiktok?: string;
+    youtube?: string;
+    whatsapp?: string;
+  };
+  banners?: BannerSlide[];
+  heroMediaType?: "image" | "video" | "3d_video";
+  showHeroBanner?: boolean;
+}
+
 type OrderWithEmail = OrderRecord & {
   customer_email?: string;
   customer_id?: string;
@@ -40,11 +78,11 @@ type OrderWithEmail = OrderRecord & {
 const CATEGORY_STRIP = [
   { name: "Men's Fashion", filterKey: "Men", icon: "👔" },
   { name: "Women's Fashion", filterKey: "Women", icon: "👗" },
-  { name: "Fashion Essentials", filterKey: "Essentials", icon: "🧥" },
-  { name: "Jeans & Pants", filterKey: "Pants", icon: "👖" },
-  { name: "Hoodies & Sweatshirts", filterKey: "Hoodie", icon: "🧶" },
   { name: "Kids Fashion", filterKey: "Kids", icon: "🧒" },
-  { name: "Accessories", filterKey: "Accessories", icon: "🧢" },
+  { name: "Casual Wear", filterKey: "Shirts", icon: "👕" },
+  { name: "Scarves & Shawls", filterKey: "Essentials", icon: "🧣" },
+  { name: "Bags & Accessories", filterKey: "Accessories", icon: "👜" },
+  { name: "Footwear", filterKey: "Pants", icon: "👟" },
   { name: "Special Offers", filterKey: "Offers", icon: "🎁" },
 ];
 
@@ -58,7 +96,7 @@ function withCacheBust(url: string, versionKey?: string | number): string {
 
 export default function Home() {
   const [loadingStore, setLoadingStore] = useState(true);
-  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<ExtendedStoreSettings>(DEFAULT_SETTINGS);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -68,14 +106,15 @@ export default function Home() {
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [dataVersion, setDataVersion] = useState<number>(Date.now());
+  const [dataVersion, setDataVersion] = useState<number>(() => Date.now());
   const [heroSlide, setHeroSlide] = useState(0);
+  const [newsletterEmail, setNewsletterEmail] = useState("");
+  const [newsletterMsg, setNewsletterMsg] = useState("");
 
   const [currentUser, setCurrentUser] = useState<CustomerProfile | null>(null);
   const [userOrdersCount, setUserOrdersCount] = useState<number>(0);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
 
-  // Checkout states
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -98,9 +137,12 @@ export default function Home() {
   } | null>(null);
   const [orderError, setOrderError] = useState("");
 
-  const navy = settings.primaryColor || "#0F2537";
-  const gold = "#D4AF37";
-  const creamBg = "#FAF7F2";
+  const forest =
+    settings.primaryColor && settings.primaryColor !== "#0F2537"
+      ? settings.primaryColor
+      : "#0F3D2E";
+  const gold = settings.accentBgColor || "#C8A24A";
+  const creamBg = settings.pageBgColor || "#F5F3EC";
 
   useEffect(() => {
     const linkId = "ibro-store-fonts";
@@ -165,17 +207,22 @@ export default function Home() {
 
           if (Array.isArray(reviewRows)) {
             setReviews(
-              reviewRows.map((r: any) => ({
-                id: r.id,
-                product_id: r.product_id,
-                customer_id: r.customer_id,
-                customer_name: r.customer_profiles?.full_name || "Customer",
-                customer_email: r.customer_profiles?.email || "",
-                customer_phone: r.customer_profiles?.phone || "",
-                rating: Number(r.rating || 5),
-                comment: r.comment || "",
-                created_at: r.created_at,
-              }))
+              (reviewRows as ReviewQueryRow[]).map((r) => {
+                const prof = Array.isArray(r.customer_profiles)
+                  ? r.customer_profiles[0]
+                  : r.customer_profiles;
+                return {
+                  id: r.id,
+                  product_id: r.product_id,
+                  customer_id: r.customer_id,
+                  customer_name: prof?.full_name || "Customer",
+                  customer_email: prof?.email || "",
+                  customer_phone: prof?.phone || "",
+                  rating: Number(r.rating ?? 5),
+                  comment: r.comment || "",
+                  created_at: r.created_at,
+                };
+              })
             );
           }
         }
@@ -184,7 +231,7 @@ export default function Home() {
         if (active) setLoadingStore(false);
       }
     }
-    loadStoreData();
+    void loadStoreData();
     return () => {
       active = false;
     };
@@ -213,7 +260,6 @@ export default function Home() {
       .catch(() => null);
   }, [currentUser, orderSuccess]);
 
-  // Search Analytics Log (600ms debounce)
   useEffect(() => {
     const q = search.trim();
     if (q.length < 2) return;
@@ -226,6 +272,29 @@ export default function Home() {
     }, 600);
     return () => clearTimeout(timer);
   }, [search]);
+
+  const activeBanners = useMemo(() => {
+    const list = (settings.banners || []).filter((b) => b.isActive !== false && b.mediaUrl);
+    if (list.length > 0) return list;
+    if (settings.heroBannerUrl) {
+      return [
+        {
+          id: "default_hero",
+          title: settings.heroTitleLine1 || "Style that feels",
+          subtitle: settings.heroBadge || "IBRO FASHION HOUSE",
+          description:
+            settings.heroDescription ||
+            "Premium Fashion • Modern Look • Unbeatable Quality",
+          mediaType: settings.heroMediaType || "image",
+          mediaUrl: settings.heroBannerUrl,
+          isActive: true,
+        },
+      ];
+    }
+    return [];
+  }, [settings]);
+
+  const currentBanner = activeBanners[heroSlide % Math.max(activeBanners.length, 1)];
 
   const activeProducts = products.filter((p) => Boolean(p.active));
   const shown = useMemo(() => {
@@ -281,9 +350,9 @@ export default function Home() {
           item.color === sel.color
       );
       if (idx > -1) {
-        const updated = [...prev];
-        updated[idx].quantity += 1;
-        return updated;
+        return prev.map((item, i) =>
+          i === idx ? { ...item, quantity: item.quantity + 1 } : item
+        );
       }
       return [
         ...prev,
@@ -304,12 +373,13 @@ export default function Home() {
   };
 
   const updateQty = (index: number, delta: number) => {
-    setCart((prev) => {
-      const next = [...prev];
-      next[index].quantity += delta;
-      if (next[index].quantity <= 0) next.splice(index, 1);
-      return next;
-    });
+    setCart((prev) =>
+      prev
+        .map((item, i) =>
+          i === index ? { ...item, quantity: item.quantity + delta } : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
   };
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -389,262 +459,68 @@ export default function Home() {
       setCart([]);
       setSenderNumber("");
       setTransactionId("");
-    } catch (err: any) {
-      setOrderError(err?.message || "Order failed");
+    } catch (err: unknown) {
+      setOrderError(err instanceof Error ? err.message : "Order failed");
     } finally {
       setSubmitting(false);
     }
   };
 
   const totalBagCount = cart.reduce((acc, item) => acc + item.quantity, 0);
-  const cleanWhatsapp = (settings.whatsappNumber || "8801700000000").replace(
-    /[^0-9]/g,
-    ""
-  );
-  const isHeroVideo =
-    (settings as StoreSettings & { heroMediaType?: string }).heroMediaType ===
-      "video" || /\.(mp4|webm|ogg)(\?|$)/i.test(settings.heroBannerUrl || "");
+  const social = settings.socialLinks || {};
+  const cleanWhatsapp = (
+    social.whatsapp ||
+    settings.whatsappNumber ||
+    "8801700000000"
+  ).replace(/[^0-9]/g, "");
 
-  const seoJsonLd = {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        name: settings.siteName || "IBRO Fashion House",
-        url:
-          typeof window !== "undefined"
-            ? window.location.origin
-            : "https://ibrofashion.com",
-        logo: settings.logoUrl || undefined,
-      },
-      {
-        "@type": "WebSite",
-        name: settings.siteName || "IBRO Fashion House",
-        url:
-          typeof window !== "undefined"
-            ? window.location.origin
-            : "https://ibrofashion.com",
-        potentialAction: {
-          "@type": "SearchAction",
-          target: `${
-            typeof window !== "undefined"
-              ? window.location.origin
-              : "https://ibrofashion.com"
-          }/?q={search_term_string}`,
-          "query-input": "required name=search_term_string",
-        },
-      },
-    ],
-  };
+  const isHeroVideo =
+    currentBanner?.mediaType === "video" ||
+    /\.(mp4|webm|ogg)(\?|$)/i.test(currentBanner?.mediaUrl || "");
 
   return (
     <main className="ibro-page">
       <style>{`
-        .ibro-page {
-          min-height: 100vh;
-          background: ${creamBg};
-          color: ${navy};
-          font-family: 'Hind Siliguri', 'DM Sans', sans-serif;
-          overflow-x: hidden;
-        }
-        .ibro-container {
-          width: 100%;
-          max-width: 1280px;
-          margin: 0 auto;
-          padding-left: 16px;
-          padding-right: 16px;
-        }
-        .ibro-topbar {
-          background: ${navy};
-          color: #fff;
-          font-size: 11px;
-          padding: 8px 16px;
-        }
-        .ibro-topbar-inner {
-          max-width: 1280px;
-          margin: 0 auto;
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-        }
-        .ibro-header {
-          position: sticky;
-          top: 0;
-          z-index: 30;
-          background: rgba(255,255,255,0.96);
-          border-bottom: 1px solid #E6DFD3;
-        }
-        .ibro-header-inner {
-          max-width: 1280px;
-          margin: 0 auto;
-          padding: 0 16px;
-          height: 76px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 14px;
-        }
-        .ibro-logo-img {
-          height: 48px !important;
-          max-height: 48px !important;
-          width: auto !important;
-          max-width: 170px !important;
-          object-fit: contain;
-          display: block;
-        }
-        .ibro-search-pill {
-          display: flex;
-          align-items: center;
-          flex: 1;
-          max-width: 420px;
-          background: #F6F3EE;
-          border: 1px solid #DFD6C7;
-          border-radius: 9999px;
-          padding: 4px 4px 4px 14px;
-          gap: 8px;
-        }
-        .ibro-search-pill input {
-          flex: 1;
-          min-width: 0;
-          border: 0;
-          background: transparent;
-          font-size: 12px;
-          outline: none;
-          color: ${navy};
-        }
-        .ibro-search-btn {
-          background: ${navy};
-          color: #fff;
-          border: 0;
-          border-radius: 9999px;
-          padding: 8px 16px;
-          font-size: 12px;
-          font-weight: 600;
-          cursor: pointer;
-          white-space: nowrap;
-        }
-        .ibro-nav {
-          display: flex;
-          align-items: center;
-          gap: 18px;
-          font-size: 11px;
-          font-weight: 600;
-        }
-        .ibro-nav a, .ibro-nav button {
-          background: transparent;
-          border: 0;
-          color: ${navy};
-          text-decoration: none;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 2px;
-          cursor: pointer;
-          white-space: nowrap;
-        }
-        .ibro-hero {
-          position: relative;
-          border-radius: 24px;
-          overflow: hidden;
-          min-height: 360px;
-          display: flex;
-          align-items: center;
-          background: ${navy};
-          margin-top: 18px;
-        }
-        .ibro-hero-media {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          opacity: 0.72;
-        }
-        .ibro-hero-overlay {
-          position: absolute;
-          inset: 0;
-          background: linear-gradient(90deg, rgba(15,37,55,0.95) 0%, rgba(15,37,55,0.75) 55%, rgba(15,37,55,0.25) 100%);
-        }
-        .ibro-hero-content {
-          position: relative;
-          z-index: 2;
-          padding: 40px 56px;
-          max-width: 560px;
-          color: #fff;
-        }
-        .ibro-cat-grid {
-          display: grid;
-          grid-template-columns: repeat(8, minmax(0, 1fr));
-          gap: 10px;
-          background: #fff;
-          border: 1px solid #EAE3D9;
-          border-radius: 18px;
-          padding: 12px;
-          margin-top: 20px;
-        }
-        .ibro-cat-card {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          padding: 10px 6px;
-          border-radius: 12px;
-          border: 1px solid transparent;
-          background: #FAF7F2;
-          color: ${navy};
-          font-size: 11px;
-          font-weight: 600;
-          text-align: center;
-          cursor: pointer;
-        }
-        .ibro-prod-grid {
-          display: grid;
-          grid-template-columns: repeat(5, minmax(0, 1fr));
-          gap: 16px;
-        }
-        .ibro-prod-card {
-          background: #fff;
-          border: 1px solid #EAE3D9;
-          border-radius: 18px;
-          overflow: hidden;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-        }
-        .ibro-prod-thumb {
-          position: relative;
-          aspect-ratio: 3 / 4;
-          background: #FAF7F2;
-          overflow: hidden;
-        }
-        .ibro-prod-thumb img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          display: block;
-        }
+        .ibro-page { min-height: 100vh; background: ${creamBg}; color: ${forest}; font-family: 'Hind Siliguri', 'DM Sans', sans-serif; overflow-x: hidden; }
+        .ibro-container { width: 100%; max-width: 1280px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+        .ibro-topbar { background: #09281E; color: #F5F3EC; font-size: 11.5px; padding: 8px 16px; }
+        .ibro-topbar-inner { max-width: 1280px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+        .ibro-header { position: sticky; top: 0; z-index: 30; background: rgba(255,255,255,0.96); backdrop-filter: blur(10px); border-bottom: 1px solid #E3DDD0; }
+        .ibro-header-inner { max-width: 1280px; margin: 0 auto; padding: 0 16px; height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+        .ibro-logo-img { height: 48px !important; max-height: 48px !important; width: auto !important; max-width: 170px !important; object-fit: contain; display: block; }
+        .ibro-search-pill { display: flex; align-items: center; flex: 1; max-width: 420px; background: #FAF9F5; border: 1px solid #DDD5C4; border-radius: 9999px; padding: 4px 4px 4px 14px; gap: 8px; }
+        .ibro-search-pill input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 12.5px; outline: none; color: ${forest}; }
+        .ibro-search-btn { background: ${forest}; color: #fff; border: 0; border-radius: 9999px; padding: 8px 16px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .ibro-nav { display: flex; align-items: center; gap: 18px; font-size: 11.5px; font-weight: 700; }
+        .ibro-nav a, .ibro-nav button { background: transparent; border: 0; color: ${forest}; text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; white-space: nowrap; }
+        .ibro-hero { position: relative; border-radius: 24px; overflow: hidden; min-height: 390px; display: flex; align-items: center; background: ${forest}; margin-top: 18px; border: 1.5px solid rgba(200,162,74,0.45); }
+        .ibro-hero-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.78; }
+        .ibro-hero-overlay { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(9,40,30,0.92) 0%, rgba(15,61,46,0.68) 52%, rgba(15,61,46,0.18) 100%); }
+        .ibro-hero-content { position: relative; z-index: 2; padding: 40px 56px; max-width: 560px; color: #fff; }
+        .ibro-cat-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; background: #fff; border: 1px solid #E5DEC9; border-radius: 18px; padding: 12px; margin-top: 20px; }
+        .ibro-cat-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 6px; border-radius: 14px; border: 1px solid transparent; background: #FAF9F5; color: ${forest}; font-size: 11.5px; font-weight: 700; text-align: center; cursor: pointer; }
+        .ibro-prod-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+        .ibro-prod-card { background: #fff; border: 1px solid #E5DEC9; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
+        .ibro-prod-thumb { position: relative; aspect-ratio: 3 / 4; background: #FAF9F5; overflow: hidden; }
+        .ibro-prod-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .ibro-trust-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 26px; }
+        .ibro-trust-card { background: #FAF4E8; border: 1px solid #EAE0CC; border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; }
+        .ibro-footer { background: linear-gradient(180deg, ${forest} 0%, #09281E 100%); color: #fff; border-radius: 28px; padding: 36px 28px 22px; margin-top: 40px; border: 1px solid rgba(200,162,74,0.35); }
+        .ibro-footer-grid { display: grid; grid-template-columns: 1.25fr 1fr 1.15fr; gap: 28px; }
+        .ibro-social-btn { width: 34px; height: 34px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: #fff; text-decoration: none; font-size: 13px; font-weight: 800; }
         @media (max-width: 1024px) {
           .ibro-nav { display: none; }
           .ibro-cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-          .ibro-prod-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .ibro-prod-grid, .ibro-trust-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .ibro-footer-grid { grid-template-columns: 1fr; }
         }
         @media (max-width: 640px) {
           .ibro-search-pill { display: none; }
           .ibro-hero-content { padding: 28px 24px; }
-          .ibro-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .ibro-prod-grid { grid-template-columns: 1fr; }
+          .ibro-cat-grid, .ibro-prod-grid, .ibro-trust-grid { grid-template-columns: 1fr; }
         }
       `}</style>
 
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(seoJsonLd) }}
-      />
-
-      {/* Top Announcement Bar */}
       <div className="ibro-topbar">
         <div className="ibro-topbar-inner">
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
@@ -655,7 +531,7 @@ export default function Home() {
             <span>↺ Easy Return</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <span style={{ color: gold, fontWeight: 600 }}>
+            <span style={{ color: gold, fontWeight: 700 }}>
               Welcome to {settings.siteName || "IBRO Fashion House"}
             </span>
             <span>♡ {wishlist.length}</span>
@@ -663,46 +539,17 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Main Header */}
       <header className="ibro-header">
         <div className="ibro-header-inner">
-          <Link
-            href="/"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              textDecoration: "none",
-              flexShrink: 0,
-            }}
-          >
+          <Link href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", flexShrink: 0 }}>
             {settings.logoUrl ? (
-              <img
-                src={withCacheBust(settings.logoUrl, dataVersion)}
-                alt={settings.siteName}
-                className="ibro-logo-img"
-              />
+              <img src={withCacheBust(settings.logoUrl, dataVersion)} alt={settings.siteName} className="ibro-logo-img" />
             ) : (
               <div>
-                <div
-                  style={{
-                    fontFamily: "'Playfair Display', serif",
-                    fontSize: 24,
-                    fontWeight: 700,
-                    color: navy,
-                    lineHeight: 1,
-                  }}
-                >
+                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 24, fontWeight: 700, color: forest, lineHeight: 1 }}>
                   {settings.siteName || "IBRO"}
                 </div>
-                <div
-                  style={{
-                    fontSize: 9,
-                    letterSpacing: "0.24em",
-                    color: "#5A6F78",
-                    fontWeight: 600,
-                  }}
-                >
+                <div style={{ fontSize: 9, letterSpacing: "0.24em", color: gold, fontWeight: 700 }}>
                   {settings.siteSubName || "FASHION HOUSE"}
                 </div>
               </div>
@@ -719,9 +566,7 @@ export default function Home() {
             />
             <button
               type="button"
-              onClick={() =>
-                document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" })
-              }
+              onClick={() => document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" })}
               className="ibro-search-btn"
             >
               Search <span style={{ color: gold }}>→</span>
@@ -729,31 +574,15 @@ export default function Home() {
           </div>
 
           <nav className="ibro-nav">
-            <Link
-              href="/"
-              onClick={() => setFilter("All")}
-              style={{ borderBottom: `2px solid ${gold}`, paddingBottom: 2 }}
-            >
+            <Link href="/" onClick={() => setFilter("All")} style={{ borderBottom: `2px solid ${gold}`, paddingBottom: 2 }}>
               <span>⌂</span>
               <span>Home</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setFilter("All");
-                document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
+            <button type="button" onClick={() => { setFilter("All"); document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" }); }}>
               <span>▦</span>
               <span>Shop</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFilter("Offers");
-                document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
+            <button type="button" onClick={() => { setFilter("Offers"); document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" }); }}>
               <span>🏷</span>
               <span>Offers</span>
             </button>
@@ -761,11 +590,7 @@ export default function Home() {
               <span>☆</span>
               <span>About</span>
             </a>
-            <a
-              href={`https://wa.me/${cleanWhatsapp}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a href={`https://wa.me/${cleanWhatsapp}`} target="_blank" rel="noopener noreferrer">
               <span>☎</span>
               <span>Contact</span>
             </a>
@@ -780,28 +605,18 @@ export default function Home() {
                 gap: 6,
                 padding: "6px 12px",
                 borderRadius: 9999,
-                border: "1px solid #DFD6C7",
-                background: "#FAF7F2",
-                color: navy,
+                border: "1px solid #DDD5C4",
+                background: "#FAF9F5",
+                color: forest,
                 fontSize: 12,
-                fontWeight: 600,
+                fontWeight: 700,
                 textDecoration: "none",
               }}
             >
               <span>👤</span>
-              <span>
-                {currentUser ? currentUser.full_name.split(" ")[0] : "My Account"}
-              </span>
+              <span>{currentUser ? currentUser.full_name.split(" ")[0] : "My Account"}</span>
               {currentUser && (
-                <span
-                  style={{
-                    background: "#fff",
-                    border: "1px solid #E6DFD3",
-                    borderRadius: 9999,
-                    padding: "1px 6px",
-                    fontSize: 10,
-                  }}
-                >
+                <span style={{ background: "#fff", border: "1px solid #E5DEC9", borderRadius: 9999, padding: "1px 6px", fontSize: 10 }}>
                   {userOrdersCount}
                 </span>
               )}
@@ -817,24 +632,15 @@ export default function Home() {
                 padding: "8px 14px",
                 borderRadius: 9999,
                 border: 0,
-                background: navy,
+                background: forest,
                 color: "#fff",
                 fontSize: 12,
-                fontWeight: 600,
+                fontWeight: 700,
                 cursor: "pointer",
               }}
             >
               <span>🛍</span>
-              <span
-                style={{
-                  background: "#DC2626",
-                  color: "#fff",
-                  borderRadius: 9999,
-                  padding: "1px 6px",
-                  fontSize: 10,
-                  fontWeight: 700,
-                }}
-              >
+              <span style={{ background: "#DC2626", color: "#fff", borderRadius: 9999, padding: "1px 6px", fontSize: 10, fontWeight: 700 }}>
                 {totalBagCount}
               </span>
             </button>
@@ -842,147 +648,75 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Hero Banner */}
-      {(settings as StoreSettings & { showHeroBanner?: boolean }).showHeroBanner !== false && (
+      {settings.showHeroBanner !== false && (
         <div className="ibro-container">
           <section className="ibro-hero">
-            {settings.heroBannerUrl &&
+            {currentBanner?.mediaUrl &&
               (isHeroVideo ? (
-                <video
-                  src={withCacheBust(settings.heroBannerUrl, dataVersion)}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="ibro-hero-media"
-                />
+                <video src={withCacheBust(currentBanner.mediaUrl, dataVersion)} autoPlay loop muted playsInline className="ibro-hero-media" />
               ) : (
-                <img
-                  src={withCacheBust(settings.heroBannerUrl, dataVersion)}
-                  alt={settings.siteName}
-                  className="ibro-hero-media"
-                />
+                <img src={withCacheBust(currentBanner.mediaUrl, dataVersion)} alt={settings.siteName} className="ibro-hero-media" />
               ))}
             <div className="ibro-hero-overlay" />
 
-            <button
-              type="button"
-              aria-label="Previous slide"
-              onClick={() => setHeroSlide((s) => (s === 0 ? 4 : s - 1))}
-              style={{
-                position: "absolute",
-                left: 14,
-                zIndex: 3,
-                width: 34,
-                height: 34,
-                borderRadius: 9999,
-                border: "1px solid rgba(255,255,255,0.45)",
-                background: "rgba(0,0,0,0.25)",
-                color: "#fff",
-                cursor: "pointer",
-              }}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              aria-label="Next slide"
-              onClick={() => setHeroSlide((s) => (s + 1) % 5)}
-              style={{
-                position: "absolute",
-                right: 14,
-                zIndex: 3,
-                width: 34,
-                height: 34,
-                borderRadius: 9999,
-                border: "1px solid rgba(255,255,255,0.45)",
-                background: "rgba(0,0,0,0.25)",
-                color: "#fff",
-                cursor: "pointer",
-              }}
-            >
-              ›
-            </button>
+            {activeBanners.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous slide"
+                  onClick={() => setHeroSlide((s) => (s === 0 ? activeBanners.length - 1 : s - 1))}
+                  style={{ position: "absolute", left: 14, zIndex: 3, width: 34, height: 34, borderRadius: 9999, border: "1px solid rgba(255,255,255,0.45)", background: "rgba(0,0,0,0.28)", color: "#fff", cursor: "pointer" }}
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next slide"
+                  onClick={() => setHeroSlide((s) => (s + 1) % activeBanners.length)}
+                  style={{ position: "absolute", right: 14, zIndex: 3, width: 34, height: 34, borderRadius: 9999, border: "1px solid rgba(255,255,255,0.45)", background: "rgba(0,0,0,0.28)", color: "#fff", cursor: "pointer" }}
+                >
+                  ›
+                </button>
+              </>
+            )}
 
             <div className="ibro-hero-content">
-              <div
-                style={{
-                  fontSize: 11,
-                  letterSpacing: "0.22em",
-                  textTransform: "uppercase",
-                  color: gold,
-                  fontWeight: 600,
-                }}
-              >
-                — {settings.siteName || "IBRO FASHION HOUSE"}
+              <div style={{ fontSize: 11, letterSpacing: "0.22em", textTransform: "uppercase", color: gold, fontWeight: 700 }}>
+                — {currentBanner?.subtitle || settings.siteName || "IBRO FASHION HOUSE"}
               </div>
-              <h1
-                style={{
-                  fontFamily: "'Playfair Display', serif",
-                  fontSize: "clamp(32px, 5vw, 56px)",
-                  lineHeight: 1.08,
-                  margin: "10px 0 0",
-                }}
-              >
-                {settings.heroTitleLine1 || "Style that feels"}{" "}
+              <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(32px, 5vw, 54px)", lineHeight: 1.08, margin: "10px 0 0" }}>
+                {currentBanner?.title || settings.heroTitleLine1 || "Style that feels"}{" "}
                 <span style={{ fontStyle: "italic", color: gold, display: "block" }}>
                   {settings.heroTitleItalic || "like you."}
                 </span>
               </h1>
-              <p style={{ marginTop: 12, fontSize: 13, color: "#E5E7EB" }}>
-                {settings.heroDescription ||
-                  "Premium Fashion • Modern Look • Timeless Elegance"}
+              <p style={{ marginTop: 12, fontSize: 13.5, color: "#E5E7EB" }}>
+                {currentBanner?.description || settings.heroDescription || "Premium Fashion • Modern Look • Unbeatable Quality"}
               </p>
               <a
                 href="#shop"
-                style={{
-                  display: "inline-block",
-                  marginTop: 20,
-                  padding: "11px 24px",
-                  borderRadius: 9999,
-                  background: "#F2E09D",
-                  color: navy,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  textDecoration: "none",
-                }}
+                style={{ display: "inline-block", marginTop: 20, padding: "11px 24px", borderRadius: 9999, background: gold, color: "#09281E", fontSize: 13, fontWeight: 800, textDecoration: "none" }}
               >
                 Shop Now →
               </a>
             </div>
 
-            <div
-              style={{
-                position: "absolute",
-                bottom: 14,
-                left: "50%",
-                transform: "translateX(-50%)",
-                zIndex: 3,
-                display: "flex",
-                gap: 6,
-              }}
-            >
-              {[0, 1, 2, 3, 4].map((dot) => (
-                <button
-                  key={dot}
-                  type="button"
-                  onClick={() => setHeroSlide(dot)}
-                  style={{
-                    width: heroSlide === dot ? 20 : 8,
-                    height: 8,
-                    borderRadius: 9999,
-                    border: 0,
-                    background: heroSlide === dot ? gold : "rgba(255,255,255,0.5)",
-                    cursor: "pointer",
-                  }}
-                />
-              ))}
-            </div>
+            {activeBanners.length > 1 && (
+              <div style={{ position: "absolute", bottom: 14, left: "50%", transform: "translateX(-50%)", zIndex: 3, display: "flex", gap: 6 }}>
+                {activeBanners.map((b, idx) => (
+                  <button
+                    key={b.id || idx}
+                    type="button"
+                    onClick={() => setHeroSlide(idx)}
+                    style={{ width: heroSlide % activeBanners.length === idx ? 20 : 8, height: 8, borderRadius: 9999, border: 0, background: heroSlide % activeBanners.length === idx ? gold : "rgba(255,255,255,0.5)", cursor: "pointer" }}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         </div>
       )}
 
-      {/* 8-Column Category Strip */}
       <div className="ibro-container">
         <section className="ibro-cat-grid">
           {CATEGORY_STRIP.map((cat) => {
@@ -996,11 +730,7 @@ export default function Home() {
                   document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
                 }}
                 className="ibro-cat-card"
-                style={
-                  active
-                    ? { borderColor: gold, background: "#FFF9EC" }
-                    : undefined
-                }
+                style={active ? { borderColor: gold, background: "#FFF9EC" } : undefined}
               >
                 <span style={{ fontSize: 22 }}>{cat.icon}</span>
                 <span>{cat.name}</span>
@@ -1010,85 +740,41 @@ export default function Home() {
         </section>
       </div>
 
-      {/* Our Collection */}
-      <div className="ibro-container" style={{ paddingTop: 32, paddingBottom: 72 }}>
+      <div className="ibro-container" style={{ paddingTop: 32, paddingBottom: 40 }}>
         <section id="shop">
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              marginBottom: 20,
-            }}
-          >
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 20 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span
-                style={{
-                  width: 4,
-                  height: 28,
-                  borderRadius: 9999,
-                  background: gold,
-                  display: "inline-block",
-                }}
-              />
+              <span style={{ width: 4, height: 28, borderRadius: 9999, background: gold, display: "inline-block" }} />
               <div>
-                <h2
-                  style={{
-                    fontFamily: "'Playfair Display', serif",
-                    fontSize: 28,
-                    margin: 0,
-                    color: navy,
-                  }}
-                >
-                  Our Collection
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 28, margin: 0, color: forest }}>
+                  Featured Products
                 </h2>
-                <div style={{ fontSize: 12, color: "#6E828B" }}>
+                <div style={{ fontSize: 12, color: "#5B6E66" }}>
                   {filter === "All"
                     ? `Discover the best from ${settings.siteName || "IBRO Fashion House"}`
                     : `Category: ${filter} (${shown.length} items)`}
                 </div>
               </div>
             </div>
-
             <button
               type="button"
-              onClick={() => {
-                setFilter("All");
-                setSearch("");
-              }}
-              style={{
-                background: navy,
-                color: "#fff",
-                border: 0,
-                borderRadius: 9999,
-                padding: "10px 18px",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
+              onClick={() => { setFilter("All"); setSearch(""); }}
+              style={{ background: forest, color: "#fff", border: 0, borderRadius: 9999, padding: "10px 18px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
             >
-              View All Products →
+              View All →
             </button>
           </div>
 
           {loadingStore ? (
-            <p style={{ textAlign: "center", padding: "48px 0", color: "#6E828B" }}>
-              Loading products...
-            </p>
+            <p style={{ textAlign: "center", padding: "48px 0", color: "#5B6E66" }}>Loading products...</p>
           ) : (
             <div className="ibro-prod-grid">
               {shown.map((p, idx) => {
                 const sel = getProductSelection(p);
                 const ratingInfo = getProductRatingStats(p.id);
-                const hasDiscount = p.compare_at_price && p.compare_at_price > p.price;
+                const hasDiscount = Boolean(p.compare_at_price && p.compare_at_price > p.price);
                 const discountPct = hasDiscount
-                  ? Math.round(
-                      (((p.compare_at_price as number) - p.price) /
-                        (p.compare_at_price as number)) *
-                        100
-                    )
+                  ? Math.round((((p.compare_at_price as number) - p.price) / (p.compare_at_price as number)) * 100)
                   : 0;
                 const productHref = `/product/${p.slug || p.id}`;
 
@@ -1098,10 +784,7 @@ export default function Home() {
                       <div className="ibro-prod-thumb">
                         <Link href={productHref} style={{ display: "block", height: "100%" }}>
                           {p.image_urls?.[0] && (
-                            <img
-                              src={withCacheBust(p.image_urls[0], dataVersion)}
-                              alt={p.name}
-                            />
+                            <img src={withCacheBust(p.image_urls[0], dataVersion)} alt={p.name} />
                           )}
                         </Link>
                         <span
@@ -1113,80 +796,42 @@ export default function Home() {
                             borderRadius: 9999,
                             fontSize: 10,
                             fontWeight: 700,
-                            color: hasDiscount || idx !== 2 ? "#fff" : navy,
-                            background: hasDiscount
-                              ? "#DC2626"
-                              : idx === 2
-                              ? gold
-                              : "#15803D",
+                            color: hasDiscount || idx !== 2 ? "#fff" : "#09281E",
+                            background: hasDiscount ? "#DC2626" : idx === 2 ? gold : forest,
                           }}
                         >
-                          {hasDiscount
-                            ? `-${discountPct}%`
-                            : idx === 2
-                            ? "Best Seller"
-                            : "New"}
+                          {hasDiscount ? `-${discountPct}%` : idx === 2 ? "Best Seller" : "New"}
                         </span>
                         <button
                           type="button"
                           onClick={() => toggleWishlist(p.id)}
-                          style={{
-                            position: "absolute",
-                            top: 10,
-                            right: 10,
-                            width: 30,
-                            height: 30,
-                            borderRadius: 9999,
-                            border: 0,
-                            background: "rgba(255,255,255,0.95)",
-                            cursor: "pointer",
-                          }}
+                          style={{ position: "absolute", top: 10, right: 10, width: 30, height: 30, borderRadius: 9999, border: 0, background: "rgba(255,255,255,0.95)", cursor: "pointer" }}
                         >
                           {wishlist.includes(p.id) ? "❤️" : "🤍"}
                         </button>
                       </div>
 
                       <div style={{ padding: 14 }}>
-                        <div style={{ fontSize: 10, color: gold, fontWeight: 700 }}>
+                        <div style={{ fontSize: 10.5, color: gold, fontWeight: 700 }}>
                           {"★".repeat(Math.round(ratingInfo.avg))} {ratingInfo.avg}{" "}
-                          <span style={{ color: "#6E828B", fontWeight: 400 }}>
-                            ({ratingInfo.count || 124})
-                          </span>
+                          <span style={{ color: "#5B6E66", fontWeight: 400 }}>({ratingInfo.count || 124})</span>
                         </div>
-                        <Link
-                          href={productHref}
-                          style={{
-                            display: "block",
-                            marginTop: 4,
-                            fontSize: 14,
-                            fontWeight: 700,
-                            color: navy,
-                            textDecoration: "none",
-                          }}
-                        >
+                        <Link href={productHref} style={{ display: "block", marginTop: 4, fontSize: 14, fontWeight: 700, color: forest, textDecoration: "none" }}>
                           {p.name}
                         </Link>
-                        <div style={{ fontSize: 10, color: "#6E828B", marginTop: 2 }}>
-                          ID: <strong>{p.sku}</strong>
-                        </div>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
                           {(p.sizes || ["M"]).slice(0, 4).map((sz) => (
                             <button
                               type="button"
                               key={sz}
-                              onClick={() =>
-                                setSelectedVariants((prev) => ({
-                                  ...prev,
-                                  [p.id]: { ...sel, size: sz },
-                                }))
-                              }
+                              onClick={() => setSelectedVariants((prev) => ({ ...prev, [p.id]: { ...sel, size: sz } }))}
                               style={{
-                                padding: "2px 6px",
-                                fontSize: 9,
-                                borderRadius: 4,
-                                border: "1px solid #DDD4C5",
-                                background: sel.size === sz ? navy : "#FAF7F2",
-                                color: sel.size === sz ? "#fff" : navy,
+                                padding: "2px 7px",
+                                fontSize: 9.5,
+                                borderRadius: 5,
+                                border: "1px solid #DDD5C4",
+                                background: sel.size === sz ? forest : "#FAF9F5",
+                                color: sel.size === sz ? "#fff" : forest,
                                 cursor: "pointer",
                               }}
                             >
@@ -1197,197 +842,160 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div
-                      style={{
-                        padding: "0 14px 14px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <div>
-                        <strong style={{ fontSize: 14 }}>
-                          ৳{Number(p.price).toLocaleString("en-BD")}
-                        </strong>
+                    <div style={{ padding: "0 14px 14px", display: "grid", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <strong style={{ fontSize: 15, color: forest }}>৳{Number(p.price).toLocaleString("en-BD")}</strong>
                         {hasDiscount && (
-                          <div
-                            style={{
-                              fontSize: 10,
-                              color: "#9CA3AF",
-                              textDecoration: "line-through",
-                            }}
-                          >
+                          <span style={{ fontSize: 11, color: "#9CA3AF", textDecoration: "line-through" }}>
                             ৳{Number(p.compare_at_price).toLocaleString("en-BD")}
-                          </div>
+                          </span>
                         )}
                       </div>
                       <button
                         type="button"
                         disabled={p.stock <= 0}
                         onClick={() => addToBag(p)}
-                        style={{
-                          background: navy,
-                          color: "#fff",
-                          border: 0,
-                          borderRadius: 9999,
-                          padding: "8px 12px",
-                          fontSize: 10,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
+                        style={{ background: forest, color: "#fff", border: 0, borderRadius: 9999, padding: "9px 12px", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
                       >
-                        {p.stock <= 0 ? "Out" : "🛒 Add to Cart"}
+                        {p.stock <= 0 ? "Out of Stock" : "🛒 Add to Cart"}
                       </button>
                     </div>
                   </article>
                 );
               })}
-
-              <aside
-                id="about"
-                style={{
-                  background: navy,
-                  color: "#fff",
-                  borderRadius: 18,
-                  padding: 24,
-                  textAlign: "center",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  minHeight: 320,
-                }}
-              >
-                <div style={{ margin: "auto 0" }}>
-                  <div style={{ fontSize: 30, color: gold }}>♛</div>
-                  <div
-                    style={{
-                      fontFamily: "'Playfair Display', serif",
-                      fontSize: 32,
-                      fontWeight: 700,
-                      color: gold,
-                      marginTop: 6,
-                    }}
-                  >
-                    {settings.siteName || "IBRO"}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 10,
-                      letterSpacing: "0.22em",
-                      color: "rgba(255,255,255,0.8)",
-                    }}
-                  >
-                    — {settings.siteSubName || "FASHION HOUSE"} —
-                  </div>
-                  <p
-                    style={{
-                      fontFamily: "'Playfair Display', serif",
-                      fontStyle: "italic",
-                      fontSize: 14,
-                      color: "rgba(255,255,255,0.9)",
-                      marginTop: 18,
-                    }}
-                  >
-                    Shalintay Morjada,
-                    <br />
-                    Poshake Abhijatya
-                  </p>
-                </div>
-                <a
-                  href="#shop"
-                  style={{
-                    background: "#F2E09D",
-                    color: navy,
-                    padding: "10px 14px",
-                    borderRadius: 9999,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    textDecoration: "none",
-                  }}
-                >
-                  Explore More →
-                </a>
-              </aside>
             </div>
           )}
+
+          {/* Trust Bar */}
+          <div className="ibro-trust-grid">
+            <div className="ibro-trust-card">
+              <span style={{ fontSize: 24 }}>🎁</span>
+              <div><strong style={{ fontSize: 13 }}>Special Gift</strong><div style={{ fontSize: 11, color: "#5B6E66" }}>For Every Order</div></div>
+            </div>
+            <div className="ibro-trust-card">
+              <span style={{ fontSize: 24 }}>🎧</span>
+              <div><strong style={{ fontSize: 13 }}>24/7 Customer Support</strong><div style={{ fontSize: 11, color: "#5B6E66" }}>Always Ready to Help</div></div>
+            </div>
+            <div className="ibro-trust-card">
+              <span style={{ fontSize: 24 }}>🛡️</span>
+              <div><strong style={{ fontSize: 13 }}>Secure &amp; Trusted</strong><div style={{ fontSize: 11, color: "#5B6E66" }}>Verified Checkout</div></div>
+            </div>
+            <div className="ibro-trust-card">
+              <span style={{ fontSize: 24 }}>↺</span>
+              <div><strong style={{ fontSize: 13 }}>Easy Return</strong><div style={{ fontSize: 11, color: "#5B6E66" }}>Within 7 Days</div></div>
+            </div>
+          </div>
         </section>
+
+        {/* Forest Green Footer (About + Quick Links + Social + Newsletter) */}
+        <footer id="about" className="ibro-footer">
+          <div className="ibro-footer-grid">
+            <div>
+              {settings.footerLogoUrl || settings.logoUrl ? (
+                <img
+                  src={withCacheBust(settings.footerLogoUrl || settings.logoUrl, dataVersion)}
+                  alt={settings.siteName}
+                  style={{ height: 48, width: "auto", objectFit: "contain", borderRadius: 8 }}
+                />
+              ) : (
+                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 28, fontWeight: 700, color: "#fff" }}>
+                  {settings.siteName || "IBRO"} <span style={{ color: gold, fontSize: 14, display: "block" }}>Fashion House</span>
+                </div>
+              )}
+              <div style={{ fontFamily: "'Playfair Display', serif", fontStyle: "italic", color: gold, marginTop: 8, fontSize: 14 }}>
+                {settings.footerTagline || "Style that defines you..."}
+              </div>
+              <h3 style={{ margin: "14px 0 6px", fontSize: 16 }}>About Us</h3>
+              <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.65, color: "rgba(255,255,255,0.82)" }}>
+                {settings.aboutText ||
+                  "IBRO Fashion House is a premium fashion brand in Bangladesh, dedicated to bringing you the latest trends with quality and elegance."}
+              </p>
+              <a
+                href="/account"
+                style={{ display: "inline-block", marginTop: 14, background: gold, color: "#09281E", padding: "8px 18px", borderRadius: 9999, fontSize: 12, fontWeight: 800, textDecoration: "none" }}
+              >
+                Read More →
+              </a>
+            </div>
+
+            <div>
+              <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>Quick Links</h3>
+              <div style={{ display: "grid", gap: 8, fontSize: 13 }}>
+                <Link href="/" style={{ color: "#fff", textDecoration: "none" }}>› Home</Link>
+                <a href="#shop" style={{ color: "#fff", textDecoration: "none" }}>› Shop</a>
+                <button type="button" onClick={() => setFilter("Offers")} style={{ background: "none", border: 0, color: "#fff", textAlign: "left", padding: 0, cursor: "pointer", fontSize: 13 }}>› Offers</button>
+                <a href="#about" style={{ color: "#fff", textDecoration: "none" }}>› About</a>
+                <a href={`https://wa.me/${cleanWhatsapp}`} target="_blank" rel="noopener noreferrer" style={{ color: "#fff", textDecoration: "none" }}>› Contact</a>
+                <Link href="/account" style={{ color: "#fff", textDecoration: "none" }}>› My Account</Link>
+              </div>
+            </div>
+
+            <div>
+              <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>Follow Us</h3>
+              <div style={{ display: "flex", gap: 10 }}>
+                <a href={social.facebook || "https://facebook.com"} target="_blank" rel="noopener noreferrer" className="ibro-social-btn" style={{ background: "#1877F2" }}>f</a>
+                <a href={social.instagram || "https://instagram.com"} target="_blank" rel="noopener noreferrer" className="ibro-social-btn" style={{ background: "#E1306C" }}>◎</a>
+                <a href={social.tiktok || "https://tiktok.com"} target="_blank" rel="noopener noreferrer" className="ibro-social-btn" style={{ background: "#111827", border: "1px solid rgba(255,255,255,0.25)" }}>♪</a>
+                <a href={social.youtube || "https://youtube.com"} target="_blank" rel="noopener noreferrer" className="ibro-social-btn" style={{ background: "#DC2626" }}>▶</a>
+              </div>
+
+              <h3 style={{ margin: "20px 0 4px", fontSize: 16 }}>Subscribe Newsletter</h3>
+              <div style={{ fontSize: 11.5, color: "rgba(255,255,255,0.75)", marginBottom: 10 }}>Get the latest updates &amp; offers.</div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newsletterEmail.trim()) return;
+                  setNewsletterMsg("✅ Newsletter সাবস্ক্রাইব হয়েছে!");
+                  setNewsletterEmail("");
+                }}
+                style={{ display: "flex", background: "#fff", borderRadius: 9999, padding: 4, gap: 6 }}
+              >
+                <input
+                  type="email"
+                  required
+                  value={newsletterEmail}
+                  onChange={(e) => setNewsletterEmail(e.target.value)}
+                  placeholder="Your Email Address"
+                  style={{ flex: 1, border: 0, outline: "none", padding: "6px 12px", fontSize: 12, color: forest, background: "transparent" }}
+                />
+                <button type="submit" style={{ width: 34, height: 34, borderRadius: 9999, border: 0, background: forest, color: "#fff", cursor: "pointer", fontWeight: 700 }}>
+                  ➤
+                </button>
+              </form>
+              {newsletterMsg && <div style={{ marginTop: 8, fontSize: 11.5, color: gold }}>{newsletterMsg}</div>}
+            </div>
+          </div>
+
+          <div style={{ borderTop: "1px solid rgba(255,255,255,0.14)", marginTop: 26, paddingTop: 14, display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 10, fontSize: 11.5, color: "rgba(255,255,255,0.75)" }}>
+            <span>© 2026 {settings.siteName || "IBRO Fashion House"}. All rights reserved.</span>
+            <span>Privacy Policy  |  Terms &amp; Conditions</span>
+          </div>
+        </footer>
       </div>
 
-      {/* Shopping Bag & Advance Payment Drawer */}
+      {/* Checkout Drawer */}
       {checkoutOpen && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 50,
-            background: "rgba(0,0,0,0.5)",
-            display: "flex",
-            justifyContent: "flex-end",
-          }}
+          style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.5)", display: "flex", justifyContent: "flex-end" }}
           onClick={() => setCheckoutOpen(false)}
         >
-          <div
-            style={{
-              background: "#fff",
-              width: "100%",
-              maxWidth: 440,
-              height: "100%",
-              overflowY: "auto",
-              padding: 24,
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                borderBottom: "1px solid #E6DFD3",
-                paddingBottom: 12,
-              }}
-            >
-              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>
-                Shopping Bag &amp; Checkout
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCheckoutOpen(false)}
-                style={{ background: "transparent", border: 0, fontSize: 16, cursor: "pointer" }}
-              >
-                ✕
-              </button>
+          <div style={{ background: "#fff", width: "100%", maxWidth: 440, height: "100%", overflowY: "auto", padding: 24 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #E5DEC9", paddingBottom: 12 }}>
+              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>Shopping Bag &amp; Checkout</h2>
+              <button type="button" onClick={() => setCheckoutOpen(false)} style={{ background: "transparent", border: 0, fontSize: 16, cursor: "pointer" }}>✕</button>
             </div>
 
             {orderSuccess ? (
-              <div
-                style={{
-                  marginTop: 18,
-                  padding: 16,
-                  borderRadius: 16,
-                  background: "#ECFDF5",
-                  border: "1px solid #A7F3D0",
-                  fontSize: 12,
-                }}
-              >
-                <div style={{ fontWeight: 700, color: "#065F46" }}>
-                  ✅ অর্ডার সফলভাবে জমা হয়েছে! ({orderSuccess.orderNumber})
-                </div>
-                <div style={{ marginTop: 6 }}>
-                  Customer: <strong>{orderSuccess.customerName}</strong> ({orderSuccess.phone})
-                </div>
+              <div style={{ marginTop: 18, padding: 16, borderRadius: 16, background: "#ECFDF5", border: "1px solid #A7F3D0", fontSize: 12 }}>
+                <div style={{ fontWeight: 700, color: "#065F46" }}>✅ অর্ডার সফলভাবে জমা হয়েছে! ({orderSuccess.orderNumber})</div>
+                <div style={{ marginTop: 6 }}>Customer: <strong>{orderSuccess.customerName}</strong> ({orderSuccess.phone})</div>
                 <div>Address: {orderSuccess.address}</div>
                 <ul style={{ paddingLeft: 16, margin: "8px 0" }}>
                   {orderSuccess.items.map((it, i) => (
-                    <li key={i}>
-                      {it.name} [ID: {it.sku}] — {it.size}, {it.color} × {it.quantity}
-                    </li>
+                    <li key={i}>{it.name} [ID: {it.sku}] — {it.size}, {it.color} × {it.quantity}</li>
                   ))}
                 </ul>
-                <div>
-                  {orderSuccess.paymentMethod} Advance: <strong>৳{orderSuccess.advance}</strong> ·
-                  TrxID: <strong>{orderSuccess.transactionId}</strong>
-                </div>
+                <div>{orderSuccess.paymentMethod} Advance: <strong>৳{orderSuccess.advance}</strong> · TrxID: <strong>{orderSuccess.transactionId}</strong></div>
               </div>
             ) : (
               <form onSubmit={handleOrderSubmit} style={{ marginTop: 14, display: "grid", gap: 10 }}>
@@ -1395,147 +1003,54 @@ export default function Home() {
                   <p style={{ fontSize: 12, color: "#6B7280" }}>আপনার ব্যাগ খালি।</p>
                 ) : (
                   cart.map((item, idx) => (
-                    <div
-                      key={`${item.productId}-${item.size}-${item.color}`}
-                      style={{
-                        padding: 10,
-                        borderRadius: 12,
-                        background: "#FAF7F2",
-                        border: "1px solid #E6DFD3",
-                        fontSize: 12,
-                      }}
-                    >
+                    <div key={`${item.productId}-${item.size}-${item.color}`} style={{ padding: 10, borderRadius: 12, background: "#FAF9F5", border: "1px solid #E5DEC9", fontSize: 12 }}>
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <div>
                           <strong>{item.name}</strong>
-                          <div style={{ fontSize: 10, color: "#6E828B" }}>
-                            Product ID: <strong>{item.sku}</strong> · Size: {item.size} · Color:{" "}
-                            {item.color}
-                          </div>
+                          <div style={{ fontSize: 10, color: "#5B6E66" }}>ID: <strong>{item.sku}</strong> · {item.size}, {item.color}</div>
                         </div>
                         <strong>৳{item.price * item.quantity}</strong>
                       </div>
                       <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-                        <button type="button" onClick={() => updateQty(idx, -1)}>
-                          -
-                        </button>
+                        <button type="button" onClick={() => updateQty(idx, -1)}>-</button>
                         <span>{item.quantity}</span>
-                        <button type="button" onClick={() => updateQty(idx, 1)}>
-                          +
-                        </button>
+                        <button type="button" onClick={() => updateQty(idx, 1)}>+</button>
                       </div>
                     </div>
                   ))
                 )}
 
-                <input
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="কাস্টমারের নাম *"
-                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5" }}
-                />
-                <input
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="মোবাইল নম্বর *"
-                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5" }}
-                />
-                <select
-                  value={deliveryZone}
-                  onChange={(e) => setDeliveryZone(e.target.value as "inside" | "outside")}
-                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5", background: "#fff" }}
-                >
+                <input required value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="কাস্টমারের নাম *" style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4" }} />
+                <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="মোবাইল নম্বর *" style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4" }} />
+                <select value={deliveryZone} onChange={(e) => setDeliveryZone(e.target.value as "inside" | "outside")} style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4", background: "#fff" }}>
                   <option value="inside">ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})</option>
                   <option value="outside">ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})</option>
                 </select>
-                <textarea
-                  required
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="সম্পূর্ণ ঠিকানা *"
-                  style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD4C5" }}
-                />
+                <textarea required rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="সম্পূর্ণ ঠিকানা *" style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4" }} />
 
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 14,
-                    background: "#FAF7F2",
-                    border: "1px solid #E6DFD3",
-                    fontSize: 12,
-                    display: "grid",
-                    gap: 8,
-                  }}
-                >
+                <div style={{ padding: 12, borderRadius: 14, background: "#FAF9F5", border: "1px solid #E5DEC9", fontSize: 12, display: "grid", gap: 8 }}>
                   <strong>অগ্রিম পেমেন্ট (bKash / Nagad / Rocket)</strong>
                   <div style={{ display: "flex", gap: 6 }}>
                     {(["bKash", "Nagad", "Rocket"] as const).map((m) => (
-                      <button
-                        type="button"
-                        key={m}
-                        onClick={() => setPaymentMethod(m)}
-                        style={{
-                          padding: "5px 10px",
-                          borderRadius: 8,
-                          border: "1px solid #DDD4C5",
-                          background: paymentMethod === m ? navy : "#fff",
-                          color: paymentMethod === m ? "#fff" : navy,
-                          cursor: "pointer",
-                        }}
-                      >
+                      <button type="button" key={m} onClick={() => setPaymentMethod(m)} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #DDD5C4", background: paymentMethod === m ? forest : "#fff", color: paymentMethod === m ? "#fff" : forest, cursor: "pointer" }}>
                         {m}
                       </button>
                     ))}
                   </div>
-                  <div>
-                    {paymentMethod} Number: <strong>{merchantNumber}</strong> · Advance:{" "}
-                    <strong>৳{requiredAdvance}</strong>
-                  </div>
-                  <input
-                    required
-                    value={senderNumber}
-                    onChange={(e) => setSenderNumber(e.target.value)}
-                    placeholder="Sender Number"
-                    style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD4C5", background: "#fff" }}
-                  />
-                  <input
-                    required
-                    value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value)}
-                    placeholder="Transaction ID (TrxID)"
-                    style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD4C5", background: "#fff" }}
-                  />
+                  <div>{paymentMethod} Number: <strong>{merchantNumber}</strong> · Advance: <strong>৳{requiredAdvance}</strong></div>
+                  <input required value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} placeholder="Sender Number" style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD5C4", background: "#fff" }} />
+                  <input required value={transactionId} onChange={(e) => setTransactionId(e.target.value)} placeholder="Transaction ID (TrxID)" style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD5C4", background: "#fff" }} />
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
-                  <span>
-                    Subtotal: ৳{subtotal} + Delivery: ৳{deliveryFee}
-                  </span>
+                  <span>Subtotal: ৳{subtotal} + Delivery: ৳{deliveryFee}</span>
                   <span>Total: ৳{grandTotal}</span>
                 </div>
 
                 {orderError && <div style={{ color: "#DC2626", fontSize: 12 }}>{orderError}</div>}
 
-                <button
-                  type="submit"
-                  disabled={submitting || cart.length === 0}
-                  style={{
-                    background: navy,
-                    color: "#fff",
-                    border: 0,
-                    borderRadius: 9999,
-                    padding: 12,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  {submitting
-                    ? "অর্ডার প্রসেস হচ্ছে..."
-                    : `অগ্রিম ৳${requiredAdvance} পরিশোধ সাপেক্ষে অর্ডার সম্পন্ন করুন`}
+                <button type="submit" disabled={submitting || cart.length === 0} style={{ background: forest, color: "#fff", border: 0, borderRadius: 9999, padding: 12, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                  {submitting ? "অর্ডার প্রসেস হচ্ছে..." : `অগ্রিম ৳${requiredAdvance} পরিশোধ সাপেক্ষে অর্ডার সম্পন্ন করুন`}
                 </button>
               </form>
             )}
@@ -1547,20 +1062,7 @@ export default function Home() {
         href={`https://wa.me/${cleanWhatsapp}`}
         target="_blank"
         rel="noopener noreferrer"
-        style={{
-          position: "fixed",
-          bottom: 20,
-          right: 20,
-          zIndex: 40,
-          background: "#25D366",
-          color: "#fff",
-          padding: "10px 16px",
-          borderRadius: 9999,
-          fontSize: 12,
-          fontWeight: 600,
-          textDecoration: "none",
-          boxShadow: "0 8px 20px rgba(0,0,0,0.18)",
-        }}
+        style={{ position: "fixed", bottom: 20, right: 20, zIndex: 40, background: "#25D366", color: "#fff", padding: "10px 16px", borderRadius: 9999, fontSize: 12, fontWeight: 700, textDecoration: "none", boxShadow: "0 8px 20px rgba(0,0,0,0.18)" }}
       >
         💬 WhatsApp Support
       </a>
