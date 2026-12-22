@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 function getAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -38,6 +41,16 @@ function extractCustomerCode(text?: string): string {
   return match ? match[0].toUpperCase() : "";
 }
 
+export async function GET() {
+  const { botToken, chatId, secret } = getSupportTelegramConfig();
+  return NextResponse.json({
+    ok: true,
+    configured: Boolean(botToken),
+    groupIdSet: Boolean(chatId),
+    secretSet: Boolean(secret),
+  });
+}
+
 export async function POST(req: NextRequest) {
   const { botToken, chatId: configuredGroupId, secret } =
     getSupportTelegramConfig();
@@ -46,8 +59,11 @@ export async function POST(req: NextRequest) {
     const headerSecret = (
       req.headers.get("x-telegram-bot-api-secret-token") || ""
     ).trim();
-    if (headerSecret !== secret) {
-      return NextResponse.json({ ok: false }, { status: 401 });
+    if (headerSecret && headerSecret !== secret) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid webhook secret" },
+        { status: 401 }
+      );
     }
   }
 
@@ -80,7 +96,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (configuredGroupId && incomingChatId !== configuredGroupId) {
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ignored: "chat_mismatch" });
   }
 
   let admin: ReturnType<typeof getAdmin>;
@@ -93,9 +109,9 @@ export async function POST(req: NextRequest) {
   let targetCode = "";
   let replyBody = "";
 
-  // ১. কমান্ড ফরম্যাট: /reply IBRO-XXXXXX আপনার উত্তর
+  // ১. কমান্ড ফরম্যাট: /reply IBRO-XXXXXX আপনার উত্তর (single/multi-line)
   const cmdMatch = rawText.match(
-    /^\/reply(?:@\w+)?\s+(IBRO-[A-Z0-9_-]+)\s+([\s\S]+)$/i
+    /^\/reply(?:@\w+)?[\s\n]+(IBRO-[A-Z0-9_-]+)[\s\n]+([\s\S]+)$/i
   );
 
   if (cmdMatch) {
@@ -105,7 +121,7 @@ export async function POST(req: NextRequest) {
     // ২. গ্রুপে সরাসরি কাস্টমারের মেসেজে Reply করলে telegram_message_id দিয়ে strict match
     const { data: parent } = await admin
       .from("support_messages")
-      .select("customer_code")
+      .select("customer_code, customer_id, customer_email")
       .eq("telegram_message_id", msg.reply_to_message.message_id)
       .maybeSingle();
 
@@ -125,7 +141,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  const { data: latestCustomerMsg, error: lookupErr } = await admin
+  let customerId = "";
+  let customerEmail = "";
+
+  const { data: latestCustomerMsg } = await admin
     .from("support_messages")
     .select("customer_id, customer_email")
     .ilike("customer_code", targetCode)
@@ -133,25 +152,56 @@ export async function POST(req: NextRequest) {
     .limit(1)
     .maybeSingle();
 
-  if (lookupErr || !latestCustomerMsg?.customer_id) {
+  if (latestCustomerMsg?.customer_id) {
+    customerId = String(latestCustomerMsg.customer_id);
+    customerEmail = String(latestCustomerMsg.customer_email || "");
+  } else {
+    // Fallback: support_messages-এ না থাকলে customer_profiles থেকে খোঁজা
+    const { data: profile } = await admin
+      .from("customer_profiles")
+      .select("id, email")
+      .ilike("customer_code", targetCode)
+      .maybeSingle();
+    if (profile?.id) {
+      customerId = String(profile.id);
+      customerEmail = String(profile.email || "");
+    }
+  }
+
+  if (!customerId) {
+    if (botToken && msg.message_id) {
+      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: incomingChatId,
+          reply_to_message_id: msg.message_id,
+          text: `⚠️ ${targetCode} আইডির কোনো কাস্টমার প্রোফাইল/মেসেজ পাওয়া যায়নি।`,
+        }),
+      }).catch(() => null);
+    }
     return NextResponse.json({ ok: true });
   }
 
   const { error: insertErr } = await admin.from("support_messages").insert({
-    customer_id: latestCustomerMsg.customer_id,
+    customer_id: customerId,
     customer_code: targetCode,
-    customer_email: latestCustomerMsg.customer_email,
+    customer_email: customerEmail || null,
     sender: "agent",
     message: replyBody,
+    telegram_message_id: msg.message_id ?? null,
   });
 
   if (insertErr) {
-    return NextResponse.json({ ok: false }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: insertErr.message },
+      { status: 500 }
+    );
   }
 
   try {
     await admin.from("customer_notifications").insert({
-      customer_id: latestCustomerMsg.customer_id,
+      customer_id: customerId,
       type: "support_reply",
       title: "Support Team Reply",
       body: replyBody,
