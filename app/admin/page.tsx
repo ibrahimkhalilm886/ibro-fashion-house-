@@ -21,7 +21,8 @@ interface BannerSlide {
   isActive: boolean;
 }
 
-interface AdminStoreSettings extends StoreSettings {
+interface AdminStoreSettings
+  extends Omit<StoreSettings, "heroMediaType" | "discountMediaType"> {
   footerLogoUrl?: string;
   aboutText?: string;
   socialLinks?: {
@@ -33,6 +34,7 @@ interface AdminStoreSettings extends StoreSettings {
   };
   banners?: BannerSlide[];
   heroMediaType?: "image" | "video" | "3d_video";
+  discountMediaType?: "image" | "video" | "3d_video";
   showHeroBanner?: boolean;
 }
 
@@ -63,6 +65,24 @@ const EMPTY_PRODUCT = {
   active: true,
 };
 
+function buildInitialSettings(): AdminStoreSettings {
+  const base = DEFAULT_SETTINGS as AdminStoreSettings;
+  return {
+    ...base,
+    heroMediaType: base.heroMediaType ?? "image",
+    discountMediaType: base.discountMediaType ?? "image",
+    footerLogoUrl: base.footerLogoUrl || base.logoUrl || "",
+    aboutText:
+      base.aboutText ||
+      "IBRO Fashion House is a premium fashion brand in Bangladesh, dedicated to bringing you the latest trends with quality and elegance.",
+    socialLinks: {
+      ...DEFAULT_SOCIAL,
+      ...(base.socialLinks || {}),
+    },
+    banners: Array.isArray(base.banners) ? base.banners : [],
+  };
+}
+
 export default function AdminPage() {
   const [authenticated, setAuthenticated] = useState(false);
   const [email, setEmail] = useState("");
@@ -74,14 +94,7 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
 
-  const [settings, setSettings] = useState<AdminStoreSettings>({
-    ...DEFAULT_SETTINGS,
-    footerLogoUrl: DEFAULT_SETTINGS.logoUrl || "",
-    aboutText:
-      "IBRO Fashion House is a premium fashion brand in Bangladesh, dedicated to bringing you the latest trends with quality and elegance.",
-    socialLinks: DEFAULT_SOCIAL,
-    banners: [],
-  });
+  const [settings, setSettings] = useState<AdminStoreSettings>(buildInitialSettings);
 
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -105,14 +118,18 @@ export default function AdminPage() {
       if (sRes?.ok) {
         const sData = await sRes.json();
         if (sData.settings) {
+          const incoming = sData.settings as Partial<AdminStoreSettings>;
           setSettings((prev) => ({
             ...prev,
-            ...sData.settings,
+            ...incoming,
+            heroMediaType: incoming.heroMediaType ?? prev.heroMediaType ?? "image",
+            discountMediaType:
+              incoming.discountMediaType ?? prev.discountMediaType ?? "image",
             socialLinks: {
               ...DEFAULT_SOCIAL,
-              ...(sData.settings.socialLinks || {}),
+              ...(incoming.socialLinks || {}),
             },
-            banners: Array.isArray(sData.settings.banners) ? sData.settings.banners : [],
+            banners: Array.isArray(incoming.banners) ? incoming.banners : [],
           }));
         }
       }
