@@ -104,8 +104,8 @@ interface SupportMessageRow {
 }
 
 type NavTab =
-  | "dashboard"
   | "profile"
+  | "dashboard"
   | "orders"
   | "track"
   | "reviews"
@@ -118,7 +118,7 @@ type NavTab =
   | "chat";
 
 const FOREST = "#0F3D2E";
-const FOREST_DARK = "#09281E";
+const FOREST_DARK = "#0B2E22";
 const CREAM = "#F5F3EC";
 const GOLD = "#C8A24A";
 
@@ -138,7 +138,7 @@ const NAV_ITEMS: { key: NavTab; label: string; icon: string }[] = [
 ];
 
 export default function AccountPage() {
-  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
+  const [activeTab, setActiveTab] = useState<NavTab>("profile");
   const [user, setUser] = useState<CustomerProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
@@ -596,78 +596,157 @@ export default function AccountPage() {
   return (
     <div className="ibro-acc-root">
       <style>{`
-        .ibro-acc-root { min-height: 100vh; background: ${CREAM}; color: ${FOREST}; font-family: 'Hind Siliguri', 'DM Sans', sans-serif; }
-        .ibro-topstrip { background: ${FOREST_DARK}; color: #F5F3EC; font-size: 11px; padding: 7px 16px; }
-        .ibro-topstrip-inner { max-width: 1320px; margin: 0 auto; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-        .ibro-header { background: #FFFFFF; border-bottom: 1px solid #E3DDD0; position: sticky; top: 0; z-index: 30; }
-        .ibro-header-inner { max-width: 1320px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-        .ibro-brand { text-decoration: none; color: ${FOREST}; font-weight: 800; font-size: 20px; line-height: 1.05; display: block; }
-        .ibro-brand span { display: block; font-size: 10px; color: ${GOLD}; font-weight: 700; }
-        .ibro-search { flex: 1; max-width: 440px; border: 1px solid #D9D2C5; background: #FAF9F5; border-radius: 9999px; padding: 9px 16px; font-size: 12px; color: ${FOREST}; }
-        .ibro-navlinks { display: flex; align-items: center; gap: 14px; font-size: 12px; font-weight: 700; }
-        .ibro-navlinks a { color: ${FOREST}; text-decoration: none; }
-        .ibro-chat-pill { background: #FFFFFF; color: ${FOREST}; border: 1.5px solid ${FOREST}; border-radius: 9999px; padding: 6px 12px; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .ibro-wrap { max-width: 1320px; margin: 0 auto; padding: 22px 16px 48px; display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 22px; align-items: start; }
-        .ibro-side { background: ${FOREST}; color: #FFFFFF; border-radius: 24px; padding: 20px 14px; position: sticky; top: 82px; }
+        .ibro-acc-root {
+          min-height: 100vh;
+          background:
+            radial-gradient(circle at 12% 8%, rgba(200, 162, 74, 0.14), transparent 42%),
+            radial-gradient(circle at 88% 14%, rgba(15, 61, 46, 0.10), transparent 45%),
+            ${CREAM};
+          color: ${FOREST};
+          font-family: 'Hind Siliguri', 'DM Sans', sans-serif;
+          letter-spacing: -0.005em;
+        }
+        .ibro-acc-root h1, .ibro-acc-root h2, .ibro-acc-root h3 {
+          font-family: 'Playfair Display', 'Hind Siliguri', serif;
+          letter-spacing: -0.015em;
+        }
+        .ibro-wrap {
+          max-width: 1320px;
+          margin: 0 auto;
+          padding: 20px 18px 48px;
+          display: grid;
+          grid-template-columns: 272px minmax(0, 1fr);
+          gap: 22px;
+          align-items: start;
+        }
+        .ibro-side {
+          background: linear-gradient(180deg, rgba(15,61,46,0.97) 0%, rgba(10,43,32,0.99) 100%);
+          backdrop-filter: blur(16px);
+          color: #FFFFFF;
+          border-radius: 26px;
+          padding: 20px 14px;
+          border: 1px solid rgba(200, 162, 74, 0.35);
+          box-shadow: 0 20px 42px -24px rgba(10, 43, 32, 0.65);
+          position: sticky;
+          top: 20px;
+        }
         .ibro-side-top { text-align: center; border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 16px; margin-bottom: 12px; }
         .ibro-avatar-wrap { position: relative; display: inline-block; cursor: pointer; }
-        .ibro-avatar-img { width: 84px; height: 84px; border-radius: 9999px; object-fit: cover; border: 2.5px solid ${GOLD}; background: ${GOLD}; color: ${FOREST}; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 26px; }
-        .ibro-cam { position: absolute; right: 0; bottom: 0; background: ${GOLD}; color: ${FOREST}; border-radius: 9999px; padding: 3px 6px; font-size: 10px; font-weight: 800; }
-        .ibro-side-name { color: #FFFFFF; font-weight: 700; font-size: 16px; margin-top: 10px; }
-        .ibro-side-email { color: rgba(255,255,255,0.78); font-size: 11px; word-break: break-all; }
-        .ibro-badge { display: inline-block; margin-top: 8px; background: ${GOLD}; color: ${FOREST}; font-size: 10px; font-weight: 800; padding: 3px 10px; border-radius: 9999px; }
-        .ibro-menu-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 0; background: transparent; color: #FFFFFF; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; margin-bottom: 3px; }
-        .ibro-menu-btn:hover { background: rgba(255,255,255,0.1); }
-        .ibro-menu-active { background: ${CREAM}; color: ${FOREST}; font-weight: 800; }
+        .ibro-avatar-img {
+          width: 84px; height: 84px; border-radius: 9999px; object-fit: cover;
+          border: 2.5px solid ${GOLD};
+          background: linear-gradient(145deg, #E3C476, #B38A30);
+          color: ${FOREST_DARK}; display: flex; align-items: center; justify-content: center;
+          font-weight: 800; font-size: 26px;
+          box-shadow: 0 10px 22px -8px rgba(0,0,0,0.45), inset 0 2px 3px rgba(255,255,255,0.55);
+        }
+        .ibro-cam {
+          position: absolute; right: 0; bottom: 0;
+          background: linear-gradient(145deg, #F0D692, ${GOLD});
+          color: ${FOREST_DARK}; border-radius: 9999px; padding: 4px 7px; font-size: 10px; font-weight: 800;
+          box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .ibro-side-name { color: #FFFFFF; font-weight: 700; font-size: 16.5px; margin-top: 10px; }
+        .ibro-side-email { color: rgba(255,255,255,0.82); font-size: 11px; word-break: break-all; }
+        .ibro-badge {
+          display: inline-block; margin-top: 8px;
+          background: linear-gradient(145deg, rgba(240,214,146,0.96), rgba(200,162,74,0.92));
+          color: ${FOREST_DARK}; font-size: 10.5px; font-weight: 800; padding: 3.5px 11px; border-radius: 9999px;
+          box-shadow: 0 4px 12px -4px rgba(0,0,0,0.35);
+        }
+        .ibro-3d-ico {
+          width: 26px; height: 26px; border-radius: 9px;
+          display: inline-flex; align-items: center; justify-content: center;
+          background: linear-gradient(160deg, rgba(255,255,255,0.22), rgba(255,255,255,0.05));
+          border: 1px solid rgba(255,255,255,0.18);
+          box-shadow: 0 4px 8px -3px rgba(0,0,0,0.35), inset 0 1px 1px rgba(255,255,255,0.45);
+          font-size: 13px; flex-shrink: 0;
+        }
+        .ibro-menu-btn {
+          width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          padding: 8px 10px; border-radius: 14px; border: 1px solid transparent;
+          background: transparent; color: #FFFFFF; font-size: 13px; font-weight: 600;
+          text-align: left; cursor: pointer; margin-bottom: 4px; transition: all 0.16s ease;
+        }
+        .ibro-menu-btn:hover { background: rgba(255,255,255,0.11); border-color: rgba(200,162,74,0.25); transform: translateY(-1px); }
+        .ibro-menu-active {
+          background: rgba(255, 255, 255, 0.94);
+          color: ${FOREST_DARK}; font-weight: 800;
+          border-color: rgba(200, 162, 74, 0.65);
+          box-shadow: 0 8px 18px -10px rgba(0,0,0,0.45);
+        }
+        .ibro-menu-active .ibro-3d-ico {
+          background: linear-gradient(160deg, #FFFDF7, #E8D9B2);
+          border-color: rgba(200, 162, 74, 0.6);
+          box-shadow: 0 3px 7px -2px rgba(15,61,46,0.25), inset 0 1px 1px #FFFFFF;
+        }
         .ibro-side-foot { text-align: center; border-top: 1px solid rgba(255,255,255,0.14); margin-top: 14px; padding-top: 12px; color: ${GOLD}; font-size: 11px; }
         .ibro-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
         .ibro-welcome-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-        .ibro-pts-pill { background: ${FOREST}; color: #FFFFFF; border: 0; border-radius: 9999px; padding: 9px 16px; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .ibro-pts-pill {
+          background: linear-gradient(145deg, rgba(15, 61, 46, 0.92), rgba(22, 87, 66, 0.92));
+          backdrop-filter: blur(10px);
+          color: #FFFDF7;
+          border: 1px solid rgba(200, 162, 74, 0.72);
+          border-radius: 9999px; padding: 9px 17px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+          box-shadow: 0 10px 22px -12px rgba(15,61,46,0.6), inset 0 1px 1px rgba(255,255,255,0.25);
+        }
         .ibro-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-        .ibro-stat-card { background: #FFFFFF; border: 1px solid #E5DEC9; border-radius: 18px; padding: 14px 10px; text-align: center; cursor: pointer; color: ${FOREST}; }
-        .ibro-stat-val { font-size: 24px; font-weight: 800; margin-top: 4px; }
-        .ibro-stat-lbl { font-size: 11.5px; color: #5B6E66; }
-        .ibro-dash-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; }
-        .ibro-card { background: #FFFFFF; border: 1px solid #E5DEC9; border-radius: 22px; padding: 20px; }
-        .ibro-order-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #FAF9F5; border: 1px solid #ECE6D8; border-radius: 16px; padding: 12px; }
-        .ibro-btn-green { background: ${FOREST}; color: #FFFFFF; border: 0; border-radius: 9999px; padding: 7px 14px; font-size: 11.5px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block; }
-        .ibro-btn-outline { background: #FFFFFF; color: ${FOREST}; border: 1px solid ${FOREST}; border-radius: 9999px; padding: 7px 14px; font-size: 11.5px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block; }
-        .ibro-input { width: 100%; box-sizing: border-box; border: 1px solid #D8D1C2; background: #FAF9F5; border-radius: 12px; padding: 9px 12px; font-size: 12.5px; color: ${FOREST}; }
-        .ibro-footer { background: ${FOREST}; color: #FFFFFF; padding: 26px 16px; margin-top: 32px; font-size: 12px; }
-        .ibro-footer-inner { max-width: 1320px; margin: 0 auto; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+        .ibro-stat-card {
+          background: rgba(255, 255, 255, 0.78);
+          backdrop-filter: blur(14px);
+          border: 1px solid rgba(200, 162, 74, 0.28);
+          border-radius: 20px; padding: 15px 10px; text-align: center; cursor: pointer; color: ${FOREST};
+          box-shadow: 0 12px 26px -20px rgba(15,61,46,0.35), inset 0 1px 0 rgba(255,255,255,0.85);
+          transition: transform 0.16s ease;
+        }
+        .ibro-stat-card:hover { transform: translateY(-2px); }
+        .ibro-stat-val { font-size: 24px; font-weight: 800; margin-top: 6px; }
+        .ibro-stat-lbl { font-size: 12px; color: #4D6259; font-weight: 600; }
+        .ibro-dash-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 18px; }
+        .ibro-card {
+          background: rgba(255, 255, 255, 0.82);
+          backdrop-filter: blur(16px);
+          border: 1px solid rgba(200, 162, 74, 0.32);
+          border-radius: 24px; padding: 22px;
+          box-shadow: 0 16px 36px -24px rgba(15,61,46,0.32), inset 0 1px 0 rgba(255,255,255,0.9);
+          min-width: 0;
+        }
+        .ibro-profile-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
+        }
+        .ibro-order-item {
+          display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+          background: rgba(250, 249, 245, 0.85); border: 1px solid #E5DEC9; border-radius: 16px; padding: 12px;
+        }
+        .ibro-btn-green {
+          background: linear-gradient(145deg, #15533F, ${FOREST});
+          color: #FFFFFF; border: 1px solid rgba(200,162,74,0.45); border-radius: 9999px;
+          padding: 8px 15px; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none;
+          display: inline-flex; align-items: center; gap: 6px;
+          box-shadow: 0 7px 16px -9px rgba(15,61,46,0.75), inset 0 1px 1px rgba(255,255,255,0.22);
+        }
+        .ibro-btn-outline {
+          background: rgba(255, 255, 255, 0.82); color: ${FOREST};
+          border: 1px solid rgba(15, 61, 46, 0.38); border-radius: 9999px;
+          padding: 8px 15px; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none;
+          display: inline-flex; align-items: center; gap: 6px;
+          box-shadow: 0 4px 10px -8px rgba(15,61,46,0.4);
+        }
+        .ibro-input {
+          width: 100%; min-width: 0; box-sizing: border-box;
+          border: 1px solid rgba(15, 61, 46, 0.22);
+          background: rgba(255, 255, 255, 0.78);
+          backdrop-filter: blur(8px);
+          border-radius: 14px; padding: 10px 13px; font-size: 13px; color: ${FOREST_DARK};
+          font-weight: 500;
+        }
+        .ibro-input:focus { outline: none; border-color: ${GOLD}; box-shadow: 0 0 0 3px rgba(200,162,74,0.18); }
         @media (max-width: 1080px) { .ibro-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ibro-dash-grid { grid-template-columns: 1fr; } }
-        @media (max-width: 900px) { .ibro-wrap { grid-template-columns: 1fr; } .ibro-side { position: static; } .ibro-search { display: none; } }
+        @media (max-width: 900px) { .ibro-wrap { grid-template-columns: 1fr; } .ibro-side { position: static; } .ibro-profile-grid { grid-template-columns: 1fr; } }
       `}</style>
-
-      <div className="ibro-topstrip">
-        <div className="ibro-topstrip-inner">
-          <span>Free Delivery Across Bangladesh  |  Secure Payment  |  Easy Return</span>
-          <span>Welcome to IBRO</span>
-        </div>
-      </div>
-
-      <header className="ibro-header">
-        <div className="ibro-header-inner">
-          <Link href="/" className="ibro-brand">
-            IBRO <span>Fashion House</span>
-          </Link>
-          <input
-            className="ibro-search"
-            placeholder="Search for products, ID or category..."
-          />
-          <nav className="ibro-navlinks">
-            <Link href="/">Home</Link>
-            <Link href="/shop">Shop</Link>
-            <button
-              type="button"
-              className="ibro-chat-pill"
-              onClick={() => setActiveTab("chat")}
-            >
-              Chat ({customerCode})
-            </button>
-          </nav>
-        </div>
-      </header>
 
       {checkingSession ? (
         <div style={{ maxWidth: 440, margin: "60px auto" }} className="ibro-card">
@@ -726,14 +805,15 @@ export default function AccountPage() {
                   onClick={() => setActiveTab(item.key)}
                   className={`ibro-menu-btn ${activeTab === item.key ? "ibro-menu-active" : ""}`}
                 >
-                  <span>
-                    {item.icon} &nbsp;{item.label}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+                    <span className="ibro-3d-ico">{item.icon}</span>
+                    <span>{item.label}</span>
                   </span>
                   {item.key === "notifications" && unreadCount > 0 ? (
                     <span
                       style={{
                         background: GOLD,
-                        color: FOREST,
+                        color: FOREST_DARK,
                         borderRadius: 9999,
                         padding: "1px 7px",
                         fontSize: 10,
@@ -749,15 +829,18 @@ export default function AccountPage() {
                 type="button"
                 onClick={handleLogout}
                 className="ibro-menu-btn"
-                style={{ color: "#FCA5A5", marginTop: 6 }}
+                style={{ color: "#FECACA", marginTop: 6 }}
               >
-                <span>↪ &nbsp;Logout</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+                  <span className="ibro-3d-ico">↪</span>
+                  <span>Logout</span>
+                </span>
               </button>
             </div>
 
             <div className="ibro-side-foot">
               <div style={{ fontWeight: 800, fontSize: 14 }}>IBRO Fashion House</div>
-              <div style={{ color: "rgba(255,255,255,0.75)", fontSize: 10 }}>
+              <div style={{ color: "rgba(255,255,255,0.78)", fontSize: 10.5 }}>
                 “Style that feels like you.”
               </div>
             </div>
@@ -767,12 +850,13 @@ export default function AccountPage() {
             {msg ? (
               <div
                 style={{
-                  background: "#ECFDF5",
-                  border: "1px solid #A7F3D0",
+                  background: "rgba(236, 253, 245, 0.88)",
+                  backdropFilter: "blur(12px)",
+                  border: "1px solid rgba(16, 185, 129, 0.35)",
                   color: "#065F46",
-                  padding: "10px 14px",
-                  borderRadius: 14,
-                  fontSize: 12.5,
+                  padding: "11px 16px",
+                  borderRadius: 16,
+                  fontSize: 13,
                   fontWeight: 700,
                 }}
               >
@@ -782,12 +866,13 @@ export default function AccountPage() {
             {err ? (
               <div
                 style={{
-                  background: "#FEF2F2",
-                  border: "1px solid #FECACA",
+                  background: "rgba(254, 242, 242, 0.9)",
+                  backdropFilter: "blur(12px)",
+                  border: "1px solid rgba(239, 68, 68, 0.35)",
                   color: "#B91C1C",
-                  padding: "10px 14px",
-                  borderRadius: 14,
-                  fontSize: 12.5,
+                  padding: "11px 16px",
+                  borderRadius: 16,
+                  fontSize: 13,
                   fontWeight: 700,
                 }}
               >
@@ -797,21 +882,59 @@ export default function AccountPage() {
 
             <div className="ibro-welcome-row">
               <div>
-                <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800 }}>
+                <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, color: FOREST_DARK }}>
                   Hello, {fullName || user.full_name}! 👋
                 </h1>
-                <div style={{ fontSize: 12, color: "#5B6E66" }}>
+                <div style={{ fontSize: 12.5, color: "#4D6259", fontWeight: 500 }}>
                   Welcome back to IBRO Fashion House
                 </div>
               </div>
-              <button
-                type="button"
-                className="ibro-pts-pill"
-                onClick={() => setActiveTab("points")}
-              >
-                ★ Your Points: {stats.availablePoints} pts
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href="/" className="ibro-btn-outline">
+                  ← Storefront
+                </Link>
+                <button
+                  type="button"
+                  className="ibro-pts-pill"
+                  onClick={() => setActiveTab("points")}
+                >
+                  ★ Your Points: {stats.availablePoints} pts
+                </button>
+              </div>
             </div>
+
+            {activeTab === "profile" && (
+              <form onSubmit={handleSaveProfile} className="ibro-card" style={{ display: "grid", gap: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>My Profile</h2>
+                    <div style={{ fontSize: 12, color: "#4D6259" }}>
+                      Member since: {user.created_at ? new Date(user.created_at).toLocaleDateString("en-GB") : "N/A"} • Status: {user.account_status || "active"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="ibro-btn-outline"
+                    onClick={() => setIsEditingProfile((v) => !v)}
+                  >
+                    <span className="ibro-3d-ico" style={{ width: 20, height: 20, fontSize: 11 }}>✏️</span>
+                    <span>{isEditingProfile ? "Cancel Edit" : "Edit Profile"}</span>
+                  </button>
+                </div>
+                <div className="ibro-profile-grid">
+                  <input disabled={!isEditingProfile} className="ibro-input" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" />
+                  <input disabled className="ibro-input" value={user.email} />
+                  <input disabled={!isEditingProfile} className="ibro-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number" />
+                  <input disabled={!isEditingProfile} className="ibro-input" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" />
+                </div>
+                <textarea disabled={!isEditingProfile} rows={3} className="ibro-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" />
+                {isEditingProfile && (
+                  <button type="submit" disabled={saving || uploadingAvatar} className="ibro-btn-green" style={{ width: "fit-content" }}>
+                    {saving ? "Saving..." : "Save Profile"}
+                  </button>
+                )}
+              </form>
+            )}
 
             {activeTab === "dashboard" && (
               <>
@@ -829,7 +952,7 @@ export default function AccountPage() {
                       className="ibro-stat-card"
                       onClick={() => setActiveTab(s.tab)}
                     >
-                      <div style={{ fontSize: 18 }}>{s.icon}</div>
+                      <span className="ibro-3d-ico">{s.icon}</span>
                       <div className="ibro-stat-val">{s.val}</div>
                       <div className="ibro-stat-lbl">{s.label}</div>
                     </button>
@@ -838,25 +961,14 @@ export default function AccountPage() {
 
                 <div className="ibro-dash-grid">
                   <div className="ibro-card">
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: 14,
-                      }}
-                    >
-                      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>🛍 My Orders</h2>
-                      <button
-                        type="button"
-                        className="ibro-btn-green"
-                        onClick={() => setActiveTab("orders")}
-                      >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                      <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>🛍 My Orders</h2>
+                      <button type="button" className="ibro-btn-green" onClick={() => setActiveTab("orders")}>
                         View All Orders →
                       </button>
                     </div>
                     {orders.length === 0 ? (
-                      <div style={{ padding: 28, textAlign: "center", fontSize: 12.5, color: "#5B6E66" }}>
+                      <div style={{ padding: 28, textAlign: "center", fontSize: 12.5, color: "#4D6259" }}>
                         আপনার কোনো অর্ডার পাওয়া যায়নি।
                       </div>
                     ) : (
@@ -875,44 +987,24 @@ export default function AccountPage() {
                                   <div style={{ fontWeight: 700, fontSize: 13.5 }}>
                                     {item?.name || `Order #${o.order_number}`}
                                   </div>
-                                  <div style={{ fontSize: 11, color: "#5B6E66" }}>
+                                  <div style={{ fontSize: 11, color: "#4D6259" }}>
                                     Order ID: #{o.order_number} • {o.payment_status}
                                   </div>
                                   <div style={{ marginTop: 4, display: "flex", gap: 8, alignItems: "center" }}>
                                     <strong style={{ fontSize: 12.5 }}>
                                       ৳{Number(o.total || 0).toLocaleString("en-BD")}
                                     </strong>
-                                    <span
-                                      style={{
-                                        background: "#DCFCE7",
-                                        color: "#15803D",
-                                        fontSize: 10,
-                                        fontWeight: 700,
-                                        padding: "2px 8px",
-                                        borderRadius: 9999,
-                                      }}
-                                    >
+                                    <span style={{ background: "#DCFCE7", color: "#15803D", fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 9999 }}>
                                       {o.hub_status || o.order_status}
                                     </span>
                                   </div>
                                 </div>
                               </div>
                               <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
-                                <button
-                                  type="button"
-                                  className="ibro-btn-green"
-                                  onClick={() => {
-                                    setSelectedOrder(o);
-                                    setActiveTab("track");
-                                  }}
-                                >
+                                <button type="button" className="ibro-btn-green" onClick={() => { setSelectedOrder(o); setActiveTab("track"); }}>
                                   Track Order →
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedOrder(o)}
-                                  style={{ background: "none", border: 0, color: FOREST, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}
-                                >
+                                <button type="button" onClick={() => setSelectedOrder(o)} style={{ background: "none", border: 0, color: FOREST, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>
                                   View Details
                                 </button>
                               </div>
@@ -924,54 +1016,18 @@ export default function AccountPage() {
                   </div>
 
                   <div className="ibro-card">
-                    <h2 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 800 }}>
-                      📍 Track Your Package
-                    </h2>
+                    <h2 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 800 }}>📍 Track Your Package</h2>
                     <div style={{ display: "flex", gap: 8 }}>
-                      <input
-                        className="ibro-input"
-                        value={trackingQuery}
-                        onChange={(e) => setTrackingQuery(e.target.value)}
-                        placeholder="Enter Tracking ID (e.g. ST123456789)"
-                      />
-                      <button
-                        type="button"
-                        className="ibro-btn-green"
-                        onClick={() => setActiveTab("track")}
-                      >
-                        Track
-                      </button>
+                      <input className="ibro-input" value={trackingQuery} onChange={(e) => setTrackingQuery(e.target.value)} placeholder="Enter Tracking ID (e.g. ST123456789)" />
+                      <button type="button" className="ibro-btn-green" onClick={() => setActiveTab("track")}>Track</button>
                     </div>
-                    <div
-                      style={{
-                        marginTop: 12,
-                        background: FOREST,
-                        color: "#FFFFFF",
-                        borderRadius: 14,
-                        padding: "10px 14px",
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
+                    <div style={{ marginTop: 12, background: `linear-gradient(145deg, #144E3B, ${FOREST_DARK})`, color: "#FFFFFF", borderRadius: 14, padding: "10px 14px", fontSize: 11.5, fontWeight: 700, display: "flex", justifyContent: "space-between", border: "1px solid rgba(200,162,74,0.4)" }}>
                       <span>✓ Tracking ID: {trackedOrder?.tracking_code || "N/A"}</span>
-                      <span style={{ color: GOLD }}>
-                        {trackedOrder?.hub_status || trackedOrder?.order_status || "Pending"}
-                      </span>
+                      <span style={{ color: GOLD }}>{trackedOrder?.hub_status || trackedOrder?.order_status || "Pending"}</span>
                     </div>
                     <div style={{ marginTop: 14, borderLeft: `2px solid ${FOREST}`, paddingLeft: 14, display: "grid", gap: 10 }}>
-                      {[
-                        "Order Confirmed",
-                        "Processing",
-                        "In Courier",
-                        "In Inquiry",
-                        "Out for Delivery",
-                        "Delivered",
-                      ].map((st, idx) => {
-                        const cur = trackedOrder
-                          ? getStageIndex(trackedOrder.hub_status || trackedOrder.order_status)
-                          : 0;
+                      {["Order Confirmed", "Processing", "In Courier", "In Inquiry", "Out for Delivery", "Delivered"].map((st, idx) => {
+                        const cur = trackedOrder ? getStageIndex(trackedOrder.hub_status || trackedOrder.order_status) : 0;
                         return (
                           <div key={st} style={{ fontSize: 12, fontWeight: idx <= cur ? 700 : 500, color: idx <= cur ? FOREST : "#94A3B8" }}>
                             {idx <= cur ? "● " : "○ "}
@@ -980,71 +1036,23 @@ export default function AccountPage() {
                         );
                       })}
                     </div>
-                    <div
-                      style={{
-                        marginTop: 16,
-                        paddingTop: 12,
-                        borderTop: "1px solid #ECE6D8",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
+                    <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid #ECE6D8", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                       <div style={{ fontSize: 11.5 }}>
                         <strong>Need Help?</strong>
-                        <div style={{ color: "#5B6E66" }}>Contact our support team anytime.</div>
+                        <div style={{ color: "#4D6259" }}>Contact our support team anytime.</div>
                       </div>
-                      <button
-                        type="button"
-                        className="ibro-btn-green"
-                        onClick={() => setActiveTab("chat")}
-                      >
-                        Contact Us →
-                      </button>
+                      <button type="button" className="ibro-btn-green" onClick={() => setActiveTab("chat")}>Contact Us →</button>
                     </div>
                   </div>
                 </div>
               </>
             )}
 
-            {activeTab === "profile" && (
-              <form onSubmit={handleSaveProfile} className="ibro-card" style={{ display: "grid", gap: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>My Profile</h2>
-                  <button
-                    type="button"
-                    className="ibro-btn-outline"
-                    onClick={() => setIsEditingProfile((v) => !v)}
-                  >
-                    ✏️ {isEditingProfile ? "Cancel Edit" : "Edit Profile"}
-                  </button>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
-                  <input disabled={!isEditingProfile} className="ibro-input" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" />
-                  <input disabled className="ibro-input" value={user.email} />
-                  <input disabled={!isEditingProfile} className="ibro-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number" />
-                  <input disabled={!isEditingProfile} className="ibro-input" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" />
-                </div>
-                <textarea disabled={!isEditingProfile} rows={2} className="ibro-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" />
-                {isEditingProfile && (
-                  <button type="submit" disabled={saving || uploadingAvatar} className="ibro-btn-green" style={{ width: "fit-content" }}>
-                    {saving ? "Saving..." : "Save Profile"}
-                  </button>
-                )}
-              </form>
-            )}
-
             {activeTab === "orders" && (
               <div className="ibro-card" style={{ display: "grid", gap: 12 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {["all", "pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"].map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      onClick={() => setOrderFilter(f)}
-                      className={orderFilter === f ? "ibro-btn-green" : "ibro-btn-outline"}
-                    >
+                    <button key={f} type="button" onClick={() => setOrderFilter(f)} className={orderFilter === f ? "ibro-btn-green" : "ibro-btn-outline"}>
                       {f === "all" ? "All Orders" : f}
                     </button>
                   ))}
@@ -1054,20 +1062,14 @@ export default function AccountPage() {
                   return (
                     <div key={o.id} className="ibro-order-item">
                       <div>
-                        <div style={{ fontWeight: 800 }}>
-                          {item?.name || `Order #${o.order_number}`} (#{o.order_number})
-                        </div>
-                        <div style={{ fontSize: 11.5, color: "#5B6E66" }}>
+                        <div style={{ fontWeight: 800 }}>{item?.name || `Order #${o.order_number}`} (#{o.order_number})</div>
+                        <div style={{ fontSize: 11.5, color: "#4D6259" }}>
                           Qty: {item?.quantity || 1} • Size: {item?.size || "-"} • Color: {item?.color || "-"} • Total: ৳{Number(o.total || 0).toLocaleString("en-BD")}
                         </div>
                       </div>
                       <div style={{ display: "flex", gap: 8 }}>
-                        <button type="button" className="ibro-btn-outline" onClick={() => setSelectedOrder(o)}>
-                          View Details
-                        </button>
-                        <button type="button" className="ibro-btn-green" onClick={() => { setSelectedOrder(o); setActiveTab("track"); }}>
-                          Track Order
-                        </button>
+                        <button type="button" className="ibro-btn-outline" onClick={() => setSelectedOrder(o)}>View Details</button>
+                        <button type="button" className="ibro-btn-green" onClick={() => { setSelectedOrder(o); setActiveTab("track"); }}>Track Order</button>
                       </div>
                     </div>
                   );
@@ -1092,9 +1094,7 @@ export default function AccountPage() {
 
             {activeTab === "reviews" && (
               <div className="ibro-card" style={{ display: "grid", gap: 14 }}>
-                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
-                  My Reviews &amp; Rating ({stats.avgRating}/5)
-                </h2>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>My Reviews &amp; Rating ({stats.avgRating}/5)</h2>
                 <form onSubmit={handleSubmitReview} style={{ display: "grid", gap: 10 }}>
                   <select className="ibro-input" value={reviewOrderId} onChange={(e) => setReviewOrderId(e.target.value)}>
                     <option value="">কেনা অর্ডার নির্বাচন করুন</option>
@@ -1150,15 +1150,11 @@ export default function AccountPage() {
                 {wishlistIds.map((id) => (
                   <div key={id} className="ibro-order-item" style={{ marginBottom: 8 }}>
                     <span>Product #{id}</span>
-                    <button
-                      type="button"
-                      className="ibro-btn-outline"
-                      onClick={() => {
-                        const next = wishlistIds.filter((x) => x !== id);
-                        setWishlistIds(next);
-                        localStorage.setItem("ibro_wishlist", JSON.stringify(next));
-                      }}
-                    >
+                    <button type="button" className="ibro-btn-outline" onClick={() => {
+                      const next = wishlistIds.filter((x) => x !== id);
+                      setWishlistIds(next);
+                      localStorage.setItem("ibro_wishlist", JSON.stringify(next));
+                    }}>
                       Remove
                     </button>
                   </div>
@@ -1214,7 +1210,7 @@ export default function AccountPage() {
               <div className="ibro-card" style={{ display: "grid", gap: 10 }}>
                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Notifications</h2>
                 {notifications.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: "#5B6E66" }}>কোনো নোটিফিকেশন নেই।</div>
+                  <div style={{ fontSize: 12.5, color: "#4D6259" }}>কোনো নোটিফিকেশন নেই।</div>
                 ) : (
                   notifications.map((n) => (
                     <div key={n.id} className="ibro-order-item">
@@ -1262,15 +1258,15 @@ export default function AccountPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div>
                     <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>💬 Support Chat</h2>
-                    <div style={{ fontSize: 11.5, color: "#5B6E66" }}>
+                    <div style={{ fontSize: 11.5, color: "#4D6259" }}>
                       ID: <strong>{customerCode}</strong> — Telegram গ্রুপে রিপ্লাই দিলে শুধু এই প্রোফাইলেই আসবে।
                     </div>
                   </div>
                   <button type="button" className="ibro-btn-outline" onClick={() => void loadChatMessages()}>🔄 Refresh</button>
                 </div>
-                <div style={{ height: 320, overflowY: "auto", background: "#FAF9F5", borderRadius: 16, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ height: 320, overflowY: "auto", background: "rgba(250,249,245,0.85)", borderRadius: 16, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
                   {chatMessages.length === 0 ? (
-                    <div style={{ margin: "auto", fontSize: 12, color: "#5B6E66" }}>মেসেজ লিখুন—সরাসরি Telegram গ্রুপে যাবে।</div>
+                    <div style={{ margin: "auto", fontSize: 12, color: "#4D6259" }}>মেসেজ লিখুন—সরাসরি Telegram গ্রুপে যাবে।</div>
                   ) : (
                     chatMessages.map((m) => (
                       <div
@@ -1304,10 +1300,7 @@ export default function AccountPage() {
             )}
 
             {selectedOrder && (
-              <div
-                onClick={() => setSelectedOrder(null)}
-                style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}
-              >
+              <div onClick={() => setSelectedOrder(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}>
                 <div onClick={(e) => e.stopPropagation()} className="ibro-card" style={{ maxWidth: 460, width: "100%", display: "grid", gap: 8, fontSize: 12.5 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <h3 style={{ margin: 0 }}>Order #{selectedOrder.order_number}</h3>
@@ -1323,16 +1316,6 @@ export default function AccountPage() {
           </main>
         </div>
       )}
-
-      <footer className="ibro-footer">
-        <div className="ibro-footer-inner">
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 16 }}>IBRO Fashion House</div>
-            <div style={{ fontSize: 11, color: "rgba(255,255,255,0.75)" }}>“Style that feels like you.”</div>
-          </div>
-          <div>© 2026 IBRO Fashion House. All Rights Reserved.</div>
-        </div>
-      </footer>
     </div>
   );
 }
