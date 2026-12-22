@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 function getBrowserSupabase(): SupabaseClient | null {
@@ -12,163 +11,236 @@ function getBrowserSupabase(): SupabaseClient | null {
   return createClient(url, anonKey);
 }
 
-export default function ResetPasswordPage() {
+function ResetPasswordInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const supabase = useMemo(() => getBrowserSupabase(), []);
 
-  const [ready, setReady] = useState(false);
-  const [hasRecoverySession, setHasRecoverySession] = useState(false);
-  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState(
+    (searchParams.get("email") || "").trim().toLowerCase()
+  );
+  const [otpCode, setOtpCode] = useState("");
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  useEffect(() => {
-    if (!supabase) {
-      setErr("Supabase client কনফিগার করা নেই।");
-      setReady(true);
+  async function handleResendCode() {
+    setErr("");
+    setMsg("");
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErr("আগে সঠিক Email Address লিখুন।");
       return;
     }
 
-    let mounted = true;
-
-    async function initRecovery() {
-      try {
-        if (typeof window !== "undefined") {
-          const params = new URLSearchParams(window.location.search);
-          const code = params.get("code");
-          if (code) {
-            const { error } = await supabase!.auth.exchangeCodeForSession(code);
-            if (error && mounted) {
-              setErr("রিসেট কোডটি মেয়াদোত্তীর্ণ বা অবৈধ। আবার Forgot Password চাপুন।");
-            }
-          }
-
-          const hash = window.location.hash.replace(/^#/, "");
-          if (hash) {
-            const hashParams = new URLSearchParams(hash);
-            const accessToken = hashParams.get("access_token");
-            const refreshToken = hashParams.get("refresh_token");
-            if (accessToken && refreshToken) {
-              await supabase!.auth.setSession({
-                access_token: accessToken,
-                refresh_token: refreshToken,
-              });
-            }
-          }
-        }
-
-        const { data } = await supabase!.auth.getSession();
-        if (mounted) {
-          setHasRecoverySession(Boolean(data.session));
-          setReady(true);
-        }
-      } catch {
-        if (mounted) {
-          setErr("সেশন যাচাই করা যায়নি।");
-          setReady(true);
-        }
+    setSendingOtp(true);
+    try {
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErr(data.error || "কোড পাঠানো যায়নি।");
+        return;
       }
+      setOtpVerified(false);
+      setMsg(`📩 ${cleanEmail} ঠিকানায় নতুন রিসেট কোড পাঠানো হয়েছে।`);
+    } catch {
+      setErr("নেটওয়ার্ক সমস্যা হয়েছে।");
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
+  async function handleVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = otpCode.replace(/\D/g, "").trim();
+
+    if (!cleanEmail || !/^\d{6,12}$/.test(cleanToken)) {
+      setErr("ইমেইলে আসা ৬–১২ ডিজিটের কোডটি দিন।");
+      return;
     }
 
-    void initRecovery();
+    setVerifyingOtp(true);
+    try {
+      if (supabase) {
+        let { error } = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanToken,
+          type: "recovery",
+        });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) return;
-      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") {
-        setHasRecoverySession(Boolean(session));
-        setReady(true);
+        if (error) {
+          const retry = await supabase.auth.verifyOtp({
+            email: cleanEmail,
+            token: cleanToken,
+            type: "email",
+          });
+          error = retry.error;
+        }
+
+        if (error) {
+          setErr(error.message || "OTP সঠিক নয় বা মেয়াদ শেষ।");
+          return;
+        }
+      } else {
+        const res = await fetch("/api/auth/verify-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: cleanEmail, token: cleanToken }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setErr(data.error || "OTP ভেরিফাই করা যায়নি।");
+          return;
+        }
       }
-    });
 
-    return () => {
-      mounted = false;
-      listener.subscription.unsubscribe();
-    };
-  }, [supabase]);
+      setOtpVerified(true);
+      setMsg("✅ ইমেইল ভেরিফাই হয়েছে। এখন New Password ও Confirm Password সেট করুন।");
+    } catch {
+      setErr("OTP যাচাই করতে সমস্যা হয়েছে।");
+    } finally {
+      setVerifyingOtp(false);
+    }
+  }
 
-  async function handleResetSubmit(e: React.FormEvent) {
+  async function handleSavePassword(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
 
-    if (password.length < 8) {
-      setErr("পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।");
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = otpCode.replace(/\D/g, "").trim();
+
+    if (newPassword.length < 8) {
+      setErr("নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।");
       return;
     }
-    if (password !== confirmPassword) {
-      setErr("Password ও Confirm Password মিলছে না।");
-      return;
-    }
-    if (!supabase) {
-      setErr("Supabase client পাওয়া যায়নি।");
+    if (newPassword !== confirmPassword) {
+      setErr("New Password ও Confirm Password মিলছে না।");
       return;
     }
 
-    setLoading(true);
+    setSaving(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password });
-      if (error) {
-        setErr(error.message || "পাসওয়ার্ড আপডেট করা যায়নি।");
-        return;
+      let updated = false;
+      if (supabase) {
+        const { error: updErr } = await supabase.auth.updateUser({
+          password: newPassword,
+        });
+        if (!updErr) {
+          updated = true;
+          await supabase.auth.signOut();
+        }
       }
 
-      setMsg("✅ নতুন পাসওয়ার্ড সেট হয়েছে। Account পেজে নিয়ে যাওয়া হচ্ছে...");
-      setTimeout(() => {
-        router.push("/account");
-      }, 1500);
+      if (!updated) {
+        const res = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: cleanEmail,
+            token: cleanToken,
+            password: newPassword,
+            confirm_password: confirmPassword,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setErr(data.error || "পাসওয়ার্ড সেভ করা যায়নি।");
+          return;
+        }
+      }
+
+      setMsg("✅ পাসওয়ার্ড সেভ হয়েছে। লগইন পেজে নেওয়া হচ্ছে...");
+      router.push(`/account?email=${encodeURIComponent(cleanEmail)}&reset=1`);
     } catch {
-      setErr("নেটওয়ার্ক সমস্যা হয়েছে। আবার চেষ্টা করুন।");
+      setErr("পাসওয়ার্ড আপডেট করতে সমস্যা হয়েছে।");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
+  const cardStyle: React.CSSProperties = {
+    width: "100%",
+    maxWidth: 520,
+    borderRadius: 28,
+    padding: "28px 24px",
+    background:
+      "linear-gradient(165deg, #FFFDF8 0%, #FAF5EB 55%, #F0E6D1 100%)",
+    border: "1.5px solid #E2D1AC",
+    boxShadow:
+      "0 30px 60px -24px rgba(15, 37, 55, 0.38), 0 8px 0 -3px #E6D7B7, 0 12px 0 -5px #0F2537",
+    color: "#0F2537",
+  };
+
+  const rowStyle: React.CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "10px 12px",
+    borderRadius: 16,
+    background: "linear-gradient(180deg, #FFFFFF 0%, #FAF5EA 100%)",
+    border: "1px solid #DFD2B6",
+  };
+
+  const inputStyle: React.CSSProperties = {
+    flex: 1,
+    minWidth: 0,
+    border: 0,
+    background: "transparent",
+    outline: "none",
+    fontSize: 13.5,
+    fontWeight: 500,
+    color: "#0F2537",
+  };
+
   return (
-    <main
+    <div
       style={{
-        minHeight: "100vh",
+        minHeight: "80vh",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "28px 16px",
-        background: "#FAF7F2",
-        color: "#0F2537",
-        fontFamily: "'Hind Siliguri', 'Plus Jakarta Sans', sans-serif",
+        padding: "24px 16px",
+        fontFamily: "'Plus Jakarta Sans', 'Hind Siliguri', sans-serif",
       }}
     >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 460,
-          borderRadius: 26,
-          padding: "28px 24px",
-          background: "linear-gradient(165deg, #FFFDF8 0%, #FAF5EB 55%, #F0E6D1 100%)",
-          border: "1.5px solid #E2D1AC",
-          boxShadow: "0 28px 60px -24px rgba(15, 37, 55, 0.35)",
-        }}
-      >
-        <div style={{ textAlign: "center", marginBottom: 20 }}>
+      <div style={cardStyle}>
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
           <div
             style={{
               display: "inline-block",
               padding: "4px 12px",
               borderRadius: 999,
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 700,
+              letterSpacing: "0.1em",
               color: "#8D6A1D",
               background: "#FFFFFF",
               border: "1px solid #E3D2AE",
             }}
           >
-            IBRO FASHION HOUSE
+            IBRO Fashion House
           </div>
-          <h1 style={{ margin: "10px 0 4px", fontSize: 24, fontWeight: 700 }}>
+          <h2 style={{ margin: "10px 0 4px", fontSize: 24, fontWeight: 700 }}>
             Reset Password
-          </h1>
+          </h2>
           <p style={{ margin: 0, fontSize: 12.5, color: "#586D77" }}>
-            আপনার অ্যাকাউন্টের জন্য নতুন পাসওয়ার্ড সেট করুন
+            ইমেইলের কোড ভেরিফাই করে নতুন পাসওয়ার্ড সেট করুন
           </p>
         </div>
 
@@ -176,7 +248,7 @@ export default function ResetPasswordPage() {
           <div
             style={{
               marginBottom: 12,
-              padding: "10px 12px",
+              padding: "9px 12px",
               borderRadius: 12,
               fontSize: 12,
               fontWeight: 600,
@@ -193,7 +265,7 @@ export default function ResetPasswordPage() {
           <div
             style={{
               marginBottom: 12,
-              padding: "10px 12px",
+              padding: "9px 12px",
               borderRadius: 12,
               fontSize: 12,
               fontWeight: 600,
@@ -206,78 +278,151 @@ export default function ResetPasswordPage() {
           </div>
         ) : null}
 
-        {!ready ? (
-          <div style={{ textAlign: "center", padding: 20, fontSize: 13 }}>
-            রিসেট লিংক যাচাই করা হচ্ছে...
-          </div>
-        ) : !hasRecoverySession ? (
-          <div style={{ display: "grid", gap: 12, textAlign: "center", fontSize: 13 }}>
-            <div>
-              সক্রিয় রিসেট সেশন পাওয়া যায়নি। ইমেইলের সর্বশেষ লিংক থেকে খুলুন অথবা নতুন রিকোয়েস্ট করুন।
-            </div>
-            <Link
-              href="/account"
-              style={{
-                padding: "11px 16px",
-                borderRadius: 14,
-                background: "#0F2537",
-                color: "#FBE8A6",
-                fontWeight: 700,
-                textDecoration: "none",
-              }}
-            >
-              Back to Account / Login
-            </Link>
-          </div>
-        ) : (
-          <form onSubmit={handleResetSubmit} style={{ display: "grid", gap: 12 }}>
+        <div style={{ display: "grid", gap: 11 }}>
+          <div style={rowStyle}>
             <input
-              required
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="New Password (min 8 chars)"
-              style={{
-                padding: "11px 14px",
-                borderRadius: 14,
-                border: "1px solid #DFD2B6",
-                background: "#FFFFFF",
-                fontSize: 13.5,
-              }}
-            />
-            <input
-              required
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Confirm New Password"
-              style={{
-                padding: "11px 14px",
-                borderRadius: 14,
-                border: "1px solid #DFD2B6",
-                background: "#FFFFFF",
-                fontSize: 13.5,
-              }}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email Address"
+              style={inputStyle}
             />
             <button
-              type="submit"
-              disabled={loading}
+              type="button"
+              disabled={sendingOtp}
+              onClick={() => void handleResendCode()}
               style={{
-                padding: "12.5px 18px",
-                borderRadius: 14,
-                border: "1px solid #D9B75A",
-                background: "linear-gradient(180deg, #1B4161 0%, #0C1E2E 100%)",
+                padding: "6px 10px",
+                borderRadius: 10,
+                border: "1px solid #D4AF37",
+                background: "#0F2537",
                 color: "#FBE8A6",
+                fontSize: 11,
                 fontWeight: 700,
-                fontSize: 13.5,
                 cursor: "pointer",
+                whiteSpace: "nowrap",
               }}
             >
-              {loading ? "Updating..." : "Update Password"}
+              {sendingOtp ? "Sending..." : "Send Code"}
             </button>
+          </div>
+
+          <form onSubmit={handleVerifyOtp} style={{ display: "grid", gap: 11 }}>
+            <div style={rowStyle}>
+              <input
+                inputMode="numeric"
+                maxLength={12}
+                value={otpCode}
+                onChange={(e) =>
+                  setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 12))
+                }
+                placeholder="Email OTP (6–12 digits)"
+                style={{ ...inputStyle, letterSpacing: "0.2em", fontWeight: 700 }}
+              />
+              <button
+                type="submit"
+                disabled={verifyingOtp || otpVerified}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: 10,
+                  border: 0,
+                  background: otpVerified ? "#166534" : "#15803D",
+                  color: "#FFFFFF",
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {otpVerified ? "✓ Verified" : verifyingOtp ? "..." : "Verify"}
+              </button>
+            </div>
           </form>
-        )}
+
+          {otpVerified ? (
+            <form onSubmit={handleSavePassword} style={{ display: "grid", gap: 11 }}>
+              <div style={rowStyle}>
+                <input
+                  required
+                  type={showPassword ? "text" : "password"}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New Password (min 8 chars)"
+                  style={inputStyle}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  style={{
+                    border: 0,
+                    background: "transparent",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: "#0F2537",
+                    cursor: "pointer",
+                  }}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+
+              <div style={rowStyle}>
+                <input
+                  required
+                  type={showPassword ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm New Password"
+                  style={inputStyle}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving}
+                style={{
+                  width: "100%",
+                  padding: "12.5px 18px",
+                  borderRadius: 16,
+                  border: "1px solid #D9B75A",
+                  cursor: "pointer",
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  color: "#FBE8A6",
+                  background: "linear-gradient(180deg, #1B4161 0%, #0C1E2E 100%)",
+                }}
+              >
+                {saving ? "Saving..." : "Save Password"}
+              </button>
+            </form>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => router.push("/account")}
+            style={{
+              border: 0,
+              background: "transparent",
+              color: "#0F2537",
+              fontSize: 12,
+              fontWeight: 700,
+              textDecoration: "underline",
+              cursor: "pointer",
+              marginTop: 4,
+            }}
+          >
+            ← Back to Login
+          </button>
+        </div>
       </div>
-    </main>
+    </div>
+  );
+}
+
+export default function ResetPasswordPage() {
+  return (
+    <Suspense fallback={<div style={{ padding: 24, textAlign: "center" }}>Loading...</div>}>
+      <ResetPasswordInner />
+    </Suspense>
   );
 }
