@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   DEFAULT_SETTINGS,
@@ -38,7 +38,13 @@ interface AdminStoreSettings
   showHeroBanner?: boolean;
 }
 
-type AdminTab = "overview" | "orders" | "products" | "editor" | "settings";
+type AdminTab =
+  | "overview"
+  | "orders"
+  | "products"
+  | "editor"
+  | "payments"
+  | "backup";
 
 const DEFAULT_SOCIAL = {
   facebook: "https://facebook.com",
@@ -69,6 +75,12 @@ function buildInitialSettings(): AdminStoreSettings {
   const base = DEFAULT_SETTINGS as AdminStoreSettings;
   return {
     ...base,
+    primaryColor:
+      base.primaryColor && base.primaryColor !== "#0F2537"
+        ? base.primaryColor
+        : "#0F3D2E",
+    accentBgColor: base.accentBgColor || "#C8A24A",
+    pageBgColor: base.pageBgColor || "#F5F3EC",
     heroMediaType: base.heroMediaType ?? "image",
     discountMediaType: base.discountMediaType ?? "image",
     footerLogoUrl: base.footerLogoUrl || base.logoUrl || "",
@@ -83,6 +95,13 @@ function buildInitialSettings(): AdminStoreSettings {
   };
 }
 
+function detectMediaType(url: string): "image" | "video" | "3d_video" {
+  const lower = (url || "").toLowerCase();
+  if (/\.(glb|gltf)(\?|$)/i.test(lower)) return "3d_video";
+  if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(lower)) return "video";
+  return "image";
+}
+
 export default function AdminPage() {
   const [authenticated, setAuthenticated] = useState(false);
   const [email, setEmail] = useState("");
@@ -93,9 +112,15 @@ export default function AdminPage() {
   const [tab, setTab] = useState<AdminTab>("overview");
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [productSearch, setProductSearch] = useState("");
+  const [pendingDeleteOrderId, setPendingDeleteOrderId] = useState<string | null>(
+    null
+  );
 
-  const [settings, setSettings] = useState<AdminStoreSettings>(buildInitialSettings);
-
+  const [settings, setSettings] = useState<AdminStoreSettings>(
+    buildInitialSettings
+  );
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
@@ -109,7 +134,7 @@ export default function AdminPage() {
     try {
       const [sRes, pRes, oRes] = await Promise.all([
         fetch(`/api/settings?t=${stamp}`, { cache: "no-store" }).catch(() => null),
-        fetch(`/api/products?includeInactive=1&t=${stamp}`, { cache: "no-store" }).catch(
+        fetch(`/api/products?all=1&t=${stamp}`, { cache: "no-store" }).catch(
           () => null
         ),
         fetch(`/api/orders?t=${stamp}`, { cache: "no-store" }).catch(() => null),
@@ -150,8 +175,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem("ibro_admin_auth");
-      if (saved === "1") {
+      if (sessionStorage.getItem("ibro_admin_auth") === "1") {
         setAuthenticated(true);
         void loadAdminData();
       }
@@ -204,35 +228,48 @@ export default function AdminPage() {
 
   const uploadMedia = async (files: FileList | null, targetKey: string) => {
     if (!files || files.length === 0) return;
-    const file = files[0];
     setUploadingField(targetKey);
     setStatusMsg("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok || !data.url) {
-        throw new Error(data.error || "মিডিয়া আপলোড ব্যর্থ হয়েছে।");
+      const uploadedUrls: string[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const fd = new FormData();
+        fd.append("file", files[i]);
+        const res = await fetch("/api/upload", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok || !data.url) {
+          throw new Error(data.error || "মিডিয়া আপলোড ব্যর্থ হয়েছে।");
+        }
+        uploadedUrls.push(String(data.url));
       }
-      const url = String(data.url);
-      if (targetKey === "header_logo") {
-        setSettings((prev) => ({ ...prev, logoUrl: url }));
-      } else if (targetKey === "footer_logo") {
-        setSettings((prev) => ({ ...prev, footerLogoUrl: url }));
-      } else if (targetKey === "hero_banner") {
-        setSettings((prev) => ({ ...prev, heroBannerUrl: url }));
+
+      if (targetKey === "header_logo" && uploadedUrls[0]) {
+        setSettings((prev) => ({ ...prev, logoUrl: uploadedUrls[0] }));
+      } else if (targetKey === "footer_logo" && uploadedUrls[0]) {
+        setSettings((prev) => ({ ...prev, footerLogoUrl: uploadedUrls[0] }));
+      } else if (targetKey === "hero_banner" && uploadedUrls[0]) {
+        setSettings((prev) => ({
+          ...prev,
+          heroBannerUrl: uploadedUrls[0],
+          heroMediaType: detectMediaType(uploadedUrls[0]),
+        }));
+      } else if (targetKey === "discount_banner" && uploadedUrls[0]) {
+        setSettings((prev) => ({
+          ...prev,
+          discountBannerUrl: uploadedUrls[0],
+          discountMediaType: detectMediaType(uploadedUrls[0]),
+        }));
       } else if (targetKey === "product_image") {
         setProductForm((prev) => ({
           ...prev,
-          imageUrlsText: prev.imageUrlsText ? `${prev.imageUrlsText}, ${url}` : url,
+          imageUrlsText: prev.imageUrlsText
+            ? `${prev.imageUrlsText}, ${uploadedUrls.join(", ")}`
+            : uploadedUrls.join(", "),
         }));
       }
-      setStatusMsg("✅ মিডিয়া আপলোড সম্পন্ন হয়েছে। Save Settings চাপুন।");
+      setStatusMsg("✅ মিডিয়া আপলোড সম্পন্ন হয়েছে। Save চাপুন।");
     } catch (err: unknown) {
-      setStatusMsg(
-        `❌ ${err instanceof Error ? err.message : "Upload failed"}`
-      );
+      setStatusMsg(`❌ ${err instanceof Error ? err.message : "Upload failed"}`);
     } finally {
       setUploadingField(null);
     }
@@ -243,14 +280,20 @@ export default function AdminPage() {
     setSavingSettings(true);
     setStatusMsg("");
     try {
+      const firstActive =
+        (settings.banners || []).find((b) => b.isActive) ||
+        (settings.banners || [])[0];
       const payload: AdminStoreSettings = {
         ...settings,
+        heroBannerUrl: firstActive?.mediaUrl || settings.heroBannerUrl || "",
+        heroMediaType: firstActive?.mediaType || settings.heroMediaType || "image",
         footerLogoUrl: settings.footerLogoUrl || settings.logoUrl || "",
         socialLinks: {
           ...DEFAULT_SOCIAL,
           ...(settings.socialLinks || {}),
         },
       };
+
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -261,10 +304,9 @@ export default function AdminPage() {
         throw new Error(data.error || "সেটিংস সেভ করা যায়নি।");
       }
       setStatusMsg("✅ সব সেটিংস সফলভাবে সেভ হয়েছে!");
+      await loadAdminData();
     } catch (err: unknown) {
-      setStatusMsg(
-        `❌ ${err instanceof Error ? err.message : "Save failed"}`
-      );
+      setStatusMsg(`❌ ${err instanceof Error ? err.message : "Save failed"}`);
     } finally {
       setSavingSettings(false);
     }
@@ -340,7 +382,7 @@ export default function AdminPage() {
     };
 
     const res = await fetch("/api/products", {
-      method: editingProductId ? "PATCH" : "POST",
+      method: editingProductId ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
@@ -355,27 +397,106 @@ export default function AdminPage() {
     await loadAdminData();
   };
 
+  const handleToggleProduct = async (p: ProductItem) => {
+    const res = await fetch("/api/products", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...p, active: !p.active }),
+    });
+    if (res.ok) {
+      setStatusMsg(
+        !p.active ? "🌐 প্রোডাক্ট Public করা হয়েছে।" : "🙈 প্রোডাক্ট Hide করা হয়েছে।"
+      );
+      await loadAdminData();
+    }
+  };
+
   const handleDeleteProduct = async (id: string) => {
     const res = await fetch(`/api/products?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
     if (res.ok) {
-      setStatusMsg("✅ প্রোডাক্ট ডিলিট হয়েছে।");
+      setStatusMsg("🗑️ প্রোডাক্ট ডিলিট হয়েছে।");
       await loadAdminData();
     }
   };
 
-  const handleOrderStatus = async (id: string, status: string) => {
+  const handlePatchOrder = async (
+    id: string,
+    patch: Partial<Pick<OrderRecord, "order_status" | "payment_status">>
+  ) => {
     const res = await fetch("/api/orders", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
+      body: JSON.stringify({ id, ...patch }),
     });
     if (res.ok) {
-      setStatusMsg(`✅ অর্ডার স্ট্যাটাস আপডেট হয়েছে: ${status}`);
+      setStatusMsg("✅ অর্ডার আপডেট হয়েছে!");
       await loadAdminData();
     }
   };
+
+  const handleDeleteOrder = async (order: OrderRecord) => {
+    const params = new URLSearchParams();
+    if (order.id) params.set("id", String(order.id));
+    if (order.order_number) params.set("order_number", String(order.order_number));
+    const res = await fetch(`/api/orders?${params.toString()}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setPendingDeleteOrderId(null);
+      setStatusMsg(`🗑️ অর্ডার (${order.order_number}) ডিলিট হয়েছে।`);
+      await loadAdminData();
+    }
+  };
+
+  const handleExportBackup = () => {
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            exportedAt: new Date().toISOString(),
+            settings,
+            products,
+            orders,
+          },
+          null,
+          2
+        ),
+      ],
+      { type: "application/json" }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `IBRO_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg("📦 JSON ব্যাকআপ ডাউনলোড হয়েছে।");
+  };
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    if (!q) return orders;
+    return orders.filter(
+      (o) =>
+        String(o.order_number || "").toLowerCase().includes(q) ||
+        String(o.customer_name || "").toLowerCase().includes(q) ||
+        String(o.phone || "").toLowerCase().includes(q) ||
+        String(o.transaction_id || "").toLowerCase().includes(q)
+    );
+  }, [orders, orderSearch]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+    );
+  }, [products, productSearch]);
 
   if (!authenticated) {
     return (
@@ -410,7 +531,9 @@ export default function AdminPage() {
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-sm"
             />
           </div>
-          {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
+          {authError && (
+            <p className="text-xs text-red-600 font-semibold">{authError}</p>
+          )}
           <button
             type="submit"
             disabled={loggingIn}
@@ -429,7 +552,13 @@ export default function AdminPage() {
   }
 
   const totalRevenue = orders.reduce((acc, o) => acc + Number(o.total || 0), 0);
-  const pendingOrders = orders.filter((o) => o.status === "pending").length;
+  const pendingOrders = orders.filter(
+    (o) => String(o.order_status || "").toLowerCase() === "pending"
+  ).length;
+  const verifiedPayments = orders.filter(
+    (o) => o.payment_status === "verified"
+  ).length;
+  const publicProducts = products.filter((p) => Boolean(p.active)).length;
   const social = settings.socialLinks || DEFAULT_SOCIAL;
 
   return (
@@ -473,7 +602,8 @@ export default function AdminPage() {
               ["orders", `Orders (${orders.length})`],
               ["products", `Products (${products.length})`],
               ["editor", "Branding & Banners"],
-              ["settings", "Payments & Delivery"],
+              ["payments", "Payments & Delivery"],
+              ["backup", "Backup & Export"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -496,11 +626,10 @@ export default function AdminPage() {
             {statusMsg}
           </div>
         )}
-
         {loading && <div className="text-xs text-[#5B6E66]">Loading data...</div>}
 
         {tab === "overview" && (
-          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl border border-[#E5DEC9] p-5">
               <div className="text-xs text-[#5B6E66]">Total Orders</div>
               <div className="text-2xl font-bold mt-1">{orders.length}</div>
@@ -510,54 +639,134 @@ export default function AdminPage() {
               <div className="text-2xl font-bold mt-1">{pendingOrders}</div>
             </div>
             <div className="bg-white rounded-2xl border border-[#E5DEC9] p-5">
-              <div className="text-xs text-[#5B6E66]">Gross Order Value</div>
+              <div className="text-xs text-[#5B6E66]">Verified Payments</div>
+              <div className="text-2xl font-bold mt-1">{verifiedPayments}</div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E5DEC9] p-5">
+              <div className="text-xs text-[#5B6E66]">Public Products / Revenue</div>
               <div className="text-2xl font-bold mt-1">
-                ৳{totalRevenue.toLocaleString("en-BD")}
+                {publicProducts} · ৳{totalRevenue.toLocaleString("en-BD")}
               </div>
             </div>
           </section>
         )}
 
         {tab === "orders" && (
-          <section className="bg-white rounded-3xl border border-[#E5DEC9] p-5 overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#E5DEC9]">
-                  <th className="py-2 pr-3">Order #</th>
-                  <th className="py-2 pr-3">Customer</th>
-                  <th className="py-2 pr-3">Total</th>
-                  <th className="py-2 pr-3">Payment</th>
-                  <th className="py-2 pr-3">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((o) => (
-                  <tr key={o.id} className="border-b border-[#F3EFE6]">
-                    <td className="py-2.5 pr-3 font-bold">{o.order_number}</td>
-                    <td className="py-2.5 pr-3">
-                      {o.customer_name} ({o.phone})
-                    </td>
-                    <td className="py-2.5 pr-3 font-bold">৳{o.total}</td>
-                    <td className="py-2.5 pr-3">
-                      {o.payment_method} · {o.transaction_id}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <select
-                        value={o.status}
-                        onChange={(e) => void handleOrderStatus(o.id, e.target.value)}
-                        className="px-2 py-1 rounded-lg border border-[#DDD5C4] bg-[#FAF9F5]"
-                      >
-                        <option value="pending">pending</option>
-                        <option value="confirmed">confirmed</option>
-                        <option value="shipped">shipped</option>
-                        <option value="delivered">delivered</option>
-                        <option value="cancelled">cancelled</option>
-                      </select>
-                    </td>
+          <section className="bg-white rounded-3xl border border-[#E5DEC9] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold text-base">Order Management</h2>
+              <input
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Search order #, name, phone, TrxID..."
+                className="px-3.5 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs w-full sm:w-72"
+              />
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5DEC9]">
+                    <th className="py-2 pr-3">Order #</th>
+                    <th className="py-2 pr-3">Customer</th>
+                    <th className="py-2 pr-3">Payment</th>
+                    <th className="py-2 pr-3">Order Status</th>
+                    <th className="py-2 pr-3">Verify</th>
+                    <th className="py-2">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filteredOrders.map((o) => {
+                    const key = o.id || o.order_number;
+                    return (
+                      <tr key={key} className="border-b border-[#F3EFE6]">
+                        <td className="py-2.5 pr-3 font-bold">{o.order_number}</td>
+                        <td className="py-2.5 pr-3">
+                          <div className="font-semibold">
+                            {o.customer_name} ({o.phone})
+                          </div>
+                          <div className="text-[11px] text-[#5B6E66]">
+                            {o.delivery_address}
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <div className="font-bold">
+                            {o.payment_method} · Adv ৳{o.advance_amount} / Total ৳
+                            {o.total}
+                          </div>
+                          <div className="text-[11px] text-[#5B6E66]">
+                            Sender: {o.sender_number} · Trx: {o.transaction_id}
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <select
+                            value={o.order_status || "Pending"}
+                            onChange={(e) =>
+                              void handlePatchOrder(o.id, {
+                                order_status: e.target
+                                  .value as OrderRecord["order_status"],
+                              })
+                            }
+                            className="px-2 py-1 rounded-lg border border-[#DDD5C4] bg-[#FAF9F5]"
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Confirmed">Confirmed</option>
+                            <option value="Processing">Processing</option>
+                            <option value="Shipped">Shipped</option>
+                            <option value="Delivered">Delivered</option>
+                            <option value="Cancelled">Cancelled</option>
+                          </select>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <select
+                            value={o.payment_status || "pending_verification"}
+                            onChange={(e) =>
+                              void handlePatchOrder(o.id, {
+                                payment_status: e.target
+                                  .value as OrderRecord["payment_status"],
+                              })
+                            }
+                            className="px-2 py-1 rounded-lg border border-[#DDD5C4] bg-[#FAF9F5]"
+                          >
+                            <option value="pending_verification">Pending</option>
+                            <option value="verified">Verified</option>
+                            <option value="rejected">Rejected</option>
+                          </select>
+                        </td>
+                        <td className="py-2.5">
+                          {pendingDeleteOrderId === key ? (
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteOrder(o)}
+                                className="px-2.5 py-1 rounded bg-red-600 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteOrderId(null)}
+                                className="px-2 py-1 rounded border text-[11px] cursor-pointer"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteOrderId(key)}
+                              className="px-2.5 py-1 rounded-full bg-red-50 text-red-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
         )}
 
@@ -604,13 +813,16 @@ export default function AdminPage() {
                   placeholder="Price"
                   value={productForm.price}
                   onChange={(e) =>
-                    setProductForm({ ...productForm, price: Number(e.target.value) })
+                    setProductForm({
+                      ...productForm,
+                      price: Number(e.target.value),
+                    })
                   }
                   className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                 />
                 <input
                   type="number"
-                  placeholder="Compare Price"
+                  placeholder="Compare"
                   value={productForm.compare_at_price}
                   onChange={(e) =>
                     setProductForm({
@@ -625,7 +837,28 @@ export default function AdminPage() {
                   placeholder="Stock"
                   value={productForm.stock}
                   onChange={(e) =>
-                    setProductForm({ ...productForm, stock: Number(e.target.value) })
+                    setProductForm({
+                      ...productForm,
+                      stock: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  placeholder="Sizes (M, L, XL)"
+                  value={productForm.sizesText}
+                  onChange={(e) =>
+                    setProductForm({ ...productForm, sizesText: e.target.value })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
+                />
+                <input
+                  placeholder="Colors (Black, Gold)"
+                  value={productForm.colorsText}
+                  onChange={(e) =>
+                    setProductForm({ ...productForm, colorsText: e.target.value })
                   }
                   className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                 />
@@ -634,19 +867,32 @@ export default function AdminPage() {
                 placeholder="Image URLs (comma separated)"
                 value={productForm.imageUrlsText}
                 onChange={(e) =>
-                  setProductForm({ ...productForm, imageUrlsText: e.target.value })
+                  setProductForm({
+                    ...productForm,
+                    imageUrlsText: e.target.value,
+                  })
                 }
                 className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
               />
               <input
                 type="file"
                 accept="image/*"
+                multiple
                 onChange={(e) => void uploadMedia(e.target.files, "product_image")}
                 className="text-[11px]"
               />
               {uploadingField === "product_image" && (
                 <div className="text-[11px] text-[#C8A24A]">Uploading...</div>
               )}
+              <textarea
+                rows={2}
+                placeholder="Description"
+                value={productForm.description}
+                onChange={(e) =>
+                  setProductForm({ ...productForm, description: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
+              />
               <label className="flex items-center gap-2 text-xs font-semibold">
                 <input
                   type="checkbox"
@@ -655,7 +901,7 @@ export default function AdminPage() {
                     setProductForm({ ...productForm, active: e.target.checked })
                   }
                 />
-                Active in Storefront
+                Public / Active in Storefront
               </label>
               <div className="flex gap-2">
                 <button
@@ -680,19 +926,37 @@ export default function AdminPage() {
             </form>
 
             <div className="lg:col-span-2 bg-white rounded-3xl border border-[#E5DEC9] p-5 space-y-3">
-              <h2 className="font-bold text-base">Product Catalog</h2>
-              {products.map((p) => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-base">Product Catalog</h2>
+                <input
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="Search name, SKU, category..."
+                  className="px-3 py-1.5 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
+                />
+              </div>
+              {filteredProducts.map((p) => (
                 <div
                   key={p.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-[#EFEAE0] bg-[#FAF9F5]"
+                  className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl border border-[#EFEAE0] bg-[#FAF9F5]"
                 >
                   <div>
                     <div className="text-xs font-bold">{p.name}</div>
                     <div className="text-[11px] text-[#5B6E66]">
-                      SKU: {p.sku} · ৳{p.price} · Stock: {p.stock}
+                      SKU: {p.sku} · ৳{p.price} · Stock: {p.stock} ·{" "}
+                      <span className="font-semibold">
+                        {p.active ? "Public" : "Hidden"}
+                      </span>
                     </div>
                   </div>
                   <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleProduct(p)}
+                      className="px-3 py-1 rounded-full border border-[#DDD5C4] bg-white text-[11px] font-bold cursor-pointer"
+                    >
+                      {p.active ? "Hide" : "Publish"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -735,13 +999,19 @@ export default function AdminPage() {
         {tab === "editor" && (
           <form onSubmit={(e) => void handleSaveSettings(e)} className="space-y-5">
             <div className="bg-white rounded-3xl border border-[#E5DEC9] p-6 space-y-4">
-              <h2 className="text-base font-bold">Brand Logos, About Us &amp; Social Links</h2>
+              <h2 className="text-base font-bold">
+                Brand Logos, About Us &amp; Social Links
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Header Logo URL</label>
+                  <label className="block text-xs font-semibold mb-1">
+                    Header Logo URL
+                  </label>
                   <input
                     value={settings.logoUrl || ""}
-                    onChange={(e) => setSettings({ ...settings, logoUrl: e.target.value })}
+                    onChange={(e) =>
+                      setSettings({ ...settings, logoUrl: e.target.value })
+                    }
                     className="w-full px-3.5 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                   />
                   <input
@@ -752,7 +1022,9 @@ export default function AdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Footer Logo URL</label>
+                  <label className="block text-xs font-semibold mb-1">
+                    Footer Logo URL
+                  </label>
                   <input
                     value={settings.footerLogoUrl || ""}
                     onChange={(e) =>
@@ -770,35 +1042,39 @@ export default function AdminPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold mb-1">Footer About Us Text</label>
+                <label className="block text-xs font-semibold mb-1">
+                  Footer About Us Text
+                </label>
                 <textarea
                   rows={2}
                   value={settings.aboutText || ""}
-                  onChange={(e) => setSettings({ ...settings, aboutText: e.target.value })}
+                  onChange={(e) =>
+                    setSettings({ ...settings, aboutText: e.target.value })
+                  }
                   className="w-full px-3.5 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {(["facebook", "instagram", "tiktok", "youtube", "whatsapp"] as const).map(
-                  (net) => (
-                    <div key={net}>
-                      <label className="block text-xs font-semibold mb-1 capitalize">
-                        {net}
-                      </label>
-                      <input
-                        value={social[net] || ""}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            socialLinks: { ...social, [net]: e.target.value },
-                          })
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
-                      />
-                    </div>
-                  )
-                )}
+                {(
+                  ["facebook", "instagram", "tiktok", "youtube", "whatsapp"] as const
+                ).map((net) => (
+                  <div key={net}>
+                    <label className="block text-xs font-semibold mb-1 capitalize">
+                      {net}
+                    </label>
+                    <input
+                      value={social[net] || ""}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          socialLinks: { ...social, [net]: e.target.value },
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
+                    />
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -816,18 +1092,35 @@ export default function AdminPage() {
               {(settings.banners || []).map((b, idx) => (
                 <div
                   key={b.id || idx}
-                  className="p-4 rounded-2xl border border-[#EFEAE0] bg-[#FAF9F5] grid grid-cols-1 sm:grid-cols-3 gap-3"
+                  className="p-4 rounded-2xl border border-[#EFEAE0] bg-[#FAF9F5] grid grid-cols-1 sm:grid-cols-4 gap-3"
                 >
                   <input
                     placeholder="Title"
                     value={b.title}
-                    onChange={(e) => updateBannerSlide(idx, { title: e.target.value })}
+                    onChange={(e) =>
+                      updateBannerSlide(idx, { title: e.target.value })
+                    }
                     className="px-3 py-2 rounded-xl border border-[#DDD5C4] bg-white text-xs"
                   />
+                  <select
+                    value={b.mediaType}
+                    onChange={(e) =>
+                      updateBannerSlide(idx, {
+                        mediaType: e.target.value as BannerSlide["mediaType"],
+                      })
+                    }
+                    className="px-3 py-2 rounded-xl border border-[#DDD5C4] bg-white text-xs"
+                  >
+                    <option value="image">Image</option>
+                    <option value="video">Video</option>
+                    <option value="3d_video">3D Media</option>
+                  </select>
                   <input
                     placeholder="Media URL"
                     value={b.mediaUrl}
-                    onChange={(e) => updateBannerSlide(idx, { mediaUrl: e.target.value })}
+                    onChange={(e) =>
+                      updateBannerSlide(idx, { mediaUrl: e.target.value })
+                    }
                     className="px-3 py-2 rounded-xl border border-[#DDD5C4] bg-white text-xs"
                   />
                   <div className="flex items-center justify-between gap-2">
@@ -863,7 +1156,7 @@ export default function AdminPage() {
           </form>
         )}
 
-        {tab === "settings" && (
+        {tab === "payments" && (
           <form
             onSubmit={(e) => void handleSaveSettings(e)}
             className="bg-white rounded-3xl border border-[#E5DEC9] p-6 space-y-4 max-w-2xl"
@@ -871,33 +1164,47 @@ export default function AdminPage() {
             <h2 className="text-base font-bold">Payments &amp; Delivery Settings</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold mb-1">bKash Number</label>
+                <label className="block text-xs font-semibold mb-1">
+                  bKash Number
+                </label>
                 <input
                   value={settings.bkashNumber || ""}
-                  onChange={(e) => setSettings({ ...settings, bkashNumber: e.target.value })}
+                  onChange={(e) =>
+                    setSettings({ ...settings, bkashNumber: e.target.value })
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Nagad Number</label>
+                <label className="block text-xs font-semibold mb-1">
+                  Nagad Number
+                </label>
                 <input
                   value={settings.nagadNumber || ""}
-                  onChange={(e) => setSettings({ ...settings, nagadNumber: e.target.value })}
+                  onChange={(e) =>
+                    setSettings({ ...settings, nagadNumber: e.target.value })
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Rocket Number</label>
+                <label className="block text-xs font-semibold mb-1">
+                  Rocket Number
+                </label>
                 <input
                   value={settings.rocketNumber || ""}
-                  onChange={(e) => setSettings({ ...settings, rocketNumber: e.target.value })}
+                  onChange={(e) =>
+                    setSettings({ ...settings, rocketNumber: e.target.value })
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                 />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold mb-1">Advance (৳)</label>
+                <label className="block text-xs font-semibold mb-1">
+                  Advance (৳)
+                </label>
                 <input
                   type="number"
                   value={settings.advancePaymentAmount}
@@ -911,7 +1218,9 @@ export default function AdminPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Inside Dhaka (৳)</label>
+                <label className="block text-xs font-semibold mb-1">
+                  Inside Dhaka (৳)
+                </label>
                 <input
                   type="number"
                   value={settings.deliveryFeeInsideDhaka}
@@ -925,7 +1234,9 @@ export default function AdminPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Outside Dhaka (৳)</label>
+                <label className="block text-xs font-semibold mb-1">
+                  Outside Dhaka (৳)
+                </label>
                 <input
                   type="number"
                   value={settings.deliveryFeeOutsideDhaka}
@@ -947,6 +1258,22 @@ export default function AdminPage() {
               {savingSettings ? "Saving..." : "Save Settings"}
             </button>
           </form>
+        )}
+
+        {tab === "backup" && (
+          <section className="bg-white rounded-3xl border border-[#E5DEC9] p-6 space-y-4 max-w-2xl">
+            <h2 className="text-base font-bold">Backup &amp; Export</h2>
+            <p className="text-xs text-[#5B6E66]">
+              Settings, Products এবং Orders-এর সম্পূর্ণ JSON ব্যাকআপ ফাইল ডাউনলোড করুন।
+            </p>
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="px-5 py-2.5 rounded-full bg-[#0F3D2E] text-white text-xs font-bold cursor-pointer"
+            >
+              Download JSON Backup
+            </button>
+          </section>
         )}
       </div>
     </main>
