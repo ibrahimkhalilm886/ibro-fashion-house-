@@ -52,12 +52,13 @@ interface BannerSlide {
   description?: string;
   buttonText?: string;
   buttonLink?: string;
-  mediaType?: "image" | "video" | "3d_video";
+  mediaType?: "image" | "video" | "3d_video" | string;
   mediaUrl?: string;
   isActive?: boolean;
 }
 
-interface ExtendedStoreSettings extends StoreSettings {
+interface ExtendedStoreSettings
+  extends Omit<StoreSettings, "heroMediaType" | "discountMediaType"> {
   footerLogoUrl?: string;
   aboutText?: string;
   socialLinks?: {
@@ -68,7 +69,8 @@ interface ExtendedStoreSettings extends StoreSettings {
     whatsapp?: string;
   };
   banners?: BannerSlide[];
-  heroMediaType?: "image" | "video" | "3d_video";
+  heroMediaType?: "image" | "video" | "3d" | "3d_video" | string;
+  discountMediaType?: "image" | "video" | "3d" | "3d_video" | string;
   showHeroBanner?: boolean;
 }
 
@@ -96,9 +98,16 @@ function withCacheBust(url: string, versionKey?: string | number): string {
   return `${url}${sep}v=${encodeURIComponent(String(versionKey))}`;
 }
 
+function toNum(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export default function Home() {
   const [loadingStore, setLoadingStore] = useState(true);
-  const [settings, setSettings] = useState<ExtendedStoreSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<ExtendedStoreSettings>(
+    DEFAULT_SETTINGS as ExtendedStoreSettings
+  );
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -108,6 +117,7 @@ export default function Home() {
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [copiedNumber, setCopiedNumber] = useState(false);
 
   // Hydration-safe initial version (0 on SSR, updated on client in useEffect)
   const [dataVersion, setDataVersion] = useState<number>(0);
@@ -132,6 +142,7 @@ export default function Home() {
     orderNumber: string;
     total: number;
     advance: number;
+    due: number;
     items: OrderItem[];
     customerName: string;
     phone: string;
@@ -169,6 +180,12 @@ export default function Home() {
         const localWishlist = localStorage.getItem("ibro_wishlist");
         if (localWishlist && active) setWishlist(JSON.parse(localWishlist));
 
+        const localCart = localStorage.getItem("ibro_cart");
+        if (localCart && active) {
+          const parsedCart = JSON.parse(localCart);
+          if (Array.isArray(parsedCart)) setCart(parsedCart);
+        }
+
         const localSession = localStorage.getItem("ibro_active_customer");
         if (localSession && active) {
           const parsed = JSON.parse(localSession) as CustomerProfile;
@@ -190,7 +207,10 @@ export default function Home() {
         if (sRes && sRes.ok && active) {
           const sData = await sRes.json();
           if (sData.settings) {
-            setSettings({ ...DEFAULT_SETTINGS, ...sData.settings });
+            setSettings({
+              ...(DEFAULT_SETTINGS as ExtendedStoreSettings),
+              ...sData.settings,
+            });
           }
         }
 
@@ -223,7 +243,7 @@ export default function Home() {
                   customer_name: prof?.full_name || "Customer",
                   customer_email: prof?.email || "",
                   customer_phone: prof?.phone || "",
-                  rating: Number(r.rating ?? 5),
+                  rating: toNum(r.rating, 5),
                   comment: r.comment || "",
                   created_at: r.created_at,
                 };
@@ -241,6 +261,14 @@ export default function Home() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("ibro_cart", JSON.stringify(cart));
+    } catch {
+      // ignore
+    }
+  }, [cart]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -310,10 +338,12 @@ export default function Home() {
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activeProducts.filter((p) => {
+      const priceVal = toNum(p.price, 0);
+      const compareVal = toNum(p.compare_at_price, 0);
       const matchesFilter =
         filter === "All" ||
         (filter === "Offers"
-          ? Boolean(p.compare_at_price && p.compare_at_price > p.price)
+          ? compareVal > priceVal
           : p.gender.toLowerCase() === filter.toLowerCase() ||
             p.category.toLowerCase().includes(filter.toLowerCase()) ||
             p.name.toLowerCase().includes(filter.toLowerCase()));
@@ -349,13 +379,14 @@ export default function Home() {
   const getProductRatingStats = (productId: string) => {
     const pReviews = reviews.filter((r) => r.product_id === productId);
     if (pReviews.length === 0) return { avg: 5.0, count: 0 };
-    const sum = pReviews.reduce((acc, item) => acc + Number(item.rating || 5), 0);
+    const sum = pReviews.reduce((acc, item) => acc + toNum(item.rating, 5), 0);
     return { avg: Number((sum / pReviews.length).toFixed(1)), count: pReviews.length };
   };
 
   const addToBag = (p: ProductItem) => {
-    if (!p.active || p.stock <= 0) return;
+    if (!p.active || toNum(p.stock, 0) <= 0) return;
     const sel = getProductSelection(p);
+    const unitPrice = toNum(p.price, 0);
     setCart((prev) => {
       const idx = prev.findIndex(
         (item) =>
@@ -377,7 +408,7 @@ export default function Home() {
           size: sel.size,
           color: sel.color,
           quantity: 1,
-          price: p.price,
+          price: unitPrice,
         },
       ];
     });
@@ -396,18 +427,22 @@ export default function Home() {
     );
   };
 
-  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const subtotal = cart.reduce(
+    (sum, item) => sum + toNum(item.price, 0) * toNum(item.quantity, 0),
+    0
+  );
   const deliveryFee =
     cart.length === 0
       ? 0
       : deliveryZone === "inside"
-      ? Number(settings.deliveryFeeInsideDhaka)
-      : Number(settings.deliveryFeeOutsideDhaka);
+      ? toNum(settings.deliveryFeeInsideDhaka, 60)
+      : toNum(settings.deliveryFeeOutsideDhaka, 120);
   const grandTotal = subtotal + deliveryFee;
   const requiredAdvance = Math.min(
-    Number(settings.advancePaymentAmount || 150),
+    toNum(settings.advancePaymentAmount, 150),
     grandTotal
   );
+  const dueAmount = Math.max(0, grandTotal - requiredAdvance);
 
   const merchantNumber =
     paymentMethod === "bKash"
@@ -415,6 +450,13 @@ export default function Home() {
       : paymentMethod === "Nagad"
       ? settings.nagadNumber
       : settings.rocketNumber;
+
+  const handleCopyMerchant = () => {
+    if (!merchantNumber) return;
+    navigator.clipboard?.writeText(String(merchantNumber)).catch(() => null);
+    setCopiedNumber(true);
+    setTimeout(() => setCopiedNumber(false), 1800);
+  };
 
   const handleOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -449,6 +491,7 @@ export default function Home() {
           subtotal,
           delivery_fee: deliveryFee,
           advance_amount: requiredAdvance,
+          due_amount: dueAmount,
           total: grandTotal,
           payment_method: paymentMethod,
           sender_number: senderNumber.trim(),
@@ -462,6 +505,7 @@ export default function Home() {
         orderNumber: data.order.order_number,
         total: grandTotal,
         advance: requiredAdvance,
+        due: dueAmount,
         items: snapshotItems,
         customerName: customerName.trim(),
         phone: phone.trim(),
@@ -480,7 +524,7 @@ export default function Home() {
     }
   };
 
-  const totalBagCount = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const totalBagCount = cart.reduce((acc, item) => acc + toNum(item.quantity, 0), 0);
   const social = settings.socialLinks || {};
   const cleanWhatsapp = (
     social.whatsapp ||
@@ -490,6 +534,7 @@ export default function Home() {
 
   const isHeroVideo =
     currentBanner?.mediaType === "video" ||
+    currentBanner?.mediaType === "3d_video" ||
     /\.(mp4|webm|ogg)(\?|$)/i.test(currentBanner?.mediaUrl || "");
 
   return (
@@ -555,9 +600,16 @@ export default function Home() {
 
       <header className="ibro-header">
         <div className="ibro-header-inner">
-          <Link href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", flexShrink: 0 }}>
+          <Link
+            href="/"
+            style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", flexShrink: 0 }}
+          >
             {settings.logoUrl ? (
-              <img src={withCacheBust(settings.logoUrl, dataVersion)} alt={settings.siteName} className="ibro-logo-img" />
+              <img
+                src={withCacheBust(settings.logoUrl, dataVersion)}
+                alt={settings.siteName}
+                className="ibro-logo-img"
+              />
             ) : (
               <div>
                 <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 24, fontWeight: 700, color: forest, lineHeight: 1 }}>
@@ -592,11 +644,23 @@ export default function Home() {
               <span>⌂</span>
               <span>Home</span>
             </Link>
-            <button type="button" onClick={() => { setFilter("All"); document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" }); }}>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("All");
+                document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
               <span>▦</span>
               <span>Shop</span>
             </button>
-            <button type="button" onClick={() => { setFilter("Offers"); document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" }); }}>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("Offers");
+                document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
               <span>🏷</span>
               <span>Offers</span>
             </button>
@@ -667,9 +731,20 @@ export default function Home() {
           <section className="ibro-hero">
             {currentBanner?.mediaUrl &&
               (isHeroVideo ? (
-                <video src={withCacheBust(currentBanner.mediaUrl, dataVersion)} autoPlay loop muted playsInline className="ibro-hero-media" />
+                <video
+                  src={withCacheBust(currentBanner.mediaUrl, dataVersion)}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="ibro-hero-media"
+                />
               ) : (
-                <img src={withCacheBust(currentBanner.mediaUrl, dataVersion)} alt={settings.siteName} className="ibro-hero-media" />
+                <img
+                  src={withCacheBust(currentBanner.mediaUrl, dataVersion)}
+                  alt={settings.siteName}
+                  className="ibro-hero-media"
+                />
               ))}
             <div className="ibro-hero-overlay" />
 
@@ -772,7 +847,10 @@ export default function Home() {
             </div>
             <button
               type="button"
-              onClick={() => { setFilter("All"); setSearch(""); }}
+              onClick={() => {
+                setFilter("All");
+                setSearch("");
+              }}
               style={{ background: forest, color: "#fff", border: 0, borderRadius: 9999, padding: "10px 18px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
             >
               View All →
@@ -781,16 +859,23 @@ export default function Home() {
 
           {loadingStore ? (
             <p style={{ textAlign: "center", padding: "48px 0", color: "#5B6E66" }}>Loading products...</p>
+          ) : shown.length === 0 ? (
+            <p style={{ textAlign: "center", padding: "48px 0", color: "#5B6E66" }}>
+              কোনো প্রোডাক্ট পাওয়া যায়নি। অন্য ক্যাটাগরি বা সার্চ শব্দ চেষ্টা করুন।
+            </p>
           ) : (
             <div className="ibro-prod-grid">
               {shown.map((p, idx) => {
                 const sel = getProductSelection(p);
                 const ratingInfo = getProductRatingStats(p.id);
-                const hasDiscount = Boolean(p.compare_at_price && p.compare_at_price > p.price);
+                const priceVal = toNum(p.price, 0);
+                const compareVal = toNum(p.compare_at_price, 0);
+                const hasDiscount = compareVal > priceVal && priceVal > 0;
                 const discountPct = hasDiscount
-                  ? Math.round((((p.compare_at_price as number) - p.price) / (p.compare_at_price as number)) * 100)
+                  ? Math.round(((compareVal - priceVal) / compareVal) * 100)
                   : 0;
                 const productHref = `/product/${p.slug || p.id}`;
+                const stockCount = toNum(p.stock, 0);
 
                 return (
                   <article key={p.id} className="ibro-prod-card">
@@ -833,6 +918,7 @@ export default function Home() {
                         <Link href={productHref} style={{ display: "block", marginTop: 4, fontSize: 14, fontWeight: 700, color: forest, textDecoration: "none" }}>
                           {p.name}
                         </Link>
+
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
                           {(p.sizes || ["M"]).slice(0, 4).map((sz) => (
                             <button
@@ -853,25 +939,58 @@ export default function Home() {
                             </button>
                           ))}
                         </div>
+
+                        {Array.isArray(p.colors) && p.colors.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+                            {p.colors.slice(0, 3).map((clr) => (
+                              <button
+                                type="button"
+                                key={clr}
+                                onClick={() => setSelectedVariants((prev) => ({ ...prev, [p.id]: { ...sel, color: clr } }))}
+                                style={{
+                                  padding: "2px 7px",
+                                  fontSize: 9.5,
+                                  borderRadius: 9999,
+                                  border: "1px solid #DDD5C4",
+                                  background: sel.color === clr ? "#FFF9EC" : "#fff",
+                                  color: forest,
+                                  fontWeight: sel.color === clr ? 700 : 500,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {clr}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div style={{ padding: "0 14px 14px", display: "grid", gap: 8 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <strong style={{ fontSize: 15, color: forest }}>৳{Number(p.price).toLocaleString("en-BD")}</strong>
+                        <strong style={{ fontSize: 15, color: forest }}>৳{priceVal.toLocaleString("en-BD")}</strong>
                         {hasDiscount && (
                           <span style={{ fontSize: 11, color: "#9CA3AF", textDecoration: "line-through" }}>
-                            ৳{Number(p.compare_at_price).toLocaleString("en-BD")}
+                            ৳{compareVal.toLocaleString("en-BD")}
                           </span>
                         )}
                       </div>
                       <button
                         type="button"
-                        disabled={p.stock <= 0}
+                        disabled={stockCount <= 0}
                         onClick={() => addToBag(p)}
-                        style={{ background: forest, color: "#fff", border: 0, borderRadius: 9999, padding: "9px 12px", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
+                        style={{
+                          background: stockCount <= 0 ? "#9CA3AF" : forest,
+                          color: "#fff",
+                          border: 0,
+                          borderRadius: 9999,
+                          padding: "9px 12px",
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          cursor: stockCount <= 0 ? "not-allowed" : "pointer",
+                        }}
                       >
-                        {p.stock <= 0 ? "Out of Stock" : "🛒 Add to Cart"}
+                        {stockCount <= 0 ? "Out of Stock" : "🛒 Add to Cart"}
                       </button>
                     </div>
                   </article>
@@ -901,7 +1020,7 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Forest Green Footer (About + Quick Links + Social + Newsletter) */}
+        {/* Forest Green Footer */}
         <footer id="about" className="ibro-footer">
           <div className="ibro-footer-grid">
             <div>
@@ -1009,7 +1128,9 @@ export default function Home() {
                     <li key={i}>{it.name} [ID: {it.sku}] — {it.size}, {it.color} × {it.quantity}</li>
                   ))}
                 </ul>
-                <div>{orderSuccess.paymentMethod} Advance: <strong>৳{orderSuccess.advance}</strong> · TrxID: <strong>{orderSuccess.transactionId}</strong></div>
+                <div>
+                  {orderSuccess.paymentMethod} Advance: <strong>৳{orderSuccess.advance}</strong> · Due: <strong>৳{orderSuccess.due}</strong> · TrxID: <strong>{orderSuccess.transactionId}</strong>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleOrderSubmit} style={{ marginTop: 14, display: "grid", gap: 10 }}>
@@ -1023,7 +1144,7 @@ export default function Home() {
                           <strong>{item.name}</strong>
                           <div style={{ fontSize: 10, color: "#5B6E66" }}>ID: <strong>{item.sku}</strong> · {item.size}, {item.color}</div>
                         </div>
-                        <strong>৳{item.price * item.quantity}</strong>
+                        <strong>৳{toNum(item.price, 0) * toNum(item.quantity, 0)}</strong>
                       </div>
                       <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
                         <button type="button" onClick={() => updateQty(idx, -1)}>-</button>
@@ -1037,8 +1158,8 @@ export default function Home() {
                 <input required value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="কাস্টমারের নাম *" style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4" }} />
                 <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="মোবাইল নম্বর *" style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4" }} />
                 <select value={deliveryZone} onChange={(e) => setDeliveryZone(e.target.value as "inside" | "outside")} style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4", background: "#fff" }}>
-                  <option value="inside">ঢাকার ভিতরে (৳{settings.deliveryFeeInsideDhaka})</option>
-                  <option value="outside">ঢাকার বাইরে (৳{settings.deliveryFeeOutsideDhaka})</option>
+                  <option value="inside">ঢাকার ভিতরে (৳{toNum(settings.deliveryFeeInsideDhaka, 60)})</option>
+                  <option value="outside">ঢাকার বাইরে (৳{toNum(settings.deliveryFeeOutsideDhaka, 120)})</option>
                 </select>
                 <textarea required rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="সম্পূর্ণ ঠিকানা *" style={{ padding: 10, borderRadius: 10, border: "1px solid #DDD5C4" }} />
 
@@ -1051,7 +1172,12 @@ export default function Home() {
                       </button>
                     ))}
                   </div>
-                  <div>{paymentMethod} Number: <strong>{merchantNumber}</strong> · Advance: <strong>৳{requiredAdvance}</strong></div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <span>{paymentMethod} Number: <strong>{merchantNumber}</strong> · Advance: <strong>৳{requiredAdvance}</strong></span>
+                    <button type="button" onClick={handleCopyMerchant} style={{ padding: "3px 8px", borderRadius: 6, border: "1px solid #DDD5C4", background: "#fff", fontSize: 10.5, cursor: "pointer" }}>
+                      {copiedNumber ? "✓ Copied" : "Copy"}
+                    </button>
+                  </div>
                   <input required value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} placeholder="Sender Number" style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD5C4", background: "#fff" }} />
                   <input required value={transactionId} onChange={(e) => setTransactionId(e.target.value)} placeholder="Transaction ID (TrxID)" style={{ padding: 8, borderRadius: 8, border: "1px solid #DDD5C4", background: "#fff" }} />
                 </div>
@@ -1059,6 +1185,10 @@ export default function Home() {
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
                   <span>Subtotal: ৳{subtotal} + Delivery: ৳{deliveryFee}</span>
                   <span>Total: ৳{grandTotal}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#5B6E66" }}>
+                  <span>Advance: ৳{requiredAdvance}</span>
+                  <span>Due on Delivery: ৳{dueAmount}</span>
                 </div>
 
                 {orderError && <div style={{ color: "#DC2626", fontSize: 12 }}>{orderError}</div>}
