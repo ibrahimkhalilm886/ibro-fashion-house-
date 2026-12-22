@@ -102,6 +102,9 @@ export default function AccountPage() {
   const [user, setUser] = useState<CustomerProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
+  const [initialAuthEmail, setInitialAuthEmail] = useState("");
+  const [showResetNotice, setShowResetNotice] = useState(false);
+
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [loyaltyRule, setLoyaltyRule] = useState<LoyaltyRule>({
@@ -117,7 +120,7 @@ export default function AccountPage() {
   const [refreshingHub, setRefreshingHub] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [mediaKey, setMediaKey] = useState<number>(Date.now());
+  const [mediaKey, setMediaKey] = useState<number>(() => Date.now());
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
@@ -131,8 +134,17 @@ export default function AccountPage() {
   const [returnReason, setReturnReason] = useState("");
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const qEmail = (params.get("email") || "").trim().toLowerCase();
+    const isReset = params.get("reset") === "1";
+    if (qEmail) setInitialAuthEmail(qEmail);
+    if (isReset) setShowResetNotice(true);
+  }, []);
+
+  useEffect(() => {
     const linkId = "ibro-account-fonts";
-    if (!document.getElementById(linkId)) {
+    if (typeof document !== "undefined" && !document.getElementById(linkId)) {
       const link = document.createElement("link");
       link.id = linkId;
       link.rel = "stylesheet";
@@ -183,7 +195,10 @@ export default function AccountPage() {
   const hydrateFromSupabaseSession = async () => {
     try {
       const supabase = getSupabaseClient();
-      if (!supabase) return;
+      if (!supabase) {
+        setUser(null);
+        return;
+      }
       const { data } = await supabase.auth.getUser();
       const authUser = data.user;
       if (!authUser) {
@@ -206,9 +221,9 @@ export default function AccountPage() {
           prof?.whatsapp_number || authUser.user_metadata?.whatsapp_number || "",
         address: prof?.address || "",
         avatar_url: prof?.avatar_url || "",
-        email_verified: Boolean(prof?.email_verified),
+        email_verified: Boolean(prof?.email_verified ?? authUser.email_confirmed_at),
         whatsapp_verified: Boolean(prof?.whatsapp_verified),
-        account_status: prof?.account_status || "pending",
+        account_status: prof?.account_status || "active",
         created_at: prof?.created_at || authUser.created_at,
       };
       merged.customer_code = buildCustomerId(merged);
@@ -221,7 +236,7 @@ export default function AccountPage() {
       setAvatarUrl(merged.avatar_url || "");
       void loadOrders(authUser.id);
     } catch {
-      // ignore
+      setUser(null);
     } finally {
       setCheckingSession(false);
     }
@@ -279,6 +294,7 @@ export default function AccountPage() {
     setFullName(merged.full_name);
     setPhone(merged.phone);
     setWhatsappNumber(merged.whatsapp_number || "");
+    setErr("");
     setMsg("✅ অ্যাকাউন্টে প্রবেশ সম্পন্ন হয়েছে।");
     void hydrateFromSupabaseSession();
   };
@@ -308,7 +324,7 @@ export default function AccountPage() {
       formData.append("file", file);
 
       const res = await fetch("/api/upload", { method: "POST", body: formData });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       const finalUrl =
         res.ok && data.url
@@ -342,14 +358,20 @@ export default function AccountPage() {
 
       const { data, error } = await supabase
         .from("customer_profiles")
-        .update({
-          full_name: fullName.trim() || user.full_name,
-          phone: phone.trim() || user.phone,
-          whatsapp_number: (whatsappNumber || phone).trim(),
-          address: address.trim(),
-          avatar_url: avatarUrl.trim(),
-        })
-        .eq("id", user.id)
+        .upsert(
+          {
+            id: user.id,
+            email: user.email,
+            full_name: fullName.trim() || user.full_name,
+            phone: phone.trim() || user.phone,
+            whatsapp_number: (whatsappNumber || phone).trim(),
+            address: address.trim(),
+            avatar_url: avatarUrl.trim(),
+            email_verified: true,
+            account_status: user.account_status === "suspended" ? "suspended" : "active",
+          },
+          { onConflict: "id" }
+        )
         .select()
         .single();
 
@@ -595,7 +617,12 @@ export default function AccountPage() {
               Session যাচাই করা হচ্ছে...
             </div>
           ) : !user ? (
-            <AuthModalOrPage defaultMode="login" onSuccess={handleAuthSuccess} />
+            <AuthModalOrPage
+              defaultMode="login"
+              initialEmail={initialAuthEmail}
+              resetNotice={showResetNotice}
+              onSuccess={handleAuthSuccess}
+            />
           ) : activeTab === "account" ? (
             <>
               <section className="p-top-grid">
@@ -651,7 +678,9 @@ export default function AccountPage() {
 
               <section className="p-mid-grid">
                 <div className="p-loyalty-banner">
-                  <div style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>IBRO Loyalty Rewards</div>
+                  <div style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>
+                    {loyaltyRule.vipEnabled ? "IBRO VIP Loyalty Rewards" : "IBRO Loyalty Rewards"}
+                  </div>
                   <div style={{ fontSize: 30, fontWeight: 700, marginTop: 6 }}>
                     {stats.loyaltyPoints} <span style={{ fontSize: 15 }}>/ {stats.nextRewardThreshold}</span>
                   </div>
@@ -736,6 +765,23 @@ export default function AccountPage() {
           ) : activeTab === "track" ? (
             <div className="p-card">
               <h2 style={{ marginTop: 0 }}>Live Parcel Tracking</h2>
+              <input
+                value={trackingQuery}
+                onChange={(e) => setTrackingQuery(e.target.value)}
+                placeholder="Enter Order ID or Tracking Number..."
+                className="p-input"
+              />
+              {trackedOrder ? (
+                <div style={{ marginTop: 12, fontSize: 13 }}>
+                  <strong>Order #{trackedOrder.order_number}</strong> • Status:{" "}
+                  <strong>{trackedOrder.hub_status || trackedOrder.order_status}</strong>
+                  {trackedOrder.tracking_code ? ` • Tracking: ${trackedOrder.tracking_code}` : ""}
+                </div>
+              ) : (
+                <div style={{ marginTop: 12, fontSize: 13, color: "#6E828B" }}>
+                  কোনো অর্ডার ম্যাচ করেনি।
+                </div>
+              )}
               <div className="p-stepper">
                 {TRACKING_STAGES.map((stage, idx) => {
                   const activeStatus = trackedOrder?.hub_status || trackedOrder?.order_status || "Order Placed";
@@ -752,7 +798,7 @@ export default function AccountPage() {
           ) : activeTab === "points" ? (
             <div className="p-loyalty-banner">
               <div style={{ fontSize: 32, fontWeight: 700 }}>{stats.loyaltyPoints} Points</div>
-              <div style={{ fontSize: 12, marginTop: 6 }}>• প্রতি ১০০ টাকায় {loyaltyRule.pointsPer100Tk} পয়েন্ট</div>
+              <div style={{ fontSize: 12, marginTop: 6 }}>• প্রতি ১০০ টাকায় {loyaltyRule.pointsPer100Tk} পয়েন্ট • {loyaltyRule.couponLabel}</div>
             </div>
           ) : activeTab === "wishlist" ? (
             <div className="p-card">
@@ -762,8 +808,8 @@ export default function AccountPage() {
             <form onSubmit={handleUpdateProfile} className="p-card" style={{ maxWidth: 560 }}>
               <h2 style={{ marginTop: 0 }}>Address Book</h2>
               <textarea rows={3} value={address} onChange={(e) => setAddress(e.target.value)} className="p-textarea" />
-              <button type="submit" className="p-btn-dark" style={{ marginTop: 12, padding: "10px 20px" }}>
-                Save Address
+              <button type="submit" disabled={saving} className="p-btn-dark" style={{ marginTop: 12, padding: "10px 20px" }}>
+                {saving ? "Saving..." : "Save Address"}
               </button>
             </form>
           ) : activeTab === "returns" ? (
@@ -775,7 +821,7 @@ export default function AccountPage() {
                   <option key={o.id} value={o.order_number}>{o.order_number}</option>
                 ))}
               </select>
-              <textarea rows={3} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} className="p-textarea" />
+              <textarea rows={3} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="রিটার্নের কারণ লিখুন..." className="p-textarea" />
               <button type="submit" className="p-btn-dark" style={{ padding: 10 }}>Submit Return Request</button>
             </form>
           ) : activeTab === "wallet" ? (
@@ -807,6 +853,16 @@ export default function AccountPage() {
                 {selectedOrderDetail.tracking_code ? (
                   <div style={{ fontSize: 12, marginTop: 6 }}>
                     Tracking Code: <strong>{selectedOrderDetail.tracking_code}</strong>
+                  </div>
+                ) : null}
+                {selectedOrderDetail.payment_method ? (
+                  <div style={{ fontSize: 12, marginTop: 6 }}>
+                    Payment: <strong>{selectedOrderDetail.payment_method}</strong> ({selectedOrderDetail.payment_status})
+                  </div>
+                ) : null}
+                {selectedOrderDetail.delivery_address ? (
+                  <div style={{ fontSize: 12, marginTop: 6 }}>
+                    Address: <strong>{selectedOrderDetail.delivery_address}</strong>
                   </div>
                 ) : null}
               </div>
