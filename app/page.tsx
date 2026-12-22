@@ -50,6 +50,8 @@ interface BannerSlide {
   title?: string;
   subtitle?: string;
   description?: string;
+  buttonText?: string;
+  buttonLink?: string;
   mediaType?: "image" | "video" | "3d_video";
   mediaUrl?: string;
   isActive?: boolean;
@@ -89,9 +91,9 @@ const CATEGORY_STRIP = [
 function withCacheBust(url: string, versionKey?: string | number): string {
   if (!url) return url;
   if (url.startsWith("data:") || url.startsWith("blob:")) return url;
-  const v = versionKey ?? Date.now();
+  if (!versionKey) return url;
   const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}v=${encodeURIComponent(String(v))}`;
+  return `${url}${sep}v=${encodeURIComponent(String(versionKey))}`;
 }
 
 export default function Home() {
@@ -106,7 +108,9 @@ export default function Home() {
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [dataVersion, setDataVersion] = useState<number>(() => Date.now());
+
+  // Hydration-safe initial version (0 on SSR, updated on client in useEffect)
+  const [dataVersion, setDataVersion] = useState<number>(0);
   const [heroSlide, setHeroSlide] = useState(0);
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [newsletterMsg, setNewsletterMsg] = useState("");
@@ -115,6 +119,7 @@ export default function Home() {
   const [userOrdersCount, setUserOrdersCount] = useState<number>(0);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
 
+  // Checkout states
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -173,7 +178,7 @@ export default function Home() {
           setAddress(parsed.address || "");
         }
       } catch {
-        // ignore
+        // ignore storage errors
       }
 
       try {
@@ -226,7 +231,7 @@ export default function Home() {
             );
           }
         }
-        setDataVersion(stamp);
+        if (active) setDataVersion(stamp);
       } finally {
         if (active) setLoadingStore(false);
       }
@@ -285,6 +290,8 @@ export default function Home() {
           description:
             settings.heroDescription ||
             "Premium Fashion • Modern Look • Unbeatable Quality",
+          buttonText: "Shop Now",
+          buttonLink: "#shop",
           mediaType: settings.heroMediaType || "image",
           mediaUrl: settings.heroBannerUrl,
           isActive: true,
@@ -294,7 +301,10 @@ export default function Home() {
     return [];
   }, [settings]);
 
-  const currentBanner = activeBanners[heroSlide % Math.max(activeBanners.length, 1)];
+  const currentBanner =
+    activeBanners.length > 0
+      ? activeBanners[heroSlide % activeBanners.length]
+      : undefined;
 
   const activeProducts = products.filter((p) => Boolean(p.active));
   const shown = useMemo(() => {
@@ -327,7 +337,11 @@ export default function Home() {
       const next = prev.includes(productId)
         ? prev.filter((id) => id !== productId)
         : [...prev, productId];
-      localStorage.setItem("ibro_wishlist", JSON.stringify(next));
+      try {
+        localStorage.setItem("ibro_wishlist", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
       return next;
     });
   };
@@ -694,10 +708,10 @@ export default function Home() {
                 {currentBanner?.description || settings.heroDescription || "Premium Fashion • Modern Look • Unbeatable Quality"}
               </p>
               <a
-                href="#shop"
+                href={currentBanner?.buttonLink || "#shop"}
                 style={{ display: "inline-block", marginTop: 20, padding: "11px 24px", borderRadius: 9999, background: gold, color: "#09281E", fontSize: 13, fontWeight: 800, textDecoration: "none" }}
               >
-                Shop Now →
+                {currentBanner?.buttonText || "Shop Now"} →
               </a>
             </div>
 
@@ -910,12 +924,12 @@ export default function Home() {
                 {settings.aboutText ||
                   "IBRO Fashion House is a premium fashion brand in Bangladesh, dedicated to bringing you the latest trends with quality and elegance."}
               </p>
-              <a
+              <Link
                 href="/account"
                 style={{ display: "inline-block", marginTop: 14, background: gold, color: "#09281E", padding: "8px 18px", borderRadius: 9999, fontSize: 12, fontWeight: 800, textDecoration: "none" }}
               >
                 Read More →
-              </a>
+              </Link>
             </div>
 
             <div>
@@ -923,7 +937,7 @@ export default function Home() {
               <div style={{ display: "grid", gap: 8, fontSize: 13 }}>
                 <Link href="/" style={{ color: "#fff", textDecoration: "none" }}>› Home</Link>
                 <a href="#shop" style={{ color: "#fff", textDecoration: "none" }}>› Shop</a>
-                <button type="button" onClick={() => setFilter("Offers")} style={{ background: "none", border: 0, color: "#fff", textAlign: "left", padding: 0, cursor: "pointer", fontSize: 13 }}>› Offers</button>
+                <button type="button" onClick={() => { setFilter("Offers"); document.getElementById("shop")?.scrollIntoView({ behavior: "smooth" }); }} style={{ background: "none", border: 0, color: "#fff", textAlign: "left", padding: 0, cursor: "pointer", fontSize: 13 }}>› Offers</button>
                 <a href="#about" style={{ color: "#fff", textDecoration: "none" }}>› About</a>
                 <a href={`https://wa.me/${cleanWhatsapp}`} target="_blank" rel="noopener noreferrer" style={{ color: "#fff", textDecoration: "none" }}>› Contact</a>
                 <Link href="/account" style={{ color: "#fff", textDecoration: "none" }}>› My Account</Link>
