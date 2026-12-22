@@ -7,33 +7,43 @@ export const revalidate = 0;
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
+const DEFAULT_SOCIAL_LINKS = {
+  facebook: "https://facebook.com",
+  instagram: "https://instagram.com",
+  tiktok: "https://tiktok.com",
+  youtube: "https://youtube.com",
+  whatsapp: "https://wa.me/8801700000000",
+};
+
 export async function GET() {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return NextResponse.json({ settings: null }, { headers: NO_STORE_HEADERS });
   }
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("store_settings")
     .select("*")
     .eq("id", 1)
     .maybeSingle();
 
-  if (!data) {
+  if (error || !data) {
     return NextResponse.json({ settings: null }, { headers: NO_STORE_HEADERS });
   }
 
   return NextResponse.json(
     {
       settings: {
-        siteName: data.site_name,
-        siteSubName: data.site_sub_name,
-        tagline: data.tagline,
-        heroBadge: data.hero_badge,
-        heroTitleLine1: data.hero_title_line1,
-        heroTitleItalic: data.hero_title_italic,
-        heroDescription: data.hero_description,
-        heroBannerUrl: data.hero_banner_url,
+        siteName: data.site_name ?? "IBRO",
+        siteSubName: data.site_sub_name ?? "FASHION HOUSE",
+        tagline: data.tagline ?? "Style that feels like you.",
+        heroBadge: data.hero_badge ?? "IBRO FASHION HOUSE",
+        heroTitleLine1: data.hero_title_line1 ?? "Style that feels",
+        heroTitleItalic: data.hero_title_italic ?? "like you.",
+        heroDescription:
+          data.hero_description ??
+          "Premium Fashion • Modern Look • Unbeatable Quality",
+        heroBannerUrl: data.hero_banner_url ?? "",
         heroMediaType: data.hero_media_type ?? "image",
         showHeroBanner: data.show_hero_banner ?? true,
         showDiscountBanner: data.show_discount_banner ?? true,
@@ -42,31 +52,42 @@ export async function GET() {
         discountBannerSubtitle: data.discount_banner_subtitle ?? "SPECIAL OFFER",
         discountBannerTitle: data.discount_banner_title ?? "Up to 50% Off",
         discountBannerDescription: data.discount_banner_description ?? "",
-        logoUrl: data.logo_url,
-        fontFamily: data.font_family,
-        primaryColor: data.primary_color,
-        accentBgColor: data.accent_bg_color,
-        pageBgColor: data.page_bg_color,
-        whatsappNumber: data.whatsapp_number,
-        bkashNumber: data.bkash_number,
-        nagadNumber: data.nagad_number,
-        rocketNumber: data.rocket_number,
-        advancePaymentAmount: Number(data.advance_payment_amount),
-        advancePaymentNote: data.advance_payment_note,
-        deliveryFeeInsideDhaka: Number(data.delivery_fee_inside_dhaka),
-        deliveryFeeOutsideDhaka: Number(data.delivery_fee_outside_dhaka),
-        showTrustBar: data.show_trust_bar,
-        showStorySection: data.show_story_section,
-        storyBadge: data.story_badge,
-        storyTitleLine1: data.story_title_line1,
-        storyTitleItalic: data.story_title_italic,
-        storyDescription: data.story_description,
-        footerTagline: data.footer_tagline,
-        googleDriveConnected: data.google_drive_connected,
-        googleDriveEmail: data.google_drive_email,
-        googleDriveFolderId: data.google_drive_folder_id,
-        dailyBackupEnabled: data.daily_backup_enabled,
-        lastBackupAt: data.last_backup_at,
+        banners: Array.isArray(data.banners) ? data.banners : [],
+        logoUrl: data.logo_url ?? "",
+        footerLogoUrl: data.footer_logo_url ?? data.logo_url ?? "",
+        aboutText:
+          data.about_text ??
+          "IBRO Fashion House is a premium fashion brand in Bangladesh, dedicated to bringing you the latest trends with quality and elegance.",
+        socialLinks: {
+          ...DEFAULT_SOCIAL_LINKS,
+          ...(typeof data.social_links === "object" && data.social_links
+            ? data.social_links
+            : {}),
+        },
+        fontFamily: data.font_family ?? "Hind Siliguri",
+        primaryColor: data.primary_color ?? "#0F3D2E",
+        accentBgColor: data.accent_bg_color ?? "#C8A24A",
+        pageBgColor: data.page_bg_color ?? "#F5F3EC",
+        whatsappNumber: data.whatsapp_number ?? "8801700000000",
+        bkashNumber: data.bkash_number ?? "",
+        nagadNumber: data.nagad_number ?? "",
+        rocketNumber: data.rocket_number ?? "",
+        advancePaymentAmount: Number(data.advance_payment_amount ?? 150),
+        advancePaymentNote: data.advance_payment_note ?? "",
+        deliveryFeeInsideDhaka: Number(data.delivery_fee_inside_dhaka ?? 70),
+        deliveryFeeOutsideDhaka: Number(data.delivery_fee_outside_dhaka ?? 120),
+        showTrustBar: data.show_trust_bar ?? true,
+        showStorySection: data.show_story_section ?? true,
+        storyBadge: data.story_badge ?? "OUR STORY",
+        storyTitleLine1: data.story_title_line1 ?? "Crafted for",
+        storyTitleItalic: data.storyTitleItalic ?? "everyday grace.",
+        storyDescription: data.story_description ?? "",
+        footerTagline: data.footer_tagline ?? "Style that defines you...",
+        googleDriveConnected: Boolean(data.google_drive_connected),
+        googleDriveEmail: data.google_drive_email ?? "",
+        googleDriveFolderId: data.google_drive_folder_id ?? "",
+        dailyBackupEnabled: Boolean(data.daily_backup_enabled),
+        lastBackupAt: data.last_backup_at ?? null,
       },
     },
     { headers: NO_STORE_HEADERS }
@@ -75,10 +96,25 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const body = (await req.json()) as {
+      action?: string;
+      email?: string;
+      password?: string;
+      settings?: Record<string, any>;
+    };
 
     if (body.action === "verify_admin") {
-      if (body.email === env.adminEmail && body.password === env.adminPassword) {
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const expectedEmail = String(env.adminEmail || "").trim().toLowerCase();
+      const expectedPassword = String(env.adminPassword || "");
+
+      if (
+        expectedEmail &&
+        expectedPassword &&
+        email === expectedEmail &&
+        password === expectedPassword
+      ) {
         return NextResponse.json(
           { authenticated: true },
           { headers: NO_STORE_HEADERS }
@@ -97,43 +133,48 @@ export async function POST(req: NextRequest) {
     if (body.action === "save_settings" && body.settings) {
       const s = body.settings;
       const supabase = getSupabaseAdmin();
+
       if (supabase) {
         const basePayload: Record<string, unknown> = {
           id: 1,
-          site_name: s.siteName,
-          site_sub_name: s.siteSubName,
-          tagline: s.tagline,
-          hero_badge: s.heroBadge,
-          hero_title_line1: s.heroTitleLine1,
-          hero_title_italic: s.heroTitleItalic,
-          hero_description: s.heroDescription,
-          hero_banner_url: s.heroBannerUrl,
-          logo_url: s.logoUrl,
-          font_family: s.fontFamily,
-          primary_color: s.primaryColor,
-          accent_bg_color: s.accentBgColor,
-          page_bg_color: s.pageBgColor,
-          whatsapp_number: s.whatsappNumber,
-          bkash_number: s.bkashNumber,
-          nagad_number: s.nagadNumber,
-          rocket_number: s.rocketNumber,
-          advance_payment_amount: s.advancePaymentAmount,
-          advance_payment_note: s.advancePaymentNote,
-          delivery_fee_inside_dhaka: s.deliveryFeeInsideDhaka,
-          delivery_fee_outside_dhaka: s.deliveryFeeOutsideDhaka,
-          show_trust_bar: s.showTrustBar,
-          show_story_section: s.showStorySection,
-          story_badge: s.storyBadge,
-          story_title_line1: s.storyTitleLine1,
-          story_title_italic: s.storyTitleItalic,
-          story_description: s.storyDescription,
-          footer_tagline: s.footerTagline,
-          daily_backup_enabled: s.dailyBackupEnabled,
+          site_name: s.siteName ?? "IBRO",
+          site_sub_name: s.siteSubName ?? "FASHION HOUSE",
+          tagline: s.tagline ?? "",
+          hero_badge: s.heroBadge ?? "",
+          hero_title_line1: s.heroTitleLine1 ?? "",
+          hero_title_italic: s.heroTitleItalic ?? "",
+          hero_description: s.heroDescription ?? "",
+          hero_banner_url: s.heroBannerUrl ?? "",
+          logo_url: s.logoUrl ?? "",
+          font_family: s.fontFamily ?? "Hind Siliguri",
+          primary_color: s.primaryColor ?? "#0F3D2E",
+          accent_bg_color: s.accentBgColor ?? "#C8A24A",
+          page_bg_color: s.pageBgColor ?? "#F5F3EC",
+          whatsapp_number: s.whatsappNumber ?? "",
+          bkash_number: s.bkashNumber ?? "",
+          nagad_number: s.nagadNumber ?? "",
+          rocket_number: s.rocketNumber ?? "",
+          advance_payment_amount: Number(s.advancePaymentAmount ?? 150),
+          advance_payment_note: s.advancePaymentNote ?? "",
+          delivery_fee_inside_dhaka: Number(s.deliveryFeeInsideDhaka ?? 70),
+          delivery_fee_outside_dhaka: Number(s.deliveryFeeOutsideDhaka ?? 120),
+          show_trust_bar: s.showTrustBar ?? true,
+          show_story_section: s.showStorySection ?? true,
+          story_badge: s.storyBadge ?? "",
+          story_title_line1: s.storyTitleLine1 ?? "",
+          story_title_italic: s.storyTitleItalic ?? "",
+          story_description: s.storyDescription ?? "",
+          footer_tagline: s.footerTagline ?? "",
+          daily_backup_enabled: Boolean(s.dailyBackupEnabled),
           updated_at: new Date().toISOString(),
         };
 
-        const extendedPayload = {
+        const extendedPayload: Record<string, unknown> = {
           ...basePayload,
+          footer_logo_url: s.footerLogoUrl ?? s.logoUrl ?? "",
+          about_text: s.aboutText ?? "",
+          social_links: s.socialLinks ?? DEFAULT_SOCIAL_LINKS,
+          banners: Array.isArray(s.banners) ? s.banners : [],
           hero_media_type: s.heroMediaType ?? "image",
           show_hero_banner: s.showHeroBanner ?? true,
           show_discount_banner: s.showDiscountBanner ?? true,
@@ -144,15 +185,23 @@ export async function POST(req: NextRequest) {
           discount_banner_description: s.discountBannerDescription ?? "",
         };
 
-        const { error } = await supabase
+        const { error: extError } = await supabase
           .from("store_settings")
           .upsert(extendedPayload);
 
-        // If extra banner columns haven't been added to SQL yet, fall back cleanly to basePayload
-        if (error) {
-          await supabase.from("store_settings").upsert(basePayload);
+        if (extError) {
+          const { error: baseError } = await supabase
+            .from("store_settings")
+            .upsert(basePayload);
+          if (baseError) {
+            return NextResponse.json(
+              { saved: false, error: baseError.message },
+              { status: 500, headers: NO_STORE_HEADERS }
+            );
+          }
         }
       }
+
       return NextResponse.json({ saved: true }, { headers: NO_STORE_HEADERS });
     }
 
