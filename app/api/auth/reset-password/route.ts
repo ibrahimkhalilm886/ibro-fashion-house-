@@ -92,21 +92,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: updErr.message }, { status: 400 });
     }
 
+    const meta = (verified.user.user_metadata || {}) as Record<string, unknown>;
+    const { data: existingProfile } = await admin
+      .from("customer_profiles")
+      .select("id, full_name, phone")
+      .eq("id", verified.user.id)
+      .maybeSingle();
+
+    const profilePayload: Record<string, unknown> = {
+      id: verified.user.id,
+      email,
+      email_verified: true,
+      account_status: "active",
+    };
+
+    if (!existingProfile?.full_name && typeof meta.full_name === "string" && meta.full_name.trim()) {
+      profilePayload.full_name = meta.full_name.trim();
+    }
+    if (!existingProfile?.phone && typeof meta.phone === "string" && meta.phone.trim()) {
+      profilePayload.phone = meta.phone.trim();
+    }
+
     const { error: profileErr } = await admin
       .from("customer_profiles")
-      .upsert(
-        {
-          id: verified.user.id,
-          email,
-          email_verified: true,
-          account_status: "active",
-        },
-        { onConflict: "id" }
-      );
+      .upsert(profilePayload, { onConflict: "id" });
 
     if (profileErr) {
       return NextResponse.json(
-        { error: "পাসওয়ার্ড আপডেট হলেও প্রোফাইল ভেরিফিকেশন সেভ করা যায়নি।" },
+        { error: `পাসওয়ার্ড আপডেট হলেও প্রোফাইল সেভ করা যায়নি: ${profileErr.message}` },
         { status: 500 }
       );
     }
