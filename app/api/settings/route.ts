@@ -7,6 +7,13 @@ export const revalidate = 0;
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
+const LOCKED_THEME = {
+  fontFamily: "DM Sans + Playfair Display",
+  primaryColor: "#203746",
+  accentBgColor: "#dcebf0",
+  pageBgColor: "#fbfcfa",
+} as const;
+
 const DEFAULT_SOCIAL_LINKS = {
   facebook: "https://facebook.com",
   instagram: "https://instagram.com",
@@ -36,13 +43,13 @@ export async function GET() {
       settings: {
         siteName: data.site_name ?? "IBRO",
         siteSubName: data.site_sub_name ?? "FASHION HOUSE",
-        tagline: data.tagline ?? "Style that feels like you.",
-        heroBadge: data.hero_badge ?? "IBRO FASHION HOUSE",
+        tagline: data.tagline ?? "Modern fashion for everyday confidence.",
+        heroBadge: data.hero_badge ?? "THE NEW SEASON EDIT",
         heroTitleLine1: data.hero_title_line1 ?? "Style that feels",
         heroTitleItalic: data.hero_title_italic ?? "like you.",
         heroDescription:
           data.hero_description ??
-          "Premium Fashion • Modern Look • Unbeatable Quality",
+          "Thoughtful essentials. Modern silhouettes. Confidence in every detail.",
         heroBannerUrl: data.hero_banner_url ?? "",
         heroMediaType: data.hero_media_type ?? "image",
         showHeroBanner: data.show_hero_banner ?? true,
@@ -64,10 +71,10 @@ export async function GET() {
             ? data.social_links
             : {}),
         },
-        fontFamily: data.font_family ?? "Hind Siliguri",
-        primaryColor: data.primary_color ?? "#0F3D2E",
-        accentBgColor: data.accent_bg_color ?? "#C8A24A",
-        pageBgColor: data.page_bg_color ?? "#F5F3EC",
+        fontFamily: LOCKED_THEME.fontFamily,
+        primaryColor: LOCKED_THEME.primaryColor,
+        accentBgColor: LOCKED_THEME.accentBgColor,
+        pageBgColor: LOCKED_THEME.pageBgColor,
         whatsappNumber: data.whatsapp_number ?? "8801700000000",
         bkashNumber: data.bkash_number ?? "",
         nagadNumber: data.nagad_number ?? "",
@@ -78,11 +85,12 @@ export async function GET() {
         deliveryFeeOutsideDhaka: Number(data.delivery_fee_outside_dhaka ?? 120),
         showTrustBar: data.show_trust_bar ?? true,
         showStorySection: data.show_story_section ?? true,
-        storyBadge: data.story_badge ?? "OUR STORY",
-        storyTitleLine1: data.story_title_line1 ?? "Crafted for",
-        storyTitleItalic: data.storyTitleItalic ?? "everyday grace.",
+        storyBadge: data.story_badge ?? "THE IBRO WAY",
+        storyTitleLine1: data.story_title_line1 ?? "Less noise.",
+        storyTitleItalic: data.story_title_italic ?? "More meaning.",
         storyDescription: data.story_description ?? "",
-        footerTagline: data.footer_tagline ?? "Style that defines you...",
+        footerTagline:
+          data.footer_tagline ?? "Wear your confidence. Everyday, your way.",
         googleDriveConnected: Boolean(data.google_drive_connected),
         googleDriveEmail: data.google_drive_email ?? "",
         googleDriveFolderId: data.google_drive_folder_id ?? "",
@@ -120,6 +128,7 @@ export async function POST(req: NextRequest) {
           { headers: NO_STORE_HEADERS }
         );
       }
+
       return NextResponse.json(
         {
           authenticated: false,
@@ -130,8 +139,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (body.action === "save_settings" && body.settings) {
-      const s = body.settings;
+    const shouldSaveSettings =
+      (body.action === "save_settings" || !body.action) &&
+      body.settings &&
+      typeof body.settings === "object";
+
+    if (shouldSaveSettings) {
+      const s = body.settings!;
       const supabase = getSupabaseAdmin();
 
       if (supabase) {
@@ -146,10 +160,10 @@ export async function POST(req: NextRequest) {
           hero_description: s.heroDescription ?? "",
           hero_banner_url: s.heroBannerUrl ?? "",
           logo_url: s.logoUrl ?? "",
-          font_family: s.fontFamily ?? "Hind Siliguri",
-          primary_color: s.primaryColor ?? "#0F3D2E",
-          accent_bg_color: s.accentBgColor ?? "#C8A24A",
-          page_bg_color: s.pageBgColor ?? "#F5F3EC",
+          font_family: LOCKED_THEME.fontFamily,
+          primary_color: LOCKED_THEME.primaryColor,
+          accent_bg_color: LOCKED_THEME.accentBgColor,
+          page_bg_color: LOCKED_THEME.pageBgColor,
           whatsapp_number: s.whatsappNumber ?? "",
           bkash_number: s.bkashNumber ?? "",
           nagad_number: s.nagadNumber ?? "",
