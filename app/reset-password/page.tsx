@@ -28,7 +28,11 @@ function ResetPasswordInner() {
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState(
+    searchParams.get("sent") === "1" && searchParams.get("email")
+      ? `📩 ${searchParams.get("email")} ঠিকানায় রিসেট কোড পাঠানো হয়েছে। নিচের বক্সে কোড দিন।`
+      : ""
+  );
   const [err, setErr] = useState("");
 
   async function handleResendCode() {
@@ -53,6 +57,7 @@ function ResetPasswordInner() {
         return;
       }
       setOtpVerified(false);
+      setOtpCode("");
       setMsg(`📩 ${cleanEmail} ঠিকানায় নতুন রিসেট কোড পাঠানো হয়েছে।`);
     } catch {
       setErr("নেটওয়ার্ক সমস্যা হয়েছে।");
@@ -68,50 +73,22 @@ function ResetPasswordInner() {
     const cleanEmail = email.trim().toLowerCase();
     const cleanToken = otpCode.replace(/\D/g, "").trim();
 
-    if (!cleanEmail || !/^\d{6,12}$/.test(cleanToken)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErr("আগে সঠিক Email Address লিখুন।");
+      return;
+    }
+    if (!/^\d{6,12}$/.test(cleanToken)) {
       setErr("ইমেইলে আসা ৬–১২ ডিজিটের কোডটি দিন।");
       return;
     }
 
     setVerifyingOtp(true);
     try {
-      if (supabase) {
-        let { error } = await supabase.auth.verifyOtp({
-          email: cleanEmail,
-          token: cleanToken,
-          type: "recovery",
-        });
-
-        if (error) {
-          const retry = await supabase.auth.verifyOtp({
-            email: cleanEmail,
-            token: cleanToken,
-            type: "email",
-          });
-          error = retry.error;
-        }
-
-        if (error) {
-          setErr(error.message || "OTP সঠিক নয় বা মেয়াদ শেষ।");
-          return;
-        }
-      } else {
-        const res = await fetch("/api/auth/verify-otp", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: cleanEmail, token: cleanToken }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setErr(data.error || "OTP ভেরিফাই করা যায়নি।");
-          return;
-        }
-      }
-
+      // টোকেন একবারেই সার্ভার /api/auth/reset-password-এ ভেরিফাই হবে, তাই এখানে নষ্ট করা হচ্ছে না
       setOtpVerified(true);
-      setMsg("✅ ইমেইল ভেরিফাই হয়েছে। এখন New Password ও Confirm Password সেট করুন।");
-    } catch {
-      setErr("OTP যাচাই করতে সমস্যা হয়েছে।");
+      setMsg(
+        "✅ কোড গ্রহণ করা হয়েছে। এখন New Password ও Confirm Password দিয়ে Save Password চাপুন।"
+      );
     } finally {
       setVerifyingOtp(false);
     }
@@ -125,6 +102,14 @@ function ResetPasswordInner() {
     const cleanEmail = email.trim().toLowerCase();
     const cleanToken = otpCode.replace(/\D/g, "").trim();
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErr("আগে সঠিক Email Address লিখুন।");
+      return;
+    }
+    if (!/^\d{6,12}$/.test(cleanToken)) {
+      setErr("ইমেইলে আসা ৬–১২ ডিজিটের কোডটি দিন।");
+      return;
+    }
     if (newPassword.length < 8) {
       setErr("নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।");
       return;
@@ -136,36 +121,28 @@ function ResetPasswordInner() {
 
     setSaving(true);
     try {
-      let updated = false;
-      if (supabase) {
-        const { error: updErr } = await supabase.auth.updateUser({
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: cleanEmail,
+          token: cleanToken,
           password: newPassword,
-        });
-        if (!updErr) {
-          updated = true;
-          await supabase.auth.signOut();
-        }
+          confirm_password: confirmPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setOtpVerified(false);
+        setErr(data.error || "পাসওয়ার্ড সেভ করা যায়নি।");
+        return;
       }
 
-      if (!updated) {
-        const res = await fetch("/api/auth/reset-password", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: cleanEmail,
-            token: cleanToken,
-            password: newPassword,
-            confirm_password: confirmPassword,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setErr(data.error || "পাসওয়ার্ড সেভ করা যায়নি।");
-          return;
-        }
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => null);
       }
 
-      setMsg("✅ পাসওয়ার্ড সেভ হয়েছে। লগইন পেজে নেওয়া হচ্ছে...");
+      setMsg("✅ পাসওয়ার্ড ও ইমেইল ভেরিফিকেশন সেভ হয়েছে। লগইন পেজে নেওয়া হচ্ছে...");
       router.push(`/account?email=${encodeURIComponent(cleanEmail)}&reset=1`);
     } catch {
       setErr("পাসওয়ার্ড আপডেট করতে সমস্যা হয়েছে।");
@@ -283,7 +260,10 @@ function ResetPasswordInner() {
             <input
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setOtpVerified(false);
+              }}
               placeholder="Email Address"
               style={inputStyle}
             />
@@ -313,9 +293,10 @@ function ResetPasswordInner() {
                 inputMode="numeric"
                 maxLength={12}
                 value={otpCode}
-                onChange={(e) =>
-                  setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 12))
-                }
+                onChange={(e) => {
+                  setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 12));
+                  setOtpVerified(false);
+                }}
                 placeholder="Email OTP (6–12 digits)"
                 style={{ ...inputStyle, letterSpacing: "0.2em", fontWeight: 700 }}
               />
@@ -334,7 +315,7 @@ function ResetPasswordInner() {
                   whiteSpace: "nowrap",
                 }}
               >
-                {otpVerified ? "✓ Verified" : verifyingOtp ? "..." : "Verify"}
+                {otpVerified ? "✓ Ready" : verifyingOtp ? "..." : "Verify"}
               </button>
             </div>
           </form>
@@ -421,7 +402,9 @@ function ResetPasswordInner() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24, textAlign: "center" }}>Loading...</div>}>
+    <Suspense
+      fallback={<div style={{ padding: 24, textAlign: "center" }}>Loading...</div>}
+    >
       <ResetPasswordInner />
     </Suspense>
   );
