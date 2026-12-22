@@ -38,6 +38,10 @@ interface AdminStoreSettings
   showHeroBanner?: boolean;
 }
 
+type AdminProduct = ProductItem & {
+  purchase_cost?: number;
+};
+
 type AdminTab =
   | "overview"
   | "orders"
@@ -121,7 +125,7 @@ export default function AdminPage() {
   const [settings, setSettings] = useState<AdminStoreSettings>(
     buildInitialSettings
   );
-  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [products, setProducts] = useState<AdminProduct[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
@@ -161,12 +165,16 @@ export default function AdminPage() {
 
       if (pRes?.ok) {
         const pData = await pRes.json();
-        if (Array.isArray(pData.products)) setProducts(pData.products);
+        if (Array.isArray(pData.products)) {
+          setProducts(pData.products as AdminProduct[]);
+        }
       }
 
       if (oRes?.ok) {
         const oData = await oRes.json();
-        if (Array.isArray(oData.orders)) setOrders(oData.orders);
+        if (Array.isArray(oData.orders)) {
+          setOrders(oData.orders as OrderRecord[]);
+        }
       }
     } finally {
       setLoading(false);
@@ -397,7 +405,7 @@ export default function AdminPage() {
     await loadAdminData();
   };
 
-  const handleToggleProduct = async (p: ProductItem) => {
+  const handleToggleProduct = async (p: AdminProduct) => {
     const res = await fetch("/api/products", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -746,7 +754,7 @@ export default function AdminPage() {
                               <button
                                 type="button"
                                 onClick={() => setPendingDeleteOrderId(null)}
-                                className="px-2 py-1 rounded border text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded border text-[11px] cursor-pointer"
                               >
                                 No
                               </button>
@@ -847,6 +855,18 @@ export default function AdminPage() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
+                  type="number"
+                  placeholder="Purchase Cost (৳)"
+                  value={productForm.purchase_cost}
+                  onChange={(e) =>
+                    setProductForm({
+                      ...productForm,
+                      purchase_cost: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
+                />
+                <input
                   placeholder="Sizes (M, L, XL)"
                   value={productForm.sizesText}
                   onChange={(e) =>
@@ -854,15 +874,15 @@ export default function AdminPage() {
                   }
                   className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
                 />
-                <input
-                  placeholder="Colors (Black, Gold)"
-                  value={productForm.colorsText}
-                  onChange={(e) =>
-                    setProductForm({ ...productForm, colorsText: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
-                />
               </div>
+              <input
+                placeholder="Colors (Black, Gold)"
+                value={productForm.colorsText}
+                onChange={(e) =>
+                  setProductForm({ ...productForm, colorsText: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-[#DDD5C4] bg-[#FAF9F5] text-xs"
+              />
               <input
                 placeholder="Image URLs (comma separated)"
                 value={productForm.imageUrlsText}
@@ -968,8 +988,8 @@ export default function AdminPage() {
                           category: p.category,
                           gender: p.gender,
                           price: p.price,
-                          compare_at_price: p.compare_at_price || p.price,
-                          purchase_cost: p.purchase_cost || 0,
+                          compare_at_price: p.compare_at_price ?? p.price,
+                          purchase_cost: Number(p.purchase_cost ?? 0),
                           stock: p.stock,
                           sizesText: (p.sizes || ["M"]).join(", "),
                           colorsText: (p.colors || ["Default"]).join(", "),
