@@ -20,6 +20,15 @@ function getClients() {
   return { admin, client };
 }
 
+function logLoginAsync(
+  admin: ReturnType<typeof getClients>["admin"],
+  payload: Record<string, unknown>
+) {
+  void Promise.resolve(admin.from("customer_login_logs").insert(payload)).catch(
+    () => null
+  );
+}
+
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown> = {};
   try {
@@ -60,7 +69,7 @@ export async function POST(req: NextRequest) {
   });
 
   if (!rl.allowed) {
-    await admin.from("customer_login_logs").insert({
+    logLoginAsync(admin, {
       email: cleanEmail,
       status: "rate_limited",
       ip_address: ip,
@@ -78,7 +87,7 @@ export async function POST(req: NextRequest) {
   });
 
   if (error || !data.user) {
-    await admin.from("customer_login_logs").insert({
+    logLoginAsync(admin, {
       email: cleanEmail,
       status: "failed",
       ip_address: ip,
@@ -103,46 +112,60 @@ export async function POST(req: NextRequest) {
       .eq("email", cleanEmail)
       .maybeSingle();
     profile = byEmail.data;
-    profileErr = byEmail.error;
   }
 
   const authEmailConfirmed = Boolean(data.user.email_confirmed_at);
   let isEmailVerified = Boolean(profile?.email_verified);
 
-  // Auth-এ ইমেইল কনফার্মড থাকলে (যেমন OTP ভেরিফাই/রিসেটের পর) প্রোফাইল সিঙ্ক করুন
   if (!isEmailVerified && authEmailConfirmed) {
     const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
-    const syncPayload: Record<string, unknown> = {
-      id: data.user.id,
-      email: cleanEmail,
-      email_verified: true,
-      account_status:
-        profile?.account_status === "suspended" ? "suspended" : "active",
-    };
-    if (typeof meta.full_name === "string" && meta.full_name.trim()) {
-      syncPayload.full_name = meta.full_name.trim();
-    }
-    if (typeof meta.phone === "string" && meta.phone.trim()) {
-      syncPayload.phone = meta.phone.trim();
-    }
+    const nextStatus =
+      profile?.account_status === "suspended" ? "suspended" : "active";
 
-    const { error: upsertErr } = await admin
-      .from("customer_profiles")
-      .upsert(syncPayload, { onConflict: "id" });
+    if (profile?.id) {
+      const { error: updErr } = await admin
+        .from("customer_profiles")
+        .update({
+          email_verified: true,
+          account_status: nextStatus,
+        })
+        .eq("id", profile.id);
 
-    if (!upsertErr) {
-      isEmailVerified = true;
-      profile = {
+      if (!updErr) {
+        isEmailVerified = true;
+        profile = { ...profile, email_verified: true, account_status: nextStatus };
+      }
+    } else {
+      const insertPayload: Record<string, unknown> = {
         id: data.user.id,
+        email: cleanEmail,
         email_verified: true,
-        account_status:
-          profile?.account_status === "suspended" ? "suspended" : "active",
+        account_status: nextStatus,
       };
+      if (typeof meta.full_name === "string" && meta.full_name.trim()) {
+        insertPayload.full_name = meta.full_name.trim();
+      }
+      if (typeof meta.phone === "string" && meta.phone.trim()) {
+        insertPayload.phone = meta.phone.trim();
+      }
+
+      const { error: insErr } = await admin
+        .from("customer_profiles")
+        .insert(insertPayload);
+
+      if (!insErr) {
+        isEmailVerified = true;
+        profile = {
+          id: data.user.id,
+          email_verified: true,
+          account_status: nextStatus,
+        };
+      }
     }
   }
 
   if (!isEmailVerified) {
-    await admin.from("customer_login_logs").insert({
+    logLoginAsync(admin, {
       customer_id: data.user.id,
       email: cleanEmail,
       status: "blocked_unverified",
@@ -162,7 +185,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  await admin.from("customer_login_logs").insert({
+  logLoginAsync(admin, {
     customer_id: data.user.id,
     email: cleanEmail,
     status: "success",
