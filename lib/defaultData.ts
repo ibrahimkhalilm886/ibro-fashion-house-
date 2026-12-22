@@ -25,6 +25,16 @@ export interface OrderItem {
   price: number;
 }
 
+export type PaymentMethod = "bKash" | "Nagad" | "Rocket";
+export type PaymentStatus = "pending_verification" | "verified" | "rejected";
+export type OrderStatus =
+  | "Pending"
+  | "Confirmed"
+  | "Processing"
+  | "Shipped"
+  | "Delivered"
+  | "Cancelled";
+
 export interface OrderRecord {
   id: string;
   order_number: string;
@@ -36,13 +46,18 @@ export interface OrderRecord {
   delivery_fee: number;
   advance_amount: number;
   total: number;
-  payment_method: "bKash" | "Nagad" | "Rocket";
+  payment_method: PaymentMethod;
   sender_number: string;
   transaction_id: string;
-  payment_status: "pending_verification" | "verified" | "rejected";
-  order_status: "Pending" | "Confirmed" | "Processing" | "Shipped" | "Delivered" | "Cancelled";
+  payment_status: PaymentStatus;
+  order_status: OrderStatus;
   created_at: string;
 }
+
+export type StoreFontFamily =
+  | "DM Sans + Playfair Display"
+  | "Hind Siliguri + Playfair Display"
+  | "Inter + Cormorant Garamond";
 
 export interface StoreSettings {
   siteName: string;
@@ -62,7 +77,7 @@ export interface StoreSettings {
   discountBannerTitle?: string;
   discountBannerDescription?: string;
   logoUrl: string;
-  fontFamily: "DM Sans + Playfair Display" | "Hind Siliguri + Playfair Display" | "Inter + Cormorant Garamond";
+  fontFamily: StoreFontFamily;
   primaryColor: string;
   accentBgColor: string;
   pageBgColor: string;
@@ -88,23 +103,27 @@ export interface StoreSettings {
   lastBackupAt: string | null;
 }
 
-export const DEFAULT_SETTINGS: StoreSettings = {
+export const DEFAULT_SETTINGS: Readonly<StoreSettings> = {
   siteName: "IBRO",
   siteSubName: "FASHION HOUSE",
   tagline: "Modern fashion for everyday confidence.",
   heroBadge: "THE NEW SEASON EDIT",
   heroTitleLine1: "Style that feels",
   heroTitleItalic: "like you.",
-  heroDescription: "Thoughtful essentials. Modern silhouettes. Confidence in every detail.",
-  heroBannerUrl: "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?w=1000",
+  heroDescription:
+    "Thoughtful essentials. Modern silhouettes. Confidence in every detail.",
+  heroBannerUrl:
+    "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?w=1000",
   heroMediaType: "image",
   showHeroBanner: true,
   showDiscountBanner: true,
   discountMediaType: "image",
-  discountBannerUrl: "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200",
+  discountBannerUrl:
+    "https://images.unsplash.com/photo-1445205170230-053b83016050?w=1200",
   discountBannerSubtitle: "SPECIAL OFFER",
   discountBannerTitle: "Up to 50% Off",
-  discountBannerDescription: "Refresh your wardrobe with our exclusive seasonal sale across curated essentials.",
+  discountBannerDescription:
+    "Refresh your wardrobe with our exclusive seasonal sale across curated essentials.",
   logoUrl: "",
   fontFamily: "DM Sans + Playfair Display",
   primaryColor: "#203746",
@@ -115,7 +134,8 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   nagadNumber: "01800000000",
   rocketNumber: "01900000000",
   advancePaymentAmount: 150,
-  advancePaymentNote: "Cash on Delivery চালু নেই। অর্ডার কনফার্ম করতে নির্ধারিত অগ্রিম পেমেন্ট (Advance Payment) পাঠিয়ে Transaction ID জমা দিন।",
+  advancePaymentNote:
+    "Cash on Delivery চালু নেই। অর্ডার কনফার্ম করতে নির্ধারিত অগ্রিম পেমেন্ট (Advance Payment) পাঠিয়ে Transaction ID জমা দিন।",
   deliveryFeeInsideDhaka: 70,
   deliveryFeeOutsideDhaka: 130,
   showTrustBar: true,
@@ -123,7 +143,8 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   storyBadge: "THE IBRO WAY",
   storyTitleLine1: "Less noise.",
   storyTitleItalic: "More meaning.",
-  storyDescription: "Considered design, comfortable fits and pieces you will reach for again and again.",
+  storyDescription:
+    "Considered design, comfortable fits and pieces you will reach for again and again.",
   footerTagline: "Wear your confidence. Everyday, your way.",
   googleDriveConnected: false,
   googleDriveEmail: "",
@@ -138,12 +159,15 @@ export const DEFAULT_PRODUCTS: ProductItem[] = [
     sku: "IBRO-SH-001",
     name: "Linen Everyday Shirt",
     slug: "linen-everyday-shirt",
-    description: "Breathable pure cotton-linen blend shirt tailored for all-day comfort.",
+    description:
+      "Breathable pure cotton-linen blend shirt tailored for all-day comfort.",
     category: "Shirts",
     gender: "Men",
     price: 1890,
     compare_at_price: 2200,
-    image_urls: ["https://images.unsplash.com/photo-1603252109303-2751441dd157?w=700"],
+    image_urls: [
+      "https://images.unsplash.com/photo-1603252109303-2751441dd157?w=700",
+    ],
     sizes: ["M", "L", "XL"],
     colors: ["White", "Sky Blue"],
     stock: 25,
@@ -154,12 +178,15 @@ export const DEFAULT_PRODUCTS: ProductItem[] = [
     sku: "IBRO-TS-002",
     name: "Cotton Essential Tee",
     slug: "cotton-essential-tee",
-    description: "180 GSM combed organic cotton t-shirt with relaxed modern fit.",
+    description:
+      "180 GSM combed organic cotton t-shirt with relaxed modern fit.",
     category: "T-Shirts",
     gender: "Men",
     price: 990,
     compare_at_price: 1250,
-    image_urls: ["https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700"],
+    image_urls: [
+      "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700",
+    ],
     sizes: ["M", "L", "XL", "XXL"],
     colors: ["White", "Black", "Navy"],
     stock: 40,
@@ -170,11 +197,14 @@ export const DEFAULT_PRODUCTS: ProductItem[] = [
     sku: "IBRO-KN-003",
     name: "Soft Knit Cardigan",
     slug: "soft-knit-cardigan",
-    description: "Lightweight textured knit cardigan with minimal button closure.",
+    description:
+      "Lightweight textured knit cardigan with minimal button closure.",
     category: "Knitwear",
     gender: "Women",
     price: 2450,
-    image_urls: ["https://images.unsplash.com/photo-1591369822096-ffd140ec948f?w=700"],
+    image_urls: [
+      "https://images.unsplash.com/photo-1591369822096-ffd140ec948f?w=700",
+    ],
     sizes: ["S", "M", "L"],
     colors: ["Cream", "Sage"],
     stock: 15,
@@ -185,11 +215,14 @@ export const DEFAULT_PRODUCTS: ProductItem[] = [
     sku: "IBRO-CO-004",
     name: "Modern Daily Look",
     slug: "modern-daily-look",
-    description: "Effortless everyday ensemble crafted with soft woven fabric.",
+    description:
+      "Effortless everyday ensemble crafted with soft woven fabric.",
     category: "Collection",
     gender: "Women",
     price: 1690,
-    image_urls: ["https://images.unsplash.com/photo-1483985988355-763728e1935b?w=700"],
+    image_urls: [
+      "https://images.unsplash.com/photo-1483985988355-763728e1935b?w=700",
+    ],
     sizes: ["S", "M", "L"],
     colors: ["Beige", "Olive"],
     stock: 18,
@@ -200,11 +233,14 @@ export const DEFAULT_PRODUCTS: ProductItem[] = [
     sku: "IBRO-SH-005",
     name: "Classic Overshirt",
     slug: "classic-overshirt",
-    description: "Structured twill overshirt suitable for layering in any season.",
+    description:
+      "Structured twill overshirt suitable for layering in any season.",
     category: "Shirts",
     gender: "Men",
     price: 2190,
-    image_urls: ["https://images.unsplash.com/photo-1598033129183-c4f50c736f10?w=700"],
+    image_urls: [
+      "https://images.unsplash.com/photo-1598033129183-c4f50c736f10?w=700",
+    ],
     sizes: ["M", "L", "XL"],
     colors: ["Charcoal", "Sand"],
     stock: 20,
@@ -215,11 +251,14 @@ export const DEFAULT_PRODUCTS: ProductItem[] = [
     sku: "IBRO-TR-006",
     name: "Relaxed Trousers",
     slug: "relaxed-trousers",
-    description: "Tailored straight-fit trousers with comfortable elastic waist detail.",
+    description:
+      "Tailored straight-fit trousers with comfortable elastic waist detail.",
     category: "Trousers",
     gender: "Men",
     price: 1990,
-    image_urls: ["https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=700"],
+    image_urls: [
+      "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=700",
+    ],
     sizes: ["30", "32", "34", "36"],
     colors: ["Khaki", "Black"],
     stock: 22,
