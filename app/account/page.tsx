@@ -155,7 +155,7 @@ export default function AccountPage() {
   }, []);
 
   useEffect(() => {
-    fetch(`/api/settings?t=${Date.now()}`, { cache: "no-store" })
+    fetch("/api/settings")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const s = d?.settings;
@@ -178,9 +178,12 @@ export default function AccountPage() {
       if (!supabase) return;
       const { data, error } = await supabase
         .from("orders")
-        .select("*")
+        .select(
+          "id, order_number, tracking_code, courier_name, hub_status, total, advance_amount, payment_method, transaction_id, order_status, payment_status, delivery_address, created_at, updated_at, phone, customer_email, customer_id, items"
+        )
         .eq("customer_id", authUserId)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .limit(50);
 
       if (!error && Array.isArray(data)) {
         setOrders(data as OrderRow[]);
@@ -192,7 +195,7 @@ export default function AccountPage() {
     }
   };
 
-  const hydrateFromSupabaseSession = async () => {
+  const hydrateFromSupabaseSession = async (skipOrders = false) => {
     try {
       const supabase = getSupabaseClient();
       if (!supabase) {
@@ -208,7 +211,9 @@ export default function AccountPage() {
 
       const { data: prof } = await supabase
         .from("customer_profiles")
-        .select("*")
+        .select(
+          "id, full_name, email, phone, whatsapp_number, address, avatar_url, email_verified, whatsapp_verified, account_status, created_at"
+        )
         .eq("id", authUser.id)
         .maybeSingle();
 
@@ -234,7 +239,9 @@ export default function AccountPage() {
       setWhatsappNumber(merged.whatsapp_number || "");
       setAddress(merged.address || "");
       setAvatarUrl(merged.avatar_url || "");
-      void loadOrders(authUser.id);
+      if (!skipOrders) {
+        void loadOrders(authUser.id);
+      }
     } catch {
       setUser(null);
     } finally {
@@ -249,17 +256,24 @@ export default function AccountPage() {
     } catch {
       // ignore
     }
-    void hydrateFromSupabaseSession();
+    void hydrateFromSupabaseSession(false);
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
-    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+    let lastHydratedUserId: string | null = null;
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") {
+        lastHydratedUserId = null;
         setUser(null);
         setOrders([]);
         setCheckingSession(false);
-      } else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-        void hydrateFromSupabaseSession();
+      } else if (event === "SIGNED_IN") {
+        const nextId = session?.user?.id || null;
+        if (nextId && nextId !== lastHydratedUserId) {
+          lastHydratedUserId = nextId;
+          void hydrateFromSupabaseSession(false);
+        }
       }
     });
 
@@ -271,8 +285,11 @@ export default function AccountPage() {
   useEffect(() => {
     if (!user?.id) return;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
       void loadOrders(user.id);
-    }, 20000);
+    }, 60000);
     return () => clearInterval(timer);
   }, [user?.id]);
 
@@ -294,9 +311,10 @@ export default function AccountPage() {
     setFullName(merged.full_name);
     setPhone(merged.phone);
     setWhatsappNumber(merged.whatsapp_number || "");
+    setCheckingSession(false);
     setErr("");
     setMsg("✅ অ্যাকাউন্টে প্রবেশ সম্পন্ন হয়েছে।");
-    void hydrateFromSupabaseSession();
+    void loadOrders(profile.id);
   };
 
   const handleRefreshFromHub = async () => {
@@ -326,17 +344,13 @@ export default function AccountPage() {
       const res = await fetch("/api/upload", { method: "POST", body: formData });
       const data = await res.json().catch(() => ({}));
 
-      const finalUrl =
-        res.ok && data.url
-          ? withCacheBust(data.url, stamp)
-          : await new Promise<string>((resolve) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(String(reader.result || ""));
-              reader.readAsDataURL(file);
-            });
+      if (!res.ok || !data.url) {
+        setErr(data.error || "ছবি আপলোড ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।");
+        return;
+      }
 
       setMediaKey(stamp);
-      setAvatarUrl(finalUrl);
+      setAvatarUrl(withCacheBust(data.url, stamp));
       setMsg("✅ প্রোফাইল ছবি আপলোড হয়েছে। সেভ করতে Save Changes চাপুন।");
     } catch {
       setErr("ছবি আপলোড করতে সমস্যা হয়েছে।");
@@ -356,30 +370,36 @@ export default function AccountPage() {
       const supabase = getSupabaseClient();
       if (!supabase) return;
 
-      const { data, error } = await supabase
+      const cleanAvatar =
+        avatarUrl && !avatarUrl.startsWith("data:") ? avatarUrl.trim() : null;
+      const payload = {
+        full_name: fullName.trim() || user.full_name,
+        phone: phone.trim() || user.phone,
+        whatsapp_number: (whatsappNumber || phone).trim() || null,
+        address: address.trim() || null,
+        avatar_url: cleanAvatar,
+      };
+
+      const { error } = await supabase
         .from("customer_profiles")
-        .upsert(
-          {
-            id: user.id,
-            email: user.email,
-            full_name: fullName.trim() || user.full_name,
-            phone: phone.trim() || user.phone,
-            whatsapp_number: (whatsappNumber || phone).trim(),
-            address: address.trim(),
-            avatar_url: avatarUrl.trim(),
-            email_verified: true,
-            account_status: user.account_status === "suspended" ? "suspended" : "active",
-          },
-          { onConflict: "id" }
-        )
-        .select()
-        .single();
+        .update(payload)
+        .eq("id", user.id);
 
       if (error) {
         setErr(error.message);
         return;
       }
-      setUser({ ...(data as CustomerProfile), customer_code: buildCustomerId(data) });
+
+      const updated: CustomerProfile = {
+        ...user,
+        full_name: payload.full_name,
+        phone: payload.phone,
+        whatsapp_number: payload.whatsapp_number || "",
+        address: payload.address || "",
+        avatar_url: cleanAvatar || "",
+      };
+      updated.customer_code = buildCustomerId(updated);
+      setUser(updated);
       setMsg("✅ প্রোফাইল তথ্য আপডেট হয়েছে।");
     } finally {
       setSaving(false);
@@ -735,8 +755,8 @@ export default function AccountPage() {
                   <input value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" className="p-input" />
                   <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Delivery Address" className="p-textarea" />
                   <label className="p-btn-outline" style={{ textAlign: "center" }}>
-                    Upload Avatar
-                    <input type="file" accept="image/*" onChange={(e) => handleAvatarUpload(e.target.files)} style={{ display: "none" }} />
+                    {uploadingAvatar ? "Uploading..." : "Upload Avatar"}
+                    <input type="file" accept="image/*" onChange={(e) => void handleAvatarUpload(e.target.files)} style={{ display: "none" }} />
                   </label>
                   <button type="submit" disabled={saving || uploadingAvatar} className="p-btn-dark" style={{ padding: 10 }}>
                     {saving ? "Saving..." : "Save Changes"}
