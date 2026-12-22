@@ -9,6 +9,10 @@ import {
   type AuthCustomerProfile,
 } from "@/components/AuthModalOrPage";
 import {
+  CustomerProfileView,
+  type CustomerProfileData,
+} from "@/components/CustomerProfileView";
+import {
   buildCustomerId,
   classifyOrderStatus,
   getStageIndex,
@@ -16,19 +20,10 @@ import {
   withCacheBust,
 } from "@/lib/utils";
 
-interface CustomerProfile {
-  id: string;
-  customer_code?: string;
-  full_name: string;
-  email: string;
-  phone: string;
+interface CustomerProfile extends CustomerProfileData {
   whatsapp_number?: string;
   address?: string;
   avatar_url?: string;
-  email_verified?: boolean;
-  whatsapp_verified?: boolean;
-  account_status?: "pending" | "active" | "suspended";
-  created_at?: string;
 }
 
 interface OrderItemRow {
@@ -72,6 +67,7 @@ interface LoyaltyRule {
 
 type SidebarTab =
   | "account"
+  | "profile"
   | "orders"
   | "track"
   | "wallet"
@@ -81,12 +77,13 @@ type SidebarTab =
   | "returns"
   | "support";
 
-const NAVY = "#0F2537";
-const GOLD = "#D4AF37";
-const CREAM = "#FAF7F2";
+const INK = "#142634";
+const GOLD = "#C8A24A";
+const CREAM = "#F8F6F1";
 
 const SIDEBAR_ITEMS: { key: SidebarTab; label: string; icon: string }[] = [
   { key: "account", label: "My Account", icon: "👤" },
+  { key: "profile", label: "Profile & Edit", icon: "✏️" },
   { key: "orders", label: "My Orders", icon: "📦" },
   { key: "track", label: "Track Parcel", icon: "🚚" },
   { key: "wallet", label: "My Wallet", icon: "💳" },
@@ -195,6 +192,17 @@ export default function AccountPage() {
     }
   };
 
+  const applyProfileState = (nextProfile: CustomerProfile) => {
+    const code = buildCustomerId(nextProfile);
+    const merged: CustomerProfile = { ...nextProfile, customer_code: code };
+    setUser(merged);
+    setFullName(merged.full_name || "");
+    setPhone(merged.phone || "");
+    setWhatsappNumber(merged.whatsapp_number || "");
+    setAddress(merged.address || "");
+    setAvatarUrl(merged.avatar_url || "");
+  };
+
   const hydrateFromSupabaseSession = async (skipOrders = false) => {
     try {
       const supabase = getSupabaseClient();
@@ -231,14 +239,7 @@ export default function AccountPage() {
         account_status: prof?.account_status || "active",
         created_at: prof?.created_at || authUser.created_at,
       };
-      merged.customer_code = buildCustomerId(merged);
-
-      setUser(merged);
-      setFullName(merged.full_name);
-      setPhone(merged.phone);
-      setWhatsappNumber(merged.whatsapp_number || "");
-      setAddress(merged.address || "");
-      setAvatarUrl(merged.avatar_url || "");
+      applyProfileState(merged);
       if (!skipOrders) {
         void loadOrders(authUser.id);
       }
@@ -294,7 +295,7 @@ export default function AccountPage() {
   }, [user?.id]);
 
   const handleAuthSuccess = (profile: AuthCustomerProfile) => {
-    const merged: CustomerProfile = {
+    applyProfileState({
       id: profile.id,
       full_name: profile.full_name,
       email: profile.email,
@@ -305,12 +306,7 @@ export default function AccountPage() {
       email_verified: profile.email_verified,
       whatsapp_verified: profile.whatsapp_verified,
       account_status: profile.account_status || "active",
-    };
-    merged.customer_code = buildCustomerId(merged);
-    setUser(merged);
-    setFullName(merged.full_name);
-    setPhone(merged.phone);
-    setWhatsappNumber(merged.whatsapp_number || "");
+    });
     setCheckingSession(false);
     setErr("");
     setMsg("✅ অ্যাকাউন্টে প্রবেশ সম্পন্ন হয়েছে।");
@@ -390,16 +386,14 @@ export default function AccountPage() {
         return;
       }
 
-      const updated: CustomerProfile = {
+      applyProfileState({
         ...user,
         full_name: payload.full_name,
         phone: payload.phone,
         whatsapp_number: payload.whatsapp_number || "",
         address: payload.address || "",
         avatar_url: cleanAvatar || "",
-      };
-      updated.customer_code = buildCustomerId(updated);
-      setUser(updated);
+      });
       setMsg("✅ প্রোফাইল তথ্য আপডেট হয়েছে।");
     } finally {
       setSaving(false);
@@ -495,7 +489,7 @@ export default function AccountPage() {
   const fallbackAvatar =
     "https://ui-avatars.com/api/?name=" +
     encodeURIComponent(fullName || user?.full_name || "Customer") +
-    "&background=0F2537&color=D4AF37";
+    "&background=FAF7F2&color=142634";
 
   const waHref = buildWhatsAppLink(
     user?.whatsapp_number || user?.phone || "8801700000000",
@@ -529,10 +523,10 @@ export default function AccountPage() {
           )}
         </div>
         <div className="p-order-meta">
-          <div style={{ fontWeight: 700, fontSize: 14, color: NAVY }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: INK }}>
             Order #{ord.order_number}
           </div>
-          <div style={{ fontSize: 11, color: "#6E828B" }}>
+          <div style={{ fontSize: 11, color: "#64748B" }}>
             Hub Stage: <strong>{TRACKING_STAGES[stageIdx]}</strong>
             {ord.tracking_code ? ` • Tracking: ${ord.tracking_code}` : ""}
           </div>
@@ -540,7 +534,7 @@ export default function AccountPage() {
         <span className="p-status-pill" style={badgeStyle}>
           {effectiveStatus}
         </span>
-        <div style={{ fontWeight: 700, fontSize: 14, color: NAVY }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: INK }}>
           ৳{Number(ord.total || 0).toLocaleString("en-BD")}
         </div>
         <button
@@ -549,7 +543,7 @@ export default function AccountPage() {
             setSelectedOrderDetail(ord);
             setActiveTab("track");
           }}
-          className="p-btn-dark"
+          className="p-btn-light"
         >
           Track Parcel →
         </button>
@@ -560,45 +554,82 @@ export default function AccountPage() {
   return (
     <main className="p-shell">
       <style>{`
-        .p-shell { min-height: 100vh; background: ${CREAM}; color: ${NAVY}; font-family: 'Hind Siliguri', 'DM Sans', sans-serif; }
-        .p-layout { display: grid; grid-template-columns: 245px minmax(0, 1fr); min-height: 100vh; }
-        .p-sidebar { background: ${NAVY}; color: #fff; padding: 20px 14px; display: flex; flex-direction: column; justify-content: space-between; }
-        .p-nav-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 0; background: transparent; color: rgba(255,255,255,0.85); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; margin-bottom: 4px; }
-        .p-nav-active { background: #F2DF9B; color: ${NAVY}; font-weight: 700; }
-        .p-main { padding: 22px 24px 64px; max-width: 1320px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+        .p-shell { min-height: 100vh; background: #FFFFFF; color: ${INK}; font-family: 'Hind Siliguri', 'DM Sans', sans-serif; }
+        .p-layout { display: grid; grid-template-columns: 276px minmax(0, 1fr); min-height: 100vh; }
+        .p-sidebar { background: ${CREAM}; border-right: 1px solid #EAE3D5; color: ${INK}; padding: 18px 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+        .p-profile-col { background: #FFFFFF; border: 1px solid #E6DFD3; border-radius: 18px; padding: 12px; margin-bottom: 12px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+        .p-profile-col:hover { border-color: ${GOLD}; box-shadow: 0 6px 18px -12px rgba(20,38,52,.25); }
+        .p-nav-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1px solid transparent; background: transparent; color: #334155; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; margin-bottom: 4px; }
+        .p-nav-btn:hover { background: #FFFFFF; border-color: #EAE3D5; color: ${INK}; }
+        .p-nav-active { background: #FFFFFF; border-color: ${GOLD}; color: ${INK}; font-weight: 700; box-shadow: 0 4px 12px -8px rgba(20,38,52,.2); }
+        .p-main { padding: 22px 24px 64px; max-width: 1320px; width: 100%; margin: 0 auto; box-sizing: border-box; background: #FFFFFF; }
         .p-top-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 0.72fr)); gap: 14px; }
-        .p-mid-grid, .p-bot-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; margin-top: 16px; }
-        .p-card { background: #fff; border: 1px solid #E6DFD3; border-radius: 20px; padding: 18px; }
-        .p-stat-card { background: #fff; border: 1px solid #E6DFD3; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }
-        .p-loyalty-banner { background: linear-gradient(135deg, ${NAVY} 0%, #1B3B54 100%); color: #fff; border-radius: 20px; padding: 20px; }
-        .p-track-banner { background: linear-gradient(135deg, ${NAVY} 0%, #1A3950 100%); color: #fff; border-radius: 16px; padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+        .p-mid-grid, .p-bot-grid { display: grid; grid-template-columns: 325px minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+        .p-card { background: #FFFFFF; border: 1px solid #EAE3D5; border-radius: 20px; padding: 18px; box-shadow: 0 8px 24px -20px rgba(20,38,52,.18); }
+        .p-stat-card { background: #FFFFFF; border: 1px solid #EAE3D5; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }
+        .p-loyalty-banner { background: linear-gradient(160deg, #FFFDF8 0%, #F7EFE0 100%); border: 1px solid #E5D5B2; color: ${INK}; border-radius: 20px; padding: 20px; }
+        .p-track-banner { background: ${CREAM}; border: 1px solid #EAE3D5; color: ${INK}; border-radius: 16px; padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
         .p-stepper { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
-        .p-step-box { text-align: center; padding: 8px 6px; border-radius: 12px; border: 1px solid #E6DFD3; background: #FAF7F2; font-size: 11px; font-weight: 700; }
+        .p-step-box { text-align: center; padding: 8px 6px; border-radius: 12px; border: 1px solid #EAE3D5; background: ${CREAM}; font-size: 11px; font-weight: 700; }
         .p-step-done { background: #ECFDF5; border-color: #86EFAC; color: #166534; }
-        .p-step-current { background: #FEF9E7; border-color: ${GOLD}; color: ${NAVY}; }
-        .p-order-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: #FAF7F2; border: 1px solid #E6DFD3; }
-        .p-order-thumb { width: 48px; height: 56px; border-radius: 10px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+        .p-step-current { background: #FFF8E7; border-color: ${GOLD}; color: ${INK}; }
+        .p-order-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: ${CREAM}; border: 1px solid #EAE3D5; }
+        .p-order-thumb { width: 48px; height: 56px; border-radius: 10px; background: #FFFFFF; border: 1px solid #EAE3D5; overflow: hidden; display: flex; align-items: center; justify-content: center; }
         .p-order-thumb img { width: 100%; height: 100%; object-fit: cover; }
         .p-order-meta { flex: 1; min-width: 160px; }
         .p-status-pill { padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 700; }
-        .p-btn-dark { background: ${NAVY}; color: #fff; border: 0; border-radius: 9999px; padding: 7px 13px; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .p-btn-outline { background: #fff; color: ${NAVY}; border: 1px solid #D8CEBE; border-radius: 9999px; padding: 7px 12px; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .p-input, .p-textarea, .p-select { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 12px; border: 1px solid #D8CEBE; background: #FAF7F2; color: ${NAVY}; font-size: 13px; }
+        .p-btn-light { background: #FFFFFF; color: ${INK}; border: 1px solid ${GOLD}; border-radius: 9999px; padding: 7px 13px; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .p-btn-light:hover { background: #FFF8E7; }
+        .p-btn-outline { background: #FFFFFF; color: ${INK}; border: 1px solid #D8CEBE; border-radius: 9999px; padding: 7px 12px; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .p-input, .p-textarea, .p-select { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 12px; border: 1px solid #DFD5C5; background: ${CREAM}; color: ${INK}; font-size: 13px; }
         @media (max-width: 1120px) { .p-top-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .p-mid-grid, .p-bot-grid { grid-template-columns: 1fr; } }
-        @media (max-width: 820px) { .p-layout { grid-template-columns: 1fr; } .p-sidebar { flex-direction: row; overflow-x: auto; } }
+        @media (max-width: 820px) { .p-layout { grid-template-columns: 1fr; } .p-sidebar { border-right: 0; border-bottom: 1px solid #EAE3D5; } }
       `}</style>
 
       <div className="p-layout">
         <aside className="p-sidebar">
           <div>
-            <div style={{ padding: "4px 8px 16px", borderBottom: "1px solid rgba(255,255,255,0.12)", marginBottom: 12 }}>
-              <Link href="/" style={{ color: GOLD, fontSize: 11, fontWeight: 700, textDecoration: "none" }}>
-                ← Storefront
-              </Link>
-              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, marginTop: 4 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2px 6px 12px", borderBottom: "1px solid #EAE3D5", marginBottom: 12 }}>
+              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, color: INK }}>
                 IBRO
               </div>
+              <Link href="/" style={{ color: "#8D6A1D", fontSize: 11.5, fontWeight: 700, textDecoration: "none" }}>
+                ← Storefront
+              </Link>
             </div>
+
+            {user ? (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setActiveTab("profile")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") setActiveTab("profile");
+                }}
+                className="p-profile-col"
+                title="Click to visit & edit full profile"
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <img
+                    src={avatarUrl ? withCacheBust(avatarUrl, mediaKey) : fallbackAvatar}
+                    alt={fullName || user.full_name}
+                    style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover", border: `2px solid ${GOLD}`, flexShrink: 0 }}
+                  />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {fullName || user.full_name}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#64748B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {user.email}
+                    </div>
+                    <div style={{ marginTop: 4, display: "inline-block", fontSize: 10, fontWeight: 700, color: "#8D6A1D", background: "#FFF8E7", border: "1px solid #EAD8AF", borderRadius: 9999, padding: "1px 7px" }}>
+                      ID: {customerCode}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
             {SIDEBAR_ITEMS.map((item) => (
               <button
                 type="button"
@@ -610,14 +641,15 @@ export default function AccountPage() {
                 <span>{item.label}</span>
               </button>
             ))}
+
             {user && (
-              <button type="button" onClick={handleLogout} className="p-nav-btn" style={{ color: "#FCA5A5" }}>
+              <button type="button" onClick={handleLogout} className="p-nav-btn" style={{ color: "#B91C1C", marginTop: 6 }}>
                 <span>↪</span>
                 <span>Logout</span>
               </button>
             )}
           </div>
-          <div style={{ textAlign: "center", fontSize: 11, opacity: 0.75 }}>IBRO Fashion House</div>
+          <div style={{ textAlign: "center", fontSize: 11, color: "#64748B" }}>IBRO Fashion House</div>
         </aside>
 
         <div className="p-main">
@@ -643,10 +675,29 @@ export default function AccountPage() {
               resetNotice={showResetNotice}
               onSuccess={handleAuthSuccess}
             />
+          ) : activeTab === "profile" ? (
+            <CustomerProfileView
+              profile={{ ...user, full_name: fullName || user.full_name, phone, whatsapp_number: whatsappNumber, address, avatar_url: avatarUrl }}
+              onUpdated={(updated) => {
+                applyProfileState(updated as CustomerProfile);
+                setMediaKey(Date.now());
+                setMsg("✅ প্রোফাইল তথ্য আপডেট হয়েছে।");
+              }}
+              onLogout={handleLogout}
+            />
           ) : activeTab === "account" ? (
             <>
               <section className="p-top-grid">
-                <div className="p-card" style={{ background: "#FFF9EC", borderColor: "#EADBB8" }}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setActiveTab("profile")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") setActiveTab("profile");
+                  }}
+                  className="p-card"
+                  style={{ background: "#FFFDF8", borderColor: "#E5D5B2", cursor: "pointer" }}
+                >
                   <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
                     <img
                       src={avatarUrl ? withCacheBust(avatarUrl, mediaKey) : fallbackAvatar}
@@ -654,10 +705,15 @@ export default function AccountPage() {
                       style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", border: `2.5px solid ${GOLD}` }}
                     />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 18, fontWeight: 700 }}>{fullName || user.full_name}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 18, fontWeight: 700 }}>{fullName || user.full_name}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "#8D6A1D", background: "#FFF8E7", border: "1px solid #E5D5B2", borderRadius: 9999, padding: "2px 8px" }}>
+                          ✏️ Edit Profile
+                        </span>
+                      </div>
                       <div style={{ fontSize: 12, color: "#4B5F69" }}>{user.email}</div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6, fontSize: 10, fontWeight: 700 }}>
-                        <span style={{ background: NAVY, color: GOLD, borderRadius: 9999, padding: "2px 8px" }}>
+                        <span style={{ background: "#FFF8E7", color: "#8D6A1D", border: "1px solid #E5D5B2", borderRadius: 9999, padding: "2px 8px" }}>
                           ID: {customerCode}
                         </span>
                         <span style={{ background: "#DCFCE7", color: "#15803D", borderRadius: 9999, padding: "2px 8px" }}>
@@ -667,7 +723,13 @@ export default function AccountPage() {
                           WA: {user.whatsapp_verified ? "Verified" : "Unverified"}
                         </span>
                       </div>
-                      <a href={waHref} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginTop: 6, fontSize: 11, fontWeight: 700, color: "#15803D" }}>
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ display: "inline-block", marginTop: 6, fontSize: 11, fontWeight: 700, color: "#15803D" }}
+                      >
                         WhatsApp Chat →
                       </a>
                     </div>
@@ -677,34 +739,34 @@ export default function AccountPage() {
                 <div className="p-stat-card">
                   <div>🛒</div>
                   <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.totalOrders}</div>
-                  <div style={{ fontSize: 12 }}>Total Orders</div>
+                  <div style={{ fontSize: 12, color: "#64748B" }}>Total Orders</div>
                 </div>
                 <div className="p-stat-card">
                   <div>🚚</div>
                   <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.delivered}</div>
-                  <div style={{ fontSize: 12 }}>Delivered</div>
+                  <div style={{ fontSize: 12, color: "#64748B" }}>Delivered</div>
                 </div>
                 <div className="p-stat-card">
                   <div>✕</div>
                   <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.cancelled}</div>
-                  <div style={{ fontSize: 12 }}>Cancelled</div>
+                  <div style={{ fontSize: 12, color: "#64748B" }}>Cancelled</div>
                 </div>
                 <div className="p-stat-card">
                   <div>↩</div>
                   <div style={{ fontSize: 28, fontWeight: 700 }}>{stats.returned}</div>
-                  <div style={{ fontSize: 12 }}>Returned</div>
+                  <div style={{ fontSize: 12, color: "#64748B" }}>Returned</div>
                 </div>
               </section>
 
               <section className="p-mid-grid">
                 <div className="p-loyalty-banner">
-                  <div style={{ fontSize: 12, color: GOLD, fontWeight: 700 }}>
+                  <div style={{ fontSize: 12, color: "#8D6A1D", fontWeight: 700 }}>
                     {loyaltyRule.vipEnabled ? "IBRO VIP Loyalty Rewards" : "IBRO Loyalty Rewards"}
                   </div>
                   <div style={{ fontSize: 30, fontWeight: 700, marginTop: 6 }}>
-                    {stats.loyaltyPoints} <span style={{ fontSize: 15 }}>/ {stats.nextRewardThreshold}</span>
+                    {stats.loyaltyPoints} <span style={{ fontSize: 15, color: "#64748B" }}>/ {stats.nextRewardThreshold}</span>
                   </div>
-                  <div style={{ height: 8, borderRadius: 9999, background: "rgba(255,255,255,0.16)", marginTop: 12, overflow: "hidden" }}>
+                  <div style={{ height: 8, borderRadius: 9999, background: "#E6DEC9", marginTop: 12, overflow: "hidden" }}>
                     <div style={{ width: `${stats.progressPct}%`, height: "100%", background: GOLD }} />
                   </div>
                   <div style={{ fontSize: 12, marginTop: 10 }}>
@@ -716,7 +778,7 @@ export default function AccountPage() {
                   <div className="p-track-banner">
                     <div>
                       <div style={{ fontSize: 16, fontWeight: 700 }}>📍 Track Your Parcel</div>
-                      <div style={{ fontSize: 11, opacity: 0.8 }}>Member since {memberSince}</div>
+                      <div style={{ fontSize: 11, color: "#64748B" }}>Member since {memberSince}</div>
                     </div>
                     <button type="button" onClick={handleRefreshFromHub} disabled={refreshingHub} className="p-btn-outline">
                       {refreshingHub ? "Refreshing..." : "🔄 Refresh Hub"}
@@ -749,7 +811,12 @@ export default function AccountPage() {
 
               <section className="p-bot-grid">
                 <form onSubmit={handleUpdateProfile} className="p-card" style={{ display: "grid", gap: 10 }}>
-                  <div style={{ fontWeight: 700, fontSize: 16 }}>ⓘ Quick Info &amp; Edit</div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span style={{ fontWeight: 700, fontSize: 16 }}>ⓘ Quick Info &amp; Edit</span>
+                    <button type="button" onClick={() => setActiveTab("profile")} className="p-btn-outline">
+                      Full Profile →
+                    </button>
+                  </div>
                   <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Name" className="p-input" />
                   <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" className="p-input" />
                   <input value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="WhatsApp Number" className="p-input" />
@@ -758,7 +825,7 @@ export default function AccountPage() {
                     {uploadingAvatar ? "Uploading..." : "Upload Avatar"}
                     <input type="file" accept="image/*" onChange={(e) => void handleAvatarUpload(e.target.files)} style={{ display: "none" }} />
                   </label>
-                  <button type="submit" disabled={saving || uploadingAvatar} className="p-btn-dark" style={{ padding: 10 }}>
+                  <button type="submit" disabled={saving || uploadingAvatar} className="p-btn-light" style={{ padding: 10 }}>
                     {saving ? "Saving..." : "Save Changes"}
                   </button>
                 </form>
@@ -798,7 +865,7 @@ export default function AccountPage() {
                   {trackedOrder.tracking_code ? ` • Tracking: ${trackedOrder.tracking_code}` : ""}
                 </div>
               ) : (
-                <div style={{ marginTop: 12, fontSize: 13, color: "#6E828B" }}>
+                <div style={{ marginTop: 12, fontSize: 13, color: "#64748B" }}>
                   কোনো অর্ডার ম্যাচ করেনি।
                 </div>
               )}
@@ -828,7 +895,7 @@ export default function AccountPage() {
             <form onSubmit={handleUpdateProfile} className="p-card" style={{ maxWidth: 560 }}>
               <h2 style={{ marginTop: 0 }}>Address Book</h2>
               <textarea rows={3} value={address} onChange={(e) => setAddress(e.target.value)} className="p-textarea" />
-              <button type="submit" disabled={saving} className="p-btn-dark" style={{ marginTop: 12, padding: "10px 20px" }}>
+              <button type="submit" disabled={saving} className="p-btn-light" style={{ marginTop: 12, padding: "10px 20px" }}>
                 {saving ? "Saving..." : "Save Address"}
               </button>
             </form>
@@ -842,7 +909,7 @@ export default function AccountPage() {
                 ))}
               </select>
               <textarea rows={3} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="রিটার্নের কারণ লিখুন..." className="p-textarea" />
-              <button type="submit" className="p-btn-dark" style={{ padding: 10 }}>Submit Return Request</button>
+              <button type="submit" className="p-btn-light" style={{ padding: 10 }}>Submit Return Request</button>
             </form>
           ) : activeTab === "wallet" ? (
             <div className="p-card">
@@ -852,14 +919,14 @@ export default function AccountPage() {
           ) : (
             <div className="p-card">
               <h2 style={{ marginTop: 0 }}>Customer Support</h2>
-              <a href={waHref} target="_blank" rel="noreferrer" className="p-btn-dark" style={{ textDecoration: "none", display: "inline-block" }}>
+              <a href={waHref} target="_blank" rel="noreferrer" className="p-btn-light" style={{ textDecoration: "none", display: "inline-block" }}>
                 Chat on WhatsApp
               </a>
             </div>
           )}
 
           {selectedOrderDetail && (
-            <div onClick={() => setSelectedOrderDetail(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}>
+            <div onClick={() => setSelectedOrderDetail(null)} style={{ position: "fixed", inset: 0, background: "rgba(20,38,52,0.28)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}>
               <div onClick={(e) => e.stopPropagation()} className="p-card" style={{ maxWidth: 480, width: "100%" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <h3 style={{ margin: 0 }}>Order #{selectedOrderDetail.order_number}</h3>
